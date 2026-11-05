@@ -1,0 +1,93 @@
+# Frozen VLM, trainable action expert + action head.
+# Stopped after a few steps: the C1 protocol trains action_lm_head only.
+# See bar_calvin_action_head_s0_h100_1gpu.yaml.
+strategy: bar
+seed: 0
+DATA_SPLIT_SEED: 0
+
+DATASET:
+  root: /datasets/labuser/calvin_full/task_D_D
+  chunk_length: 30
+  episode_disjoint: true
+  n_dev_episodes: 2
+  augment: true
+
+MODEL:
+  model_name: HuggingFaceTB/SmolVLM2-2.2B-Instruct
+  answer_start_token: "Assistant:"
+
+  action_processor:
+    vocab_size: 2048
+    token_len: 48
+    _target_: transformers.AutoModel
+    kwargs:
+      pretrained_model_name_or_path: /datasets/labuser/checkpoints/codec/rvq_posttrain_s0/best/model
+      trust_remote_code: true
+
+  vl_processor:
+    _target_: transformers.AutoProcessor
+    kwargs:
+      pretrained_model_name_or_path: ${MODEL.model_name}
+      trust_remote_code: true
+
+  vla_processor:
+    kwargs:
+      mode: "discrete"
+      vocab_shift: 0
+
+  vlm:
+    _target_: smolvla.bar.SmolVLABlockwiseAR
+    kwargs:
+      pretrained_model_name_or_path: ${MODEL.model_name}
+      trust_remote_code: true
+      torch_dtype: float32
+      token_budget: ${MODEL.action_processor.token_len}
+      num_blocks: 3
+      action_vocab_size: ${MODEL.action_processor.vocab_size}
+      _attn_implementation: sdpa
+
+TRAINING:
+  ckpt_dir: /home/labuser/checkpoints/vla/calvin_s0_action_stack
+  trainable: action_stack
+  training_steps: 30000
+  stop_after_steps: 5000
+  warmup_steps: 1000
+  batch_size: 1
+  num_workers: 2
+  checkpoint_interval: 1000
+  checkpoint_monitor: null
+  checkpoint_mode: min
+  radar_every_optimizer_steps: 1000
+  radar_windows: 512
+  seed: 0
+
+  use_lora: false
+  lora_kwargs:
+    lora_alpha: 32
+    r: 16
+    task_type: "CAUSAL_LM"
+    target_modules:
+      - "q_proj"
+      - "k_proj"
+      - "v_proj"
+      - "o_proj"
+      - "up_proj"
+      - "down_proj"
+      - "gate_proj"
+
+  optimizer:
+    _target_: torch.optim.AdamW
+    kwargs:
+      lr: 1e-4
+      weight_decay: 0.05
+      eps: 1e-8
+      betas: [0.9, 0.999]
+      foreach: false
+
+  trainer:
+    devices: [0]
+    accumulate_grad_batches: 128
+    precision: 16-mixed
+    gradient_clip_val: 1.0
+    log_every_n_steps: 10
+    strategy: auto

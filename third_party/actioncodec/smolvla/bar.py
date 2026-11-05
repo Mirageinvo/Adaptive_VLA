@@ -1111,9 +1111,11 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
                 raise ValueError(
                     "When using pixel_values, input_ids must be provided (for locating image_token_id and inputs_merger)"
                 )
+            # Mixed precision can leave vision features in fp16 while text
+            # embeddings stay fp32; inputs_merger requires matching dtypes.
             image_hidden_states = self.vlm.get_image_features(
                 pixel_values, pixel_attention_mask
-            ).to(vlm_inputs_embeds.device)
+            ).to(device=vlm_inputs_embeds.device, dtype=vlm_inputs_embeds.dtype)
         elif image_hidden_states is not None:
             image_hidden_states = image_hidden_states.to(
                 dtype=self.vlm.dtype, device=vlm_inputs_embeds.device

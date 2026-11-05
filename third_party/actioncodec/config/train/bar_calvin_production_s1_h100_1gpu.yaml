@@ -1,7 +1,10 @@
 # Stage-3 production BAR on aicenter4: SmolVLM2-2.2B, single H100 GPU0.
 # Global batch 128 = microbatch 1 × 1 GPU × accumulate 128.
-# FSDP still enabled (1-rank) so ShardedGradScaler / FSDPPrecision path matches protocol.
+# Single-GPU: native Lightning strategy=auto (no FSDP / no collective barriers).
+# Seed-1 twin of production_s0 (identical hparams/data/split; only seed+codec differ).
 strategy: bar
+seed: 1
+DATA_SPLIT_SEED: 0
 
 DATASET:
   root: /datasets/labuser/calvin_full/task_D_D
@@ -51,6 +54,7 @@ TRAINING:
   checkpoint_interval: 1000
   checkpoint_monitor: val/l1_dist
   checkpoint_mode: min
+  seed: 1
 
   use_lora: false
   lora_kwargs:
@@ -73,6 +77,8 @@ TRAINING:
       weight_decay: 1e-10
       eps: 1e-8
       betas: [0.9, 0.999]
+      # HAMI fragmentation: foreach=True OOMs on opt/restore with "free" cache.
+      foreach: false
 
   trainer:
     devices: [0]
@@ -80,4 +86,4 @@ TRAINING:
     precision: 16-mixed
     gradient_clip_val: 1.0
     log_every_n_steps: 10
-    strategy: fsdp
+    strategy: auto

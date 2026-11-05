@@ -32,7 +32,11 @@ def assert_vendored_codec_signatures(model: ActionCodec) -> None:
             f"Unexpected ResidualVectorQuantize.from_codes signature: {from_codes_params}"
         )
     # Vendored rvq.py returns (z_q, projected_latents, codes).
-    probe_codes = torch.zeros(1, model.n_tokens_per_quantizer, 1, dtype=torch.long)
+    # Probe must live on the same device as the loaded codebook (CPU or CUDA).
+    probe_device = next(model.parameters()).device
+    probe_codes = torch.zeros(
+        1, model.n_tokens_per_quantizer, 1, dtype=torch.long, device=probe_device
+    )
     from_codes_out = model.vq.from_codes(probe_codes)
     if not isinstance(from_codes_out, tuple) or len(from_codes_out) != 3:
         raise RuntimeError(

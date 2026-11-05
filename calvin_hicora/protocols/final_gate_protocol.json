@@ -25,6 +25,30 @@
   },
   "hicora_closed_loop": {
     "status": "open",
-    "note": "Numeric non-inferiority margin and power targets freeze before HiCoRA outcomes; not invented here."
+    "note": "Numeric non-inferiority margin and power targets freeze before HiCoRA outcomes; not invented here.",
+    "standard_full_eval": {
+      "benchmark": "CALVIN_D_to_D",
+      "n_chains": 1000,
+      "pairing": "fixed_chain_ids_shared_across_checkpoints"
+    },
+    "checkpoint_eval_schedule": {
+      "status": "frozen_decision_2026-09-27",
+      "trigger_optimizer_steps": [10000, 20000, 30000],
+      "after_10k_wall_time_pilot": {
+        "required": true,
+        "n_chains_min": 50,
+        "n_chains_max": 100,
+        "measure": [
+          "wall_seconds_total",
+          "wall_seconds_per_chain_mean",
+          "env_steps_per_second",
+          "policy_infer_seconds_per_env_step"
+        ],
+        "extrapolate_to_n_chains": 1000,
+        "decision_rule": "If extrapolated full-1000 wall time is within about 5-7 hours on the intended eval GPU layout, run full 1000-chain eval at 10k/20k/30k. If longer, keep intermediate 10k/20k as reduced-chain evals and reserve full 1000-chain for the 30k / final gate (or after a later cut that fits the budget)."
+      },
+      "intermediate_default_until_pilot": "reduced_chain_eval_only",
+      "final_gate_default": "full_1000_chains"
+    }
   }
 }

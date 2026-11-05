@@ -23,6 +23,106 @@
 
 ## Entries
 
+### 2026-09-28 — Reduced SR eval s0@10k on GPU1 (100 chains)
+
+- **Status:** positive result / infrastructure
+- **Planned:** Pause s0 on GPU1 only; run reduced HULC closed-loop SR eval on
+  `production_s0` ckpt@10000 for N∈[50,100] within ~4–5h; report SR1–SR5,
+  AvgLen, wall time, extrapolate to 1000; do not launch full-1000 if ≫5–7h;
+  resume s0. Leave s1/GPU0 alone; do not use GPU2.
+- **Observed:** Eval finished in ~56 min (`wall_seconds_total=3380`,
+  `~33.8 s/chain`). N=100. Results: SR1=55%, SR2=22%, SR3=7%, SR4=1%, SR5=1%,
+  AvgLen=0.86. `extrapolated_wall_hours_1000=9.39` → `recommend_full_1000=false`.
+  Auto-resume watcher failed (self-matching `pgrep`); s0 manually resumed on
+  GPU1 from the same `latest` ckpt. PlayTable needed `venvs/calvin_env` (py3.10
+  + torch) because pybullet would not build in `venvs/vla` (no `Python.h`).
+- **Reason:** Protocol `after_10k_wall_time_pilot` + user ask for SR (not
+  wall-only) on the fit GPU.
+- **Decision:** Keep full 1000-chain for later (≥30k). Continue twin training.
+- **Artifacts:**
+  - `calvin_hicora/scripts/hulc_reduced_sr_eval.py`
+  - `calvin_hicora/scripts/run_aicenter4_hulc_reduced_sr_gpu1.sh`
+  - `calvin_hicora/evaluator/calvin_hulc_helpers.py`
+  - results: `/datasets/labuser/repo/Adaptive_VLA/calvin_hicora/results/hulc/reduced_sr_s0_10k_20260928_091907.json`
+  - log: `/datasets/labuser/logs/hulc_reduced_sr_s0_20260928_091907.log`
+
+### 2026-09-26 — One-episode HULC replay on aicenter4 (GPU2 slot, DIRECT)
+
+- **Status:** positive result / infrastructure
+- **Planned:** With GPU2 idle and twin VLA on GPU0/1, run official-length
+  one-episode PlayTable replay (EP_LEN=360 @ 30 Hz) and free disk if
+  `latest_backup/` reappeared.
+- **Observed:** Deleted `production_s{0,1}/latest_backup` (~60 GiB; disk
+  96%→90%). Host EGL/glad fails; forced `use_egl=False` + dropped
+  `cameras.tactile` (`tacto.Sensor` missing). Replay of validation frames
+  `[0,359]` via recorded `rel_actions`: **360/360 steps**, `dt=1/30`,
+  ~16.9 steps/s, `one_episode_passed=true`. VLA on GPU0/1 untouched.
+- **Reason:** B4 “one episode smoke” beyond the single-step dry run; CPU
+  TinyRenderer is enough to prove physics + reset/step without blocking on
+  EGL.
+- **Decision:** One-episode HULC env path is ready. Full 1000-chain HULC /
+  policy closed-loop still waits on VLA `best/` + evaluator adapter.
+- **Artifacts:**
+  - `calvin_hicora/scripts/hulc_one_episode.py`
+  - `calvin_hicora/results/hulc/one_episode_20260926_143118.json`
+  - `calvin_hicora/env/pins.json` (`one_episode_passed=true`)
+  - log: `/datasets/labuser/logs/hulc_one_episode_20260926_143118.log`
+
+### 2026-09-26 — B4 cleared: calvin_env + PyBullet one-step smoke (CPU)
+
+- **Status:** positive result / infrastructure
+- **Planned:** Finish Blocker B4 without touching GPU0/1 VLA: reinstall
+  `calvin_env` with long pip timeout, run one-step HULC/PlayTable smoke in
+  PyBullet DIRECT, set `env/pins.json` `episode_smoke_passed=true`.
+- **Observed:** System Python 3.12 has no `Python.h` and no pybullet binary
+  wheel → source builds fail. Recreated
+  `/datasets/labuser/venvs/calvin_env` on CPython **3.10.21** (uv);
+  `pybullet==3.2.7` manylinux wheel + `pip install --default-timeout=1000 -e`
+  calvin_env succeeded. `opencv-python` needed `libxcb.so.1` (absent) →
+  replaced with `opencv-python-headless`. Smoke:
+  `PlayTableSimEnv` reset + one `cartesian_rel` step PASS (~0.8s env init).
+  Twin VLA trains remained on GPU0/1.
+- **Reason:** IncompleteRead / missing headers are host packaging issues;
+  binary wheels on 3.10 avoid compiling Bullet. Headless OpenCV removes X11
+  shared-lib deps for DIRECT-mode smoke.
+- **Decision:** B4 liquidated for one-episode readiness.
+  `episode_smoke_passed=true` locked in `calvin_hicora/env/pins.json`.
+  Closed-loop HULC evaluations may proceed after VLA ckpts; do not change
+  pins after scientific closed-loop numbers.
+- **Artifacts:**
+  - `calvin_hicora/env/pins.json` (`episode_smoke_passed=true`, py 3.10.21)
+  - `calvin_hicora/scripts/hulc_episode_smoke.py`
+  - logs: `/datasets/labuser/logs/hulc_env_install_py310_*.log`,
+    `/datasets/labuser/logs/hulc_episode_smoke_*.log`
+
+### 2026-09-26 — GPU2 parallel track: codec recon + B4 env bootstrap (VLA untouched)
+
+- **Status:** positive result / infrastructure
+- **Planned:** While twin VLA 2.2B runs on GPU0/1, use idle GPU2 for
+  plan-parallel work that does not wait on VLA ckpts: scientific
+  `eval_codec_recon` on `dev`, and B4 HULC env lock / smoke progress.
+- **Observed:** GPU2 had no prior jobs from our account (Sep 24–26 logs only
+  GPU0/1 VLA/probes). Converted
+  `/datasets/labuser/calvin_converted/task_D_D_actions_v3` (format v3,
+  611099 frames, enabled `dev`). `eval_codec_recon` for RVQ s0/s1 on
+  `CUDA_VISIBLE_DEVICES=2`: structural `codec_gate.passed=true` both seeds
+  (provisional numeric checks remain unfrozen). `receding_horizon` unit tests
+  3/3 passed. Dedicated `venvs/calvin_env` with `mujoco==3.14.0`; cloned
+  `calvin@fa03f01` and `calvin_env@797142c`. Full `pip install -e calvin_env`
+  failed (pip IncompleteRead); one-episode simulator smoke still pending.
+  Twin VLA processes remained on GPU0/1 throughout.
+- **Reason:** AGENT_PLAN B4 is explicitly parallel to VLA offline train;
+  codec recon is Stage-2 gate work and does not need VLA weights.
+- **Decision:** Keep VLA exclusive on GPU0/1. Continue B4 episode smoke on
+  GPU2 after calvin_env install deps are fixed. Do not treat provisional
+  numeric codec thresholds as scientific go/no-go until frozen.
+  *(Superseded for B4 by the entry above: smoke PASS, pins true.)*
+- **Artifacts:**
+  - `calvin_hicora/scripts/run_aicenter4_codec_eval_gpu2.sh`
+  - `calvin_hicora/env/{README.md,pins.json}` (+ remote clones)
+  - `results/codec/recon_rvq_s{0,1}_dev_20260926_132027.json`
+  - logs: `/datasets/labuser/logs/codec_eval_gpu2_20260926_132027.log`
+
 ### 2026-09-22 — Veto: do not extrapolate 256M VRAM to 2.2B production
 
 - **Status:** deviation / negative result (fail-closed)

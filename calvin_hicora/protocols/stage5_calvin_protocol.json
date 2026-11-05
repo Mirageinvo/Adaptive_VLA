@@ -1,0 +1,182 @@
+{
+  "protocol_version": 4,
+  "status": "frozen_2026-10-07",
+  "revision": "Locked 2026-10-07 from the production-run read. Previous val MAE was computed on the training pool. Closed-loop eval is SR-300 every 2000 optimizer steps. One fresh fit on aicenter4 GPU0. Not started: host SSH timed out.",
+  "name": "stage5_calvin_restart",
+  "launch": "blocked_aicenter4_unreachable",
+  "supersedes": {
+    "file": "calvin_hicora/protocols/final_gate_protocol.json",
+    "what": "Stage-3 rolling best/ on val/l1_dist, and the old reduced-chain schedule. Rev 2 of this file (stride 4, a gate every 2000 steps, a point-estimate stall stop) is withdrawn."
+  },
+  "why_restart": "Production s0 train loss fell 0.339 to 0.060 and token acc rose 0.953 to 0.986 from epoch 8 to 13, while closed-loop AvgLen on the same 100 chains moved 0.86 (step 10k) to 0.73 (step 17k), paired delta -0.13, 95% CI [-0.33, 0.07]. The logged val MAE was not a held-out measurement: create_dataloaders random-splits 16 windows out of the same training pool, and each of those windows shares 29/30 frames with a train neighbour. That number must not be used again.",
+  "verified_on_cluster": {
+    "lightning": "2.5.6 in /datasets/labuser/venvs/vla",
+    "scheduler_call": "lightning/pytorch/loops/training_epoch_loop.py calls update_lr_schedulers('step') after every batch.",
+    "scheduler_skips_microbatches": "update_lr_schedulers returns immediately when interval is step and _should_accumulate() is true. LambdaLR therefore steps once per optimizer step, not once per microbatch.",
+    "consequence": "warmup_steps 1000 and training_steps 30000 are optimizer steps. At optimizer step 17000 the cosine progress was (17000-1000)/29000 = 0.552, so the learning rate was still near half of peak, not parked at 1e-5. The production failure happened under the Table 7 schedule. Do not change the schedule.",
+    "adamw_shrinkage": "PyTorch AdamW applies decoupled decay with the current lr: each step multiplies decayed weights by (1 - lr * weight_decay). The torch 2.6 source line was not re-read after the search was interrupted; this is the documented AdamW update. At lr 1e-4 and weight_decay 0.05 the factor is 5e-6 per step. Over the cosine the mean lambda is about 0.55, so 29000 * 0.55 * 5e-6 = 0.080 nats, and weights end near 92% of their scale. Decay of 0.05 will not erase the pretrained trunk.",
+    "window_counts": "31 episodes, 5124 language segments, median length 65, 0 segments shorter than 30, 160322 stride-1 windows. 30000*128 presentations is about 24 views of each window."
+  },
+  "paper_invariants": {
+    "source": "arXiv:2602.15397 Appendix A.3 Table 7, plus the released bar.yaml fields that Table 7 does not state",
+    "backbone": "HuggingFaceTB/SmolVLM2-2.2B-Instruct",
+    "strategy": "bar",
+    "full_parameter_finetuning": true,
+    "use_lora": false,
+    "codec": "Frozen RVQ. eval() only. Not in the optimizer.",
+    "action_vocab_size": 2048,
+    "action_token_len": 48,
+    "num_blocks": 3,
+    "chunk_length": 30,
+    "window_stride": 1,
+    "optimizer": "AdamW",
+    "betas": [0.9, 0.999],
+    "eps": 1e-8,
+    "foreach": false,
+    "peak_lr": 1e-4,
+    "final_lr_factor": 0.1,
+    "scheduler": "linear_warmup_then_cosine_to_1e-5",
+    "warmup_steps": 1000,
+    "training_steps": 30000,
+    "global_batch": 128,
+    "microbatch": 1,
+    "accumulate_grad_batches": 128,
+    "precision": "16-mixed",
+    "attention": "sdpa",
+    "gradient_clip_val": 1.0,
+    "lightning_strategy": "auto",
+    "cpu_offload": false,
+    "seeds": [0, 1],
+    "same_recipe_both_seeds": true,
+    "attribution": "Weight decay, augmentation, and the dev split change together. A gain is a corrected recipe, not evidence that one of them was the cause."
+  },
+  "deviations_from_released_bar_yaml": {
+    "note": "These are our decisions. They are not Table 7 facts and must be labeled as such in the paper.",
+    "weight_decay": {
+      "matrix_weights": 0.05,
+      "bias_and_norm": 0.0,
+      "forbidden": "The released 1e-10 on every parameter.",
+      "reason": "1e-10 did not constrain a 2.2B full finetune. Splitting bias and LayerNorm out is the usual AdamW grouping. It is not what keeps the trunk alive: the shrinkage math above is about 8% even if every parameter is decayed."
+    },
+    "image_augmentation_train_only": {
+      "rgb_static": {
+        "native_hw": [200, 200],
+        "color_jitter": {"brightness": 0.2, "contrast": 0.2, "saturation": 0.2, "hue": 0.05},
+        "random_resized_crop": {"output_hw": [200, 200], "scale": [0.9, 1.0], "ratio": [1.0, 1.0]}
+      },
+      "rgb_gripper": {
+        "native_hw": [84, 84],
+        "color_jitter": {"brightness": 0.2, "contrast": 0.2, "saturation": 0.2, "hue": 0.05},
+        "random_resized_crop": {"output_hw": [84, 84], "scale": [0.9, 1.0], "ratio": [1.0, 1.0]}
+      },
+      "dev_and_closed_loop": "No crop and no jitter. do_resize stays false in training and in the simulator. Native 200x200 and 84x84 frames go into the model. Do not turn processor resize on.",
+      "forbidden": "Libero RandomCrop(224) or RandomCrop(int(256*0.875)). CALVIN static frames are 200px and gripper frames are 84px.",
+      "limit": "Color jitter and a 10% crop do not cover the closed-loop shift. Training sees a dataset frame. The simulator sees the frame that follows the policy's own actions. If tokens on dev are fine and AvgLen is flat, that shift is the remaining cause. Do not add a second method in this run."
+    },
+    "window_sampling": {
+      "stride": 1,
+      "forbidden_change": "Do not switch to stride 4 or 8 in this run.",
+      "reason": "Cycling a stride-4 offset still shows each window about 24 times over 30k steps, the same as stride 1. Changing the sampler would only make the result impossible to attribute. Overlap of 29/30 remains. Weight decay and augmentation are the regularizers."
+    }
+  },
+  "data_split": {
+    "train_root": "/datasets/labuser/calvin_full/task_D_D/task_D_D/training",
+    "unit": "recording episode from ep_start_end_ids.npy",
+    "n_dev_episodes": 2,
+    "split_seed": 0,
+    "same_dev_episodes_for_both_seeds": true,
+    "drop_windows_that_cross_episode_boundary": true,
+    "official_validation_in_train_or_dev": false,
+    "claim_forbidden": "Do not describe this split as scene-level held-out. All 31 episodes are environment D. The split only removes the 29/30 window overlap. Two episodes are correlated, so a token-accuracy gap is a log, not a threshold.",
+    "implementation": "calvin_hicora/env/next_gen_val.py must be wired into the dataloader before step 0. It is not wired today."
+  },
+  "offline_radar": {
+    "cadence": "every 1000 optimizer steps, never every 1000 microbatches",
+    "lightning_val_check_interval": null,
+    "metrics": ["train/token_ce", "train/token_acc1", "dev/token_ce", "dev/token_acc1"],
+    "teacher_forced_only": true,
+    "generate_inside_training": "forbidden. The old val/l1_dist called generate() and was unusable, and a generate pass on the 2.2B model spikes memory.",
+    "teacher_forced_windows": 512,
+    "subsets_fixed_across_the_run": true,
+    "does_not_select_checkpoints": true,
+    "does_not_stop_the_run": true
+  },
+  "online_judge": {
+    "benchmark": "CALVIN D to D, official validation sequences",
+    "chain_source": "get_sequences(1000) prefix, identical order at every gate and both seeds",
+    "n_chains_curve": 300,
+    "optimizer_steps": [10000, 20000, 30000],
+    "why_these_steps": "SR-300 on one fixed chain list at 10000, 20000 and 30000. Each gate is a real checkpoint boundary. MAE and token metrics for the radar are computed on the episode-held-out dev split, never on the train windows.",
+    "execution": "plan 30 / execute 12, same as hulc_reduced_sr_eval.py, so the numbers compare to the production SR JSON.",
+    "videos": "Not on the gate path.",
+    "measured_cost_reference": "s0@17k SR-100 took 3314.6 s, mean 33.15 s/chain. One SR-300 gate is about 2.8 h.",
+    "final_1000": {
+      "when": "Only if the seed reaches step 30000 and was not stopped.",
+      "n_chains": 1000,
+      "pairing": "Chains 0:300 are the curve prefix. Report SR-300 and SR-1000 separately."
+    },
+    "stop_rule": {
+      "machine_stops_only_in_two_cases": true,
+      "disaster_at_10000_and_20000": "Stop the seed if the loss is non-finite, or if SR1 < 0.05 while train/token_acc1 >= 0.80. The same check runs at 20000, so a run that is still low-accuracy at 10k and dead at 20k does not continue to 30k. A flat but alive policy is not a stop.",
+      "regression_at_20000_and_30000": "Paired bootstrap 95% CI of AvgLen(now) - AvgLen(previous gate), same 300 chains, same seed. Stop the seed only if that CI lies entirely below 0.",
+      "do_not_stop_on_a_point_estimate": "AvgLen(now) <= AvgLen(previous) is noise on a flat run. The production drop 0.86 to 0.73 had CI [-0.33, 0.07] and must not be treated as a stop.",
+      "do_not_stop_on_token_gap": "Log train/token_acc1 - dev/token_acc1. A large gap with a flat SR is the memorization reading. A small gap with a flat SR is the closed-loop-shift reading. Neither reading is an automatic stop. High dev accuracy is not a stop.",
+      "if_the_20000_ci_includes_0": "Continue to 30000. The curve at 30k is the result.",
+      "old_s0_10k_avglen_0.86": "Context from the failed recipe. Not a threshold.",
+      "on_stop": "SIGTERM that seed only. Archive its current latest as terminal. Leave the other seed running."
+    }
+  },
+  "preflight_probe": {
+    "when": "Once, before any new training, on the existing s0 step_17k checkpoint.",
+    "held_out_episode": false,
+    "windows": "32 training windows, generator seed 0, written down so the number can be repeated.",
+    "metrics": ["teacher_forced_token_acc", "clipped_generate_mae", "zero_predictor_mae"],
+    "decode_path": "The same clip-to-[-1,1] path as hulc_reduced_sr_eval.py. Not Lightning val/l1_dist. Zero-predictor MAE is mean(abs(gt)) on these 32 windows. Do not hardcode 0.267.",
+    "block_step_0_only_if": "token_acc < 0.5 (the probe script is broken: this checkpoint logged about 0.99), OR token_acc >= 0.9 AND clipped MAE is greater than or equal to the zero-predictor MAE on the same windows.",
+    "does_not_grade_the_new_run": "A good MAE here only says generate() beats zero on windows this checkpoint already trained on."
+  },
+  "order_before_step_0": [
+    "Probe s0@17k while that checkpoint still exists. Do not start training from the probe result alone.",
+    "Wire param-group weight decay, train-only augmentation, stride 1 unchanged, episode-disjoint dev, teacher-forced radar every 1000 optimizer steps, best/ off, codec frozen.",
+    "Smoke a few hundred steps: finite loss, one radar line, no OOM. Delete that checkpoint.",
+    "Remove production_s0 and production_s1 only after the probe JSON is saved. 91 GiB free cannot hold those trees plus two new runs.",
+    "Start both seeds from step 0 only after the user says to launch."
+  ],
+  "checkpoints_and_disk": {
+    "roots": {
+      "seed_0": "/datasets/labuser/checkpoints/vla/calvin_s0",
+      "seed_1": "/datasets/labuser/checkpoints/vla/calvin_s1"
+    },
+    "forbidden_dirs": ["best/"],
+    "rolling": "latest/ only in steady state. latest_backup exists only during the atomic write, then it is removed. Save every 1000 optimizer steps.",
+    "no_val_l1_dist_monitor": true,
+    "archive": "One hardlinked pin per seed: the gate with the best AvgLen so far, replaced only when a later gate is strictly better. Plus terminal/ if the seed stops or reaches 30k and that step is not already the archive.",
+    "intermediate_gates": "Write JSON and sha256 before deleting any extra pin.",
+    "measured_2026-09-30": {
+      "filesystem": "/datasets",
+      "free_gib": 91,
+      "production_s0_gib": 88,
+      "production_s1_gib": 30
+    },
+    "each_gate_json_must_contain": ["seed", "optimizer_step", "ckpt_sha256", "chain_ids", "sr1_to_sr5", "avg_len", "train_token_acc1", "dev_token_acc1"]
+  },
+  "process_safety": {
+    "kill_9": "forbidden",
+    "kill_all_python_in_container": "forbidden",
+    "stop_signal": "SIGTERM, then wait until the process is gone",
+    "gpu_is_free_iff": "nvidia-smi compute-apps lists no process on that GPU. memory.used == 0 is not sufficient; HAMI has reported 0 MiB while processes were resident.",
+    "lock": "flock /tmp/gpuN.lock around our train and eval only. The lock does not stop foreign processes. Refuse to start if compute-apps is non-empty.",
+    "eval_pause": "SIGTERM only the seed being evaluated, on its own GPU. Pin latest, run SR-300, resume from that pin, confirm global_step advanced within 30 minutes. One retry. If the retry fails, halt that seed and leave the other alone.",
+    "gpus": {
+      "this_launch": "One fresh run, seed 0, aicenter3 GPU5. No resume of the overfit production checkpoint.",
+      "gpu2": "not used"
+    },
+    "tmux": {
+      "seed_0": "vla_calvin_s0_gpu5",
+      "seed_1": "vla_calvin_s1"
+    }
+  },
+  "not_yet_implemented": [
+    "On the host: probe if s0@17k is present, smoke 200 optimizer steps including one radar pass, then the real fit with the gate watcher"
+  ]
+}

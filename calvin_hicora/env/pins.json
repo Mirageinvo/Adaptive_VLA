@@ -1,0 +1,30 @@
+{
+  "purpose": "B4 HULC / calvin_env version lock \u2014 fill SHAs after first episode smoke",
+  "host": "aicenter4",
+  "created": "2026-09-26",
+  "updated": "2026-09-26T14:31:18Z",
+  "python": "3.10.21",
+  "mujoco": "3.14.0",
+  "calvin_git_sha": "fa03f01f19c65920e18cf37398a9ce859274af76",
+  "calvin_env_git_sha": "797142c588c21e76717268b7b430958dbd13bf48",
+  "venv": "/datasets/labuser/venvs/calvin_env",
+  "episode_smoke_passed": true,
+  "notes": "B4 cleared: calvin_env editable + pybullet-3.2.7 binary wheel on CPython 3.10.21; opencv-python-headless (libxcb absent on host); one-step PlayTableSimEnv DIRECT smoke PASS. Do not edit after closed-loop scientific numbers.",
+  "episode_smoke": {
+    "backend": "pybullet_DIRECT",
+    "config": "config_data_collection",
+    "action": "cartesian_rel_zero_xyz_open_gripper",
+    "passed_at": "2026-09-26T13:57:09Z"
+  },
+  "packages": {
+    "pybullet": "3.2.7",
+    "opencv": "opencv-python-headless-5.0.0.93",
+    "calvin_env": "0.0.1-editable"
+  },
+  "one_episode_passed": true,
+  "one_episode": {
+    "report": "/datasets/labuser/repo/Adaptive_VLA/calvin_hicora/results/hulc/one_episode_20260926_143118.json",
+    "steps_executed": 360,
+    "passed_at": "2026-09-26T14:31:18Z"
+  }
+}
