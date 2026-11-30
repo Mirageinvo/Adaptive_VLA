@@ -402,6 +402,9 @@ def scene_problems(row, sc, plan):
                 if sa is not None and (sa == r or not np.array_equal(
                         z["scaled"][r], z["scaled"][sa])):
                     p.append(f"same_as уровня {r} ведёт на другую команду")
+                ran = {x["r"] for x in row["runs"]}
+                if sa is not None and sa != row["r0"] and sa not in ran:
+                    p.append(f"same_as уровня {r} ведёт на нераскатанную ветвь")
             if row["n_distinct"] != len({z["scaled"][r].tobytes() for r in range(3)}):
                 p.append("n_distinct ≠ командам")
     for r in range(3):
@@ -881,6 +884,11 @@ def selftest():
             cm2 = cm.copy()
             cm2[1] = cm2[0]
             cm2[2] = cm2[0]
+            cm3 = cm.copy()
+            cm3[2] = cm3[1]
+            loop = dict(bad, same_as=[None, 2, 1], n_distinct=2)
+            rw = save_scene(sca, loop, dict(tcx, cmds=cm3, keep=cm3[0], scaled=cm3), "P")
+            assert any("нераскатанную" in x for x in scene_problems(rw, sca, plan))
             good = dict(bad, n_distinct=1)
             rw = save_scene(sca, good, dict(tcx, cmds=cm2, keep=cm2[0], scaled=cm2), "P")
             assert scene_problems(rw, sca, plan) == [], scene_problems(rw, sca, plan)
