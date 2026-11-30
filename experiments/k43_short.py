@@ -97,8 +97,30 @@ def load_plan(verify=True):
     return plan, pilot
 
 
-def short_problems(zz, meta, j, pilot, z0, m0, n_chunks=N_CHUNKS):
-    p = kp.transfer_problems(zz, meta, j, pilot, z0, m0)
+def first_chunks_problems(zz, zf, mf, n_chunks=N_CHUNKS):
+    """Первые min(n_chunks, чанков опции Full) чанков Short = Full: границы,
+    хеши наблюдений, флаги опции и исполненные действия побитово."""
+    nf = int(((mf.get("option") or {}).get("chunks")) or 0)
+    n = min(n_chunks, nf)
+    i0 = int(np.flatnonzero(zf["c_opt"])[0]) if zf["c_opt"].any() else None
+    if n == 0 or i0 is None:
+        return [] if n == 0 else ["у Full нет чанков опции"]
+    p = []
+    sl = slice(i0, i0 + n)
+    for k in ("c_tau", "c_k", "c_opt", "c_hash"):
+        if not np.array_equal(zz[k][sl], zf[k][sl]):
+            p.append(f"первые чанки опции ≠ Full ({k})")
+    a, b = int(zf["c_tau"][i0]), int(zf["c_tau"][i0 + n - 1] + zf["c_k"][i0 + n - 1])
+    if not np.array_equal(zz["actions"][a:b], zf["actions"][a:b]):
+        p.append("действия первых чанков опции ≠ Full")
+    return p
+
+
+def short_problems(zz, meta, j, plan_s, z0, m0, n_chunks=N_CHUNKS, zf=None, mf=None):
+    """plan_s — план пилота с sha256 плана Short (шарды привязаны к нему)."""
+    p = kp.transfer_problems(zz, meta, j, plan_s, z0, m0)
+    if zf is not None:
+        p += first_chunks_problems(zz, zf, mf, n_chunks)
     o = meta.get("option") or {}
     n = int(o.get("chunks") or 0)
     if n > n_chunks:
@@ -112,12 +134,17 @@ def short_problems(zz, meta, j, pilot, z0, m0, n_chunks=N_CHUNKS):
     return p
 
 
-def check(j, pilot, z0, m0):
+def plan_s(plan, pilot):
+    return dict(pilot, sha256=plan["sha256"])
+
+
+def check(j, plan, pilot, z0, m0):
     p = shard_path(j["eid"])
     if not p.exists():
         return None, ["нет шарда"]
     zz, m = kp.read_shard(p)
-    return m, short_problems(zz, m, j, pilot, z0, m0)
+    zf, mf = kp.read_shard(kp.shard_path(kp.eid_of("Transfer", j["scene"])))
+    return m, short_problems(zz, m, j, plan_s(plan, pilot), z0, m0, zf=zf, mf=mf)
 
 
 def part_dir(k):
@@ -133,7 +160,7 @@ def run_part(L, plan, pilot, k, runner, log=print):
         if kp.fork_of(m0) is None:
             raise SystemExit(f"{sc['case_id']}: в пилоте нет развилки")
         if shard_path(j["eid"]).exists():
-            m, pr = check(j, pilot, z0, m0)
+            m, pr = check(j, plan, pilot, z0, m0)
             if pr:
                 raise SystemExit(f"{j['eid']}: {pr[:3]}")
             if not L.is_done(j["eid"]):
@@ -144,8 +171,8 @@ def run_part(L, plan, pilot, k, runner, log=print):
         f0 = kp.fork_of(m0)
         L.reserve("base", j["eid"], amount=kp.EP)
         ep = runner(sc, z0["actions"][:f0["tau"]], dict(tau=f0["tau"], hash=m0["fork_hash"]))
-        meta = kp.save_ep(shard_path(j["eid"]), j, ep, pilot["sha256"])
-        m, pr = check(j, pilot, z0, m0)
+        meta = kp.save_ep(shard_path(j["eid"]), j, ep, plan["sha256"])
+        m, pr = check(j, plan, pilot, z0, m0)
         if pr:
             raise SystemExit(f"{j['eid']}: ПРОБЛЕМЫ {pr[:3]} — резерв открыт")
         L.commit(j["eid"], meta["summary"]["physical"])
@@ -232,6 +259,16 @@ def short_rows(plan, pilot):
         pseudo = dict(pilot, parts={str(k): dict(cap=plan["parts"][str(k)]["cap"])})
         prob += [f"short part {k}: {x}" for x in
                  kb40.ledger_problems(d, pseudo, k, want, True)]
+        tot = 0
+        for w_ in want:
+            p_ = shard_path(w_["eid"])
+            if p_.exists() and w_["eid"] in d["done"]:
+                phys = kp.read_shard(p_)[1]["summary"]["physical"]
+                tot += phys
+                if int(d["done"][w_["eid"]]["actual"]) != int(phys):
+                    prob.append(f"{w_['eid']}: расход в журнале ≠ шарду")
+        if d["spent"] != dict(base=tot + kp.EP * len(d["crashes"])):
+            prob.append(f"short part {k}: расход ≠ сумме эпизодов и аварий")
     sc_by = {s["case_id"]: s for s in pilot["pilot"]}
     for r in rows:
         if r["fork"] is None:
@@ -240,7 +277,7 @@ def short_rows(plan, pilot):
         sc = sc_by[r["case_id"]]
         z0, m0 = kp.read_shard(kp.shard_path(kp.eid_of("T32", sc)))
         j = dict(eid=eid_short(sc), branch=BRANCH, scene=sc)
-        m, pr = check(j, pilot, z0, m0)
+        m, pr = check(j, plan, pilot, z0, m0)
         prob += [f"{j['eid']}: {x}" for x in pr]
         if m is not None and not pr:
             zz, _m = kp.read_shard(shard_path(j["eid"]))
@@ -390,6 +427,21 @@ def selftest():
         assert short_problems(z2, m2, {}, {}, {}, {}) == []
     finally:
         kp_.transfer_problems = orig
+    # первые чанки Short = Full
+    zf = dict(c_tau=np.array([16, 24, 32, 40]), c_k=np.array([8, 8, 8, 8]),
+              c_opt=np.array([True, True, True, False]), c_hash=np.array(["a", "b", "c", "d"]),
+              actions=np.arange(48 * 7, dtype=np.float32).reshape(48, 7))
+    zs = dict(c_tau=np.array([16, 24, 32]), c_k=np.array([8, 8, 8]),
+              c_opt=np.array([True, True, False]), c_hash=np.array(["a", "b", "x"]),
+              actions=zf["actions"].copy())
+    zs["actions"][40:] += 1
+    mf = dict(option=dict(chunks=3))
+    assert first_chunks_problems(zs, zf, mf) == []
+    bad = dict(zs, actions=zs["actions"].copy())
+    bad["actions"][17, 0] += 1e-3
+    assert first_chunks_problems(bad, zf, mf)
+    assert first_chunks_problems(dict(zs, c_hash=np.array(["a", "q", "x"])), zf, mf)
+    assert first_chunks_problems(zs, zf, dict(option=dict(chunks=1))) == []
     print("k43_short selftest ok")
     return 0
 
