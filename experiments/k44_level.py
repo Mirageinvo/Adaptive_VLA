@@ -299,6 +299,7 @@ def run_scene(sim, io, arm, sc, rec, z, smoke=False):
     if len(ix) != 1 or not np.array_equal(tc["keep"], z["j_a_codec"][ix[0]]):
         raise SystemExit(f"{eid}: KEEP на tau ≠ архивной команде")
     scaled = np.stack([io.scale(c[None])[0] for c in tc["cmds"]]).astype(np.float32)
+    tc["scaled"] = scaled
     r0 = tc["r0"]
     Y = [None] * 3
     Y[r0] = bool(q["success"])
@@ -361,7 +362,7 @@ def save_scene(sc, res, tc, plan_sha):
         tmp = npz.with_suffix(".tmp.npz")
         with open(tmp, "wb") as fh:
             np.savez(fh, X=tc["X"], h=tc["h"], logits=tc["logits"], mu=tc["mu"],
-                     cmds=tc["cmds"], keep=tc["keep"])
+                     cmds=tc["cmds"], keep=tc["keep"], scaled=tc["scaled"])
         tmp.replace(npz)
     row = dict(plan=plan_sha, eid=sc["eid"], task=sc["task"], case_id=sc["case_id"],
                tau=sc["tau"], active=sc["active"], H=None if tc is None else tc["H"],
@@ -392,8 +393,17 @@ def scene_problems(row, sc, plan):
     else:
         z = np.load(npz)
         if z["h"].shape != (3, 32) or z["cmds"].shape != (3, H8, 7) or \
+                z["scaled"].shape != (3, H8, 7) or \
                 not np.array_equal(z["cmds"][row["r0"]], z["keep"]):
             p.append("формы/KEEP в npz")
+        else:
+            for r in range(3):
+                sa = row["same_as"][r]
+                if sa is not None and (sa == r or not np.array_equal(
+                        z["scaled"][r], z["scaled"][sa])):
+                    p.append(f"same_as уровня {r} ведёт на другую команду")
+            if row["n_distinct"] != len({z["scaled"][r].tobytes() for r in range(3)}):
+                p.append("n_distinct ≠ командам")
     for r in range(3):
         sa = row["same_as"][r]
         if r != row["r0"] and sa is None and not any(x["r"] == r for x in row["runs"]):
@@ -428,15 +438,23 @@ def collect(a, smoke=False):
     for part in range(kcf.N_PARTS):
         for w in kcf.part_wants(c2, k36, part):
             wants[w["eid"]] = (part, w)
+    card = kb40.Card(a.device)
+    plock = None
     if smoke:
         scenes = plan["smoke"]
     else:
         k = int(a.part)
         scenes = sorted((s for s in plan["pilot"] if s["part"] == k),
                         key=lambda s: (s["task"], s["rank"]))
+        ok, why = admission_ok(card, plan)
+        if not ok:
+            card.close()
+            raise SystemExit(f"карта не допущена: {why}")
+        (OUT / f"part-{k}").mkdir(parents=True, exist_ok=True)
+        plock = card.kcf.Lock(str(OUT / f"part-{k}" / ".lock"), f"part {k}",
+                              card.kcf.Busy)
         L = kcol.Ledger(str(OUT / f"ledger_part{k}.json"),
                         dict(base=plan["parts"][str(k)]["cap"]))
-    card = kb40.Card(a.device)
     rep, prob = dict(scenes=[]), []
     try:
         card.start()
@@ -494,18 +512,57 @@ def collect(a, smoke=False):
         if smoke:
             rep.update(admitted=not prob, problems=prob, plan=plan["sha256"],
                        uuid=card.g["uuid"], host=socket.gethostname(), time=time.time())
-            pc.save_json(str(OUT / "smoke" / f"{socket.gethostname()}__"
-                             f"{card.g['uuid']}.json"), rep)
+            pc.save_json(str(smoke_path(card)), rep)
     except kcol.Mismatch as e:
         print(f"  техническое расхождение: {e}", flush=True)
         return TECH
     finally:
+        if plock is not None:
+            plock.release()
         card.close()
     if smoke:
         print("  smoke: " + ("ДОПУЩЕН" if not prob else "НЕ допущен: " + "; ".join(prob)))
         return OK if not prob else TECH
     print(f"  part {a.part}: готова")
     return OK
+
+
+def smoke_path(card):
+    return OUT / "smoke" / f"{socket.gethostname()}__{card.g['uuid']}.json"
+
+
+def admission_ok(card, plan):
+    import k36_protocol as pc
+    sp = smoke_path(card)
+    if not sp.exists():
+        return False, f"нет smoke этой карты {sp}"
+    r = pc.load_json(str(sp))
+    if not r.get("admitted") or r.get("plan") != plan["sha256"] or \
+            r.get("uuid") != card.g["uuid"]:
+        return False, "smoke не допущен или для другого плана/карты"
+    return True, ""
+
+
+def ledgers_problems(plan):
+    """Журналы частей закрыты: нет открытого резерва, учтены ровно сцены
+    части, расход = сумме."""
+    import k36_protocol as pc
+    p = []
+    for k in range(N_PARTS):
+        lp = OUT / f"ledger_part{k}.json"
+        if not lp.exists():
+            p.append(f"part {k}: нет журнала")
+            continue
+        d = pc.load_json(str(lp))
+        want = {s["eid"] for s in plan["pilot"] if s["part"] == k}
+        if d.get("pending") is not None:
+            p.append(f"part {k}: открытый резерв")
+        if set(d["done"]) != want:
+            p.append(f"part {k}: учтено {len(d['done'])} из {len(want)}")
+        tot = sum(int(v["actual"]) for v in d["done"].values())
+        if d["spent"].get("base", 0) != tot + CASE_RESERVE * len(d["crashes"]):
+            p.append(f"part {k}: расход ≠ сумме")
+    return p
 
 
 def status(a):
@@ -526,6 +583,8 @@ def fit_delta(h, lg0, Y, cfg=FIT):
     Y = torch.as_tensor(Y, dtype=torch.float64)
     r0 = lg0.argmax(1)
     adv = Y - Y.gather(1, r0[:, None])
+    if not bool(adv.abs().gt(0).any()):     # награда без градиента: оптимум δ = 0
+        return np.zeros(h.shape[-1])
     lp0 = torch.log_softmax(lg0, 1)
     d = torch.zeros(h.shape[-1], dtype=torch.float64, requires_grad=True)
     opt = torch.optim.Adam([d], lr=cfg["lr"])
@@ -547,10 +606,30 @@ def paired(ya, yb):
                 N=len(d), delta_pp=100 * float(d.mean()) if len(d) else 0.0)
 
 
-def evaluate(rows, fit=FIT, actor=None):
+def installed(actor, d):
+    """Копия актора со строкой out.weight[0] + δ."""
+    import copy
+    import torch
+    a2 = copy.deepcopy(actor)
+    with torch.no_grad():
+        a2.out.weight[0] += torch.as_tensor(d, dtype=a2.out.weight.dtype)
+    return a2
+
+
+def route(actor, X):
+    """Штатный выбор уровня актором по одному наблюдению (argmax, первый
+    максимум, как k32_dist.deterministic)."""
+    import torch
+    import k32_dist as kd
+    with torch.no_grad(), torch.autocast("cpu", enabled=False):
+        lg, _raw = actor(torch.as_tensor(np.asarray(X)[None], dtype=torch.float32))
+    return kd.deterministic(lg[0].numpy(), np.zeros((3, 6), np.float32))[0]
+
+
+def evaluate(rows, actor, fit=FIT):
     """rows: dict(task, fold, active, Y[3], h[3,32]|None, logits[3]|None,
-    X|None) -> исходы по вариантам и сводка. actor — проверка установки
-    строки (mu побитово, logits)."""
+    X|None) -> исходы по вариантам и сводка. Маршрут дообученного —
+    штатным актором с установленной строкой (по одному наблюдению)."""
     out = dict(T32=[], tuned=[], fixed=[], oracle=[])
     meta = dict(changed=0, checks=[])
     deltas = {}
@@ -568,18 +647,24 @@ def evaluate(rows, fit=FIT, actor=None):
             tt = [r for r in tr if r["task"] == t]
             sr = [np.mean([r["Y"][lv] for r in tt]) if tt else 0.0 for lv in range(3)]
             fixed[t] = int(np.argmax(sr))
-        if actor is not None and any(r["active"] for r in te):
-            meta["checks"].append(install_check(actor, d, [r for r in te if r["active"]]))
+        a2 = installed(actor, d)
+        act_te = [r for r in te if r["active"]]
+        if act_te:
+            chk = install_check(actor, a2, d, act_te)
+            meta["checks"].append(chk)
+            if not (chk["mu_same"] and chk["recorded_logits_ok"] and
+                    chk["n_params_changed"] <= 32):
+                raise SystemExit(f"фолд {f}: установка строки не прошла проверку {chk}")
         for r in te:
-            r["_fold_delta"] = d
             if not r["active"]:
                 y = r["Y"][0]
                 for k in out:
                     out[k].append((r, y))
                 continue
-            r0 = int(np.argmax(r["logits"]))
-            rt = int(np.argmax(np.asarray(r["logits"], np.float64) +
-                               np.asarray(r["h"], np.float64) @ d))
+            r0 = route(actor, r["X"])
+            if r0 != int(np.argmax(r["logits"])):
+                raise SystemExit(f"{r['case_id']}: маршрут актора ≠ записанному r0")
+            rt = route(a2, r["X"])
             meta["changed"] += int(rt != r0)
             out["T32"].append((r, r["Y"][r0]))
             out["tuned"].append((r, r["Y"][rt]))
@@ -614,15 +699,11 @@ def evaluate(rows, fit=FIT, actor=None):
     return res
 
 
-def install_check(actor, d, rows):
-    """Строка out.weight[0] + δ в копии актора: mu побитово прежние, logits
-    = logits + h·δ (FP32 допуск), argmax совпадает."""
-    import copy
+def install_check(actor, a2, d, rows):
+    """mu побитово прежние, записанные логиты = исходному актору, logits
+    установленного ≈ logits + h·δ, изменено ≤ 32 весов."""
     import torch
     import k32_dist as kd
-    a2 = copy.deepcopy(actor)
-    with torch.no_grad():
-        a2.out.weight[0] += torch.as_tensor(d, dtype=a2.out.weight.dtype)
     X = torch.as_tensor(np.stack([r["X"] for r in rows]), dtype=torch.float32)
     with torch.no_grad(), torch.autocast("cpu", enabled=False):
         lg1, raw1 = actor(X)
@@ -631,11 +712,10 @@ def install_check(actor, d, rows):
     pred = np.stack([np.asarray(r["logits"], np.float64) + np.asarray(r["h"], np.float64) @ d
                      for r in rows])
     lg_ok = bool(np.allclose(lg2.numpy(), pred, atol=1e-4))
-    am = bool((lg2.numpy().argmax(1) == pred.argmax(1)).all())
     rec_ok = bool(np.allclose(lg1.numpy(), np.stack([r["logits"] for r in rows]), atol=1e-5))
     n_changed = int(sum((p1 != p2).sum() for p1, p2 in
                         zip(actor.parameters(), a2.parameters())))
-    return dict(mu_same=mu_same, logits_ok=lg_ok, argmax_ok=am, recorded_logits_ok=rec_ok,
+    return dict(mu_same=mu_same, logits_ok=lg_ok, recorded_logits_ok=rec_ok,
                 n_params_changed=n_changed)
 
 
@@ -644,7 +724,10 @@ def analyze(a):
     import k36_harness as kh
     import k36_protocol as pc
     plan = load_plan()
-    rows, prob = [], []
+    k36 = pc.load_prepare()
+    if k36["sha1"] != plan["k36_prepare_sha1"]:
+        raise SystemExit("K-36 prepare ≠ плану")
+    rows, prob = [], ledgers_problems(plan)
     for sc in plan["pilot"]:
         jp, npz = scene_paths(sc)
         if not jp.exists():
@@ -664,8 +747,8 @@ def analyze(a):
     if prob or len(rows) != len(plan["pilot"]):
         raise SystemExit("анализ: " + "; ".join(prob[:4]))
     H = next(r["H"] for r in rows if r["active"])
-    actor, _c = kh.load_actor(torch, pc.load_prepare(), "T", SEED, H)
-    res = evaluate(rows, plan["fit"], actor)
+    actor, _c = kh.load_actor(torch, k36, "T", SEED, H)
+    res = evaluate(rows, actor, plan["fit"])
     res["plan"] = plan["sha256"]
     pc.save_json(str(OUT / "analysis.json"), jsonable(res))
     sr = res["sr"]
@@ -720,8 +803,7 @@ def selftest():
     h = rng.normal(size=(N, 3, 32))
     lg0 = rng.normal(size=(N, 3)) * 0.3
     Y = np.ones((N, 3))
-    d0 = fit_delta(h, lg0, Y)          # награда не даёт градиента, KL у δ = 0 — ноль
-    assert np.abs(d0).max() < 1e-6 and ((lg0 + h @ d0).argmax(1) == lg0.argmax(1)).all()
+    assert np.array_equal(fit_delta(h, lg0, Y), np.zeros(32))
     Y = np.zeros((N, 3))
     Y[:, 2] = 1.0
     h[:, 2, 0] += 1.0
@@ -751,11 +833,18 @@ def selftest():
         act_ = i % 10 != 0
         rows.append(dict(task=t, fold=(i // 3) % 4, case_id=f"c{i}", active=act_,
                          Y=y if act_ else [bool(i % 2)] * 3, h=hh, logits=lgn, X=X))
-    res = evaluate(rows, dict(FIT, steps=50), act)
+    res = evaluate(rows, act, dict(FIT, steps=50))
     assert res["n"] == 96 and res["active"] == sum(r["active"] for r in rows)
     for c in res["install_checks"]:
-        assert c["mu_same"] and c["logits_ok"] and c["argmax_ok"] and \
+        assert c["mu_same"] and c["logits_ok"] and \
             c["recorded_logits_ok"] and c["n_params_changed"] <= 32, c
+    # маршрут дообученного — именно установленным актором
+    dd = rng.normal(size=32)
+    a2 = installed(act, dd)
+    for r in rows[:10]:
+        with torch.no_grad():
+            lg2, _ = a2(torch.as_tensor(r["X"][None]))
+        assert route(a2, r["X"]) == int(np.argmax(lg2[0].numpy()))
     assert res["sr"]["oracle"] >= max(res["sr"]["T32"], res["sr"]["tuned"])
     # 4. неверный хеш развилки -> Mismatch
     try:
@@ -772,6 +861,31 @@ def selftest():
                           sc, plan) == []
     assert scene_problems(dict(plan="P", eid="e", tau=16, active=False,
                                Y=[True, False, True]), sc, plan)
+    # ошибочная дедупликация: same_as на несовпадающую команду
+    import tempfile
+    g_ = globals()
+    keep_out = g_["OUT"]
+    with tempfile.TemporaryDirectory() as td:
+        g_["OUT"] = Path(td)
+        try:
+            sca = dict(eid="e2", task=0, case_id="c", tau=16, active=True, t32_success=True)
+            cm = rng.normal(size=(3, H8, 7)).astype(np.float32)
+            tcx = dict(X=np.zeros((3, 10), np.float32), h=np.zeros((3, 32), np.float32),
+                       logits=np.array([1.0, 0, 0], np.float32), mu=np.zeros((3, 6)),
+                       cmds=cm, keep=cm[0], scaled=cm, H=4)
+            bad = dict(Y=[True, True, True], r0=0, same_as=[None, 0, 0], runs=[],
+                       n_distinct=3, logits=[1.0, 0, 0])
+            rw = save_scene(sca, bad, tcx, "P")
+            assert any("same_as" in x for x in scene_problems(rw, sca, plan)), \
+                scene_problems(rw, sca, plan)
+            cm2 = cm.copy()
+            cm2[1] = cm2[0]
+            cm2[2] = cm2[0]
+            good = dict(bad, n_distinct=1)
+            rw = save_scene(sca, good, dict(tcx, cmds=cm2, keep=cm2[0], scaled=cm2), "P")
+            assert scene_problems(rw, sca, plan) == [], scene_problems(rw, sca, plan)
+        finally:
+            g_["OUT"] = keep_out
     # 6. три команды на игрушечном T32 (k32_policy, fake BAR)
     _toy_three(torch)
     print("k44_level selftest ok")
