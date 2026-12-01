@@ -101,7 +101,7 @@ def main():
         job = dict(eid=short.eid_short(sc), branch=short.BRANCH, scene=sc)
         zs, ms = pilot.read_shard(short.shard_path(job["eid"]))
         problems = short.short_problems(zs, ms, job, short.plan_s(plan, parent),
-                                        z0, m0, zf, mf)
+                                        z0, m0, zf=zf, mf=mf)
         if ms["plan"] != plan["sha256"] or ms["eid"] != job["eid"] or problems:
             raise SystemExit(f"{case_id}: шард Short не прошёл сверку {problems}")
         window = (full["lower"]["start_action"], full["first_off"]["observation"])
