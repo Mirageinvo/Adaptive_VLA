@@ -14,6 +14,9 @@ import k44_level as k44
 
 OUT = Path("reports/k45/generator/probe")
 EXP = "k45-generator-probe-v1"
+PREVIEW_PER_TASK = 8
+# Версия, записавшая техническую пробу и первые 24 сцены до добавления --extend-train.
+PREVIEW_CODE_SHA256 = "ec72fd5850c89a1feaeecb829cf745e68ea799cd5449d946ad6d7787acdccb98"
 
 
 def train_scenes(episodes, parent):
@@ -223,9 +226,13 @@ def run_probe(a):
                        code_sha256=k44.sha256(__file__), train=train)
         if a.pairs_sigma is not None:
             probe = pc.load_json(out)
-            if any(probe.get(key) != value for key, value in binding.items()):
+            code = probe.get("code_sha256")
+            stored_binding = dict(binding, code_sha256=code)
+            if (code not in (binding["code_sha256"], PREVIEW_CODE_SHA256)
+                    or any(probe.get(key) != value for key, value in stored_binding.items())):
                 raise SystemExit("отчёт пробы относится к другой среде, коду или выборке")
-            run_pairs(a.pairs_sigma, probe, out, sim, io, decoder, archive, by_id)
+            run_pairs(a.pairs_sigma, probe, out, sim, io, decoder, archive, by_id,
+                      extend=a.extend_train)
             return
         pca = FirstComponent(decoder.layer.in_features)
         active = [s for s in train if s["active"]]
@@ -277,21 +284,42 @@ def run_probe(a):
         card.close()
 
 
-def run_pairs(sigma, probe, path, sim, io, decoder, archive, by_id):
-    """Первые восемь train-сцен каждой задачи с дозаписью по одной сцене."""
+def run_pairs(sigma, probe, path, sim, io, decoder, archive, by_id, *, extend=False):
+    """Дозаписывает по сцене, при досборе переиспользует готовые первые 24."""
     import k36_protocol as pc
 
     if str(sigma) not in probe["scales"]:
         raise SystemExit("сначала проверь этот sigma в техническом прогоне")
-    probe_sha = k44.sha256(path)
-    path = path.with_name(f"pairs_{path.stem}.json")
-    header = dict(probe_sha256=probe_sha, sigma=sigma, n_per_task=8)
-    report = pc.load_json(path) if path.exists() else dict(header, rows={})
+    header = dict(probe_sha256=k44.sha256(path), sigma=sigma, n_per_task=PREVIEW_PER_TASK)
+    preview_path = path.with_name(f"pairs_{path.stem}.json")
+    cohorts = {t: [s for s in probe["train"] if s["task"] == t] for t in k44.TASKS}
+    preview_jobs = [s for cohort in cohorts.values() for s in cohort[:PREVIEW_PER_TASK]]
+    preview_rows = {}
+    if extend:
+        preview = pc.load_json(preview_path)
+        if (any(preview.get(k) != v for k, v in header.items())
+                or set(preview["rows"]) != {s["eid"] for s in preview_jobs}):
+            raise SystemExit(f"{preview_path}: нужны все первые 24 сцены этой пробы и sigma")
+        preview_rows = preview["rows"]
+        header.update(n_per_task=k44.PER_TASK, preview_sha256=k44.sha256(preview_path))
+        jobs, path = probe["train"], path.with_name(f"train_{path.stem}.json")
+    else:
+        jobs, path = preview_jobs, preview_path
+    report = pc.load_json(path) if path.exists() else dict(header, rows=preview_rows.copy())
     if any(report.get(k) != v for k, v in header.items()):
         raise SystemExit(f"{path}: уже закреплены другая проба или sigma")
+    planned = {s["eid"]: s for s in jobs}
+    for eid, row in report["rows"].items():
+        s = planned.get(eid)
+        if (s is None or any(row.get(k) != s[k] for k in ("task", "tau", "active"))
+                or row.get("keep") is not by_id[eid]["success"]
+                or any(not isinstance(row.get(k), bool) for k in ("plus", "minus"))
+                or (eid in preview_rows and row != preview_rows[eid])):
+            raise SystemExit(f"{path}: данные {eid} ≠ закреплённой сцене или первым 24")
+    if not preview_rows.keys() <= report["rows"].keys():
+        raise SystemExit(f"{path}: отсутствует часть первых 24 сцен")
+    print(f"Готово {len(report['rows'])}/{len(jobs)} сцен, sigma {sigma:g}", flush=True)
     u = np.asarray(probe["pca"]["u"], dtype=np.float32)
-    cohorts = {t: [s for s in probe["train"] if s["task"] == t] for t in k44.TASKS}
-    jobs = [s for cohort in cohorts.values() for s in cohort[:header["n_per_task"]]]
     for scene in jobs:
         eid = scene["eid"]
         if eid in report["rows"]:
@@ -313,6 +341,11 @@ def run_pairs(sigma, probe, path, sim, io, decoder, archive, by_id):
     for branch in ("plus", "minus"):
         print(f"{branch} − KEEP: W {sum(r[branch] and not r['keep'] for r in rr)}, "
               f"L {sum(r['keep'] and not r[branch] for r in rr)}")
+    if extend:
+        for t in k44.TASKS:
+            ar = [r for r in active if r["task"] == t]
+            print(f"t{t}: активных {len(ar)}, провалов KEEP {sum(not r['keep'] for r in ar)}, "
+                  f"Y+ ≠ Y− {sum(r['plus'] != r['minus'] for r in ar)}")
     print(f"Сохранено {path}")
 
 
@@ -356,7 +389,11 @@ def main():
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--sigma", type=float, nargs="+", help="сетка для RMS без исходов альтернатив")
     mode.add_argument("--pairs-sigma", type=float, help="48 раскаток или меньше на 24 train-сценах")
+    parser.add_argument("--extend-train", action="store_true",
+                        help="дособрать закреплённый train до 96 сцен с тем же sigma")
     args = parser.parse_args()
+    if args.extend_train and args.pairs_sigma is None:
+        parser.error("--extend-train используется с --pairs-sigma")
     sigmas = args.sigma if args.sigma is not None else [args.pairs_sigma]
     if not np.isfinite(sigmas).all() or min(sigmas) <= 0 or len(set(sigmas)) != len(sigmas):
         parser.error("требуются разные, конечные и положительные значения sigma")
