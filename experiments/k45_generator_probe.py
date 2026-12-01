@@ -208,7 +208,9 @@ def run_probe(a):
         k44_rms = reference_rms(parent)
     card = Card(a.device)
     try:
-        card.start()
+        # K-45 пишет только JSON. Порог Card.start рассчитан на запись шардов.
+        card.kcf.check_gpu(card.idx, card.kcf.RES["min_free_gb"])
+        card.kcf.bind_device(card.torch, card.idx, card.g)
         sim = card.sim(c2bank.SPACE, c2bank.BANK_DIR)
         source, arm = card.source(k36, k44.SEED)
         io = source["io"]
