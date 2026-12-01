@@ -15,7 +15,7 @@ from k45_generator_probe import ForkDecoder, bind_scene, rms
 
 
 OUT = k44.OUT / "reachability"
-EXP = "k44-keep-reachability-v1"
+EXP = "k44-keep-reachability-v2"
 FD_STEP = 1e-3
 MAX_ITER = 80
 BUDGET_TOL = 1e-5
@@ -119,14 +119,15 @@ class OperatorsAtKeep:
 
 
 def fit(command, io, kind, q0, target):
-    """Два старта одного решателя и общий предел RMS в исполненных командах."""
+    """Ошибка на префиксе цели, общий предел RMS на префиксе и всём чанке."""
     from scipy.optimize import minimize
 
     keep = command(kind, q0)
     scaled_keep = io.scale(keep[None])[0]
     n_exec = len(target)
     budget = rms(scaled_keep[:n_exec], target)
-    best = dict(q=q0.copy(), codec=keep, scaled=scaled_keep, error_ratio=1.0, shift_ratio=0.0)
+    best = dict(q=q0.copy(), codec=keep, scaled=scaled_keep, error_ratio=1.0,
+                shift_ratio=0.0, full_shift_ratio=0.0)
     last_q, last = None, None
 
     def evaluate(q):
@@ -137,10 +138,18 @@ def fit(command, io, kind, q0, target):
         scaled = io.scale(cmd[None])[0]
         error = rms(scaled[:n_exec], target) / budget
         shift = rms(scaled_keep[:n_exec], scaled[:n_exec]) / budget
-        last_q, last = q.copy(), (error, shift)
-        if shift <= 1 + BUDGET_TOL and error < best["error_ratio"]:
-            best = dict(q=q.copy(), codec=cmd, scaled=scaled, error_ratio=error, shift_ratio=shift)
+        full_shift = rms(scaled_keep, scaled) / budget if n_exec < len(keep) else shift
+        last_q, last = q.copy(), (error, shift, full_shift)
+        if max(shift, full_shift) <= 1 + BUDGET_TOL and error < best["error_ratio"]:
+            best = dict(q=q.copy(), codec=cmd, scaled=scaled, error_ratio=error,
+                        shift_ratio=shift, full_shift_ratio=full_shift)
         return last
+
+    def budget_slack(q):
+        _, shift, full_shift = evaluate(q)
+        if n_exec < len(keep):
+            return np.array([1 - shift, 1 - full_shift])
+        return 1 - shift
 
     linear_columns = []
     for axis in np.eye(6):
@@ -156,7 +165,7 @@ def fit(command, io, kind, q0, target):
     for start in (q0, np.clip(q0 + offset, -1, 1)):
         result = minimize(lambda q: evaluate(q)[0] ** 2, start, method="SLSQP",
                           bounds=[(-1.0, 1.0)] * 6,
-                          constraints=[dict(type="ineq", fun=lambda q: 1 - evaluate(q)[1])],
+                          constraints=[dict(type="ineq", fun=budget_slack)],
                           options=dict(eps=FD_STEP, maxiter=MAX_ITER, ftol=1e-7))
         evaluate(result.x)
         attempts.append(dict(converged=bool(result.success), status=int(result.status),
@@ -171,6 +180,7 @@ def fit(command, io, kind, q0, target):
         cosine = float(np.clip((actual @ desired) /
                                (np.linalg.norm(actual) * np.linalg.norm(desired)), -1, 1))
     best.update(error_rms=budget * best["error_ratio"], shift_rms=budget * best["shift_ratio"],
+                full_shift_rms=budget * best["full_shift_ratio"],
                 budget_rms=budget, target_direction_cosine=cosine, optimizer=attempts)
     return best
 
@@ -202,7 +212,8 @@ def run(device):
         sim = card.sim(c2bank.SPACE, c2bank.BANK_DIR)
         source, arm = card.source(k36, k44.SEED)
         io, capture = source["io"], ForkDecoder(arm)
-        print("задача сцена tau KEEP/цель шагов RMS KEEP→цель | T ошибка/сдвиг | P ошибка/сдвиг",
+        print("задача сцена tau KEEP/цель шагов RMS KEEP→цель | "
+              "T ошибка/сдвиг_префикс/сдвиг_весь | P ошибка/сдвиг_префикс/сдвиг_весь",
               flush=True)
         for scene, row, keep, scaled, mu, level, n_exec in jobs:
             eid = scene["eid"]
@@ -229,7 +240,8 @@ def run(device):
             formatted = []
             for kind, f in fits.items():
                 flag = "" if any(a["converged"] for a in f["optimizer"]) else " *"
-                formatted.append(f"{kind} {f['error_rms']:.6f}/{f['shift_rms']:.6f}{flag}")
+                formatted.append(f"{kind} {f['error_rms']:.6f}/{f['shift_rms']:.6f}"
+                                 f"/{f['full_shift_rms']:.6f}{flag}")
             print(f"t{scene['task']} {scene['case_id']} {scene['tau']} "
                   f"{LEVELS[capture.r]}/{LEVELS[level]} {n_exec} "
                   f"{fits['T']['budget_rms']:.6f} | " + " | ".join(formatted), flush=True)
