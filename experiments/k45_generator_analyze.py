@@ -8,7 +8,7 @@ import numpy as np
 
 import k36_protocol as pc
 import k44_level as k44
-from k45_generator_probe import EXP, perturbation
+from k45_generator_probe import EXP, PREVIEW_PER_TASK, perturbation
 
 
 N_FOLDS = 4
@@ -30,6 +30,14 @@ def load_rows(path):
     if (len(scenes) != expected or len({s["case_id"] for s in scenes}) != expected
             or set(outcomes) != {s["eid"] for s in scenes}):
         raise SystemExit(f"нужен полный отчёт по {expected} закреплённым физическим сценам")
+    preview_path = path.with_name(f"pairs_{probe_path.name}")
+    if report.get("preview_sha256") != k44.sha256(preview_path):
+        raise SystemExit(f"{preview_path}: SHA первых 24 сцен не совпадает с полным отчётом")
+    preview = pc.load_json(preview_path)
+    if (preview.get("n_per_task") != PREVIEW_PER_TASK
+            or any(preview.get(key) != report[key] for key in ("probe_sha256", "sigma"))):
+        raise SystemExit(f"{preview_path}: первые 24 сцены относятся к другой пробе или sigma")
+    preview_ids = set()
     rows = []
     for task in k44.TASKS:
         cohort = [s for s in scenes if s["task"] == task]
@@ -38,6 +46,10 @@ def load_rows(path):
         for rank, scene in enumerate(cohort):
             eid, case_id = scene["eid"], scene["case_id"]
             r = outcomes[eid]
+            if rank < PREVIEW_PER_TASK:
+                preview_ids.add(eid)
+                if r != preview["rows"].get(eid):
+                    raise SystemExit(f"{eid}: запись расходится с первыми 24 сценами")
             if (any(r.get(key) != scene[key] for key in ("task", "tau", "active"))
                     or any(not isinstance(r.get(key), bool) for key in OUTCOMES)):
                 raise SystemExit(f"{eid}: запись не соответствует плану или нет исхода")
@@ -53,6 +65,8 @@ def load_rows(path):
                 raise SystemExit(f"{eid}: на неактивной сцене исход изменился")
             rows.append(dict(r, eid=eid, case_id=case_id, fold=rank % N_FOLDS,
                              e=e, delta=delta))
+    if set(preview["rows"]) != preview_ids:
+        raise SystemExit(f"{preview_path}: набор исходных сцен отличается от закреплённых первых 24")
     return rows, report
 
 
@@ -131,6 +145,7 @@ def main():
     cv = fold_diagnostic(rows)
     stability = influence(rows)
     result = dict(protocol=EXP, sigma=report["sigma"], probe_sha256=report["probe_sha256"],
+                  preview_sha256=report["preview_sha256"],
                   train_sha256=k44.sha256(args.report), totals=totals, by_task=by_task,
                   direction_cv=cv, direction_stability=stability)
     print(f"σ {result['sigma']:g}, {totals['n']} сцен, активных {totals['active']}")

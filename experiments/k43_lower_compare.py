@@ -26,7 +26,7 @@ def csv_positions(row):
             for name in ("eef", *POT_NAMES)]
 
 
-def metrics(start, obs, eef, first, second, first_at_entry, moved_from_fork, on):
+def metrics(start, obs, eef, first, second, first_at_entry, first_at_fork, on):
     hand_delta = (eef - first) * 1000
     object_delta = (second - first) * 1000
     return dict(after_lower_actions=obs - start, observation=obs,
@@ -36,7 +36,7 @@ def metrics(start, obs, eef, first, second, first_at_entry, moved_from_fork, on)
                 second_first_xy_mm=np.linalg.norm(object_delta[:2]),
                 eef_minus_first_z_mm=hand_delta[2], second_minus_first_z_mm=object_delta[2],
                 first_from_entry_mm=1000 * np.linalg.norm(first - first_at_entry),
-                first_from_fork_mm=moved_from_fork)
+                first_from_fork_mm=1000 * np.linalg.norm(first - first_at_fork))
 
 
 def read_frames(scene, report, trace, plan):
@@ -47,6 +47,7 @@ def read_frames(scene, report, trace, plan):
         raise SystemExit(f"{case}: шард Full не соответствует диагностике")
     trigger = meta["trigger"]
     first, second = (int(trigger[key]) for key in POT_NAMES)
+    first_at_fork = z["pot_hist"][int(trigger["tau"]), first]
     lower = report["lower"]
     start = int(lower["start_action"])
     first_at_entry = z["pot_hist"][start, first]
@@ -54,7 +55,7 @@ def read_frames(scene, report, trace, plan):
     if not np.array_equal(entry_eef, lower["initial_eef_m"]):
         raise SystemExit(f"{case}: состояние на входе в lower не соответствует диагностике")
     frames = [metrics(start, start, entry_eef, first_at_entry, z["pot_hist"][start, second],
-                      first_at_entry, lower["first_pot_at_entry_mm"],
+                      first_at_entry, first_at_fork,
                       bool(z["on_hist"][start, first]))]
     stop = min(start + N_ACTIONS, int(lower["stop_action_exclusive"]))
     for action in range(start, stop):
@@ -67,8 +68,7 @@ def read_frames(scene, report, trace, plan):
         on = bool(int(row["first_on"]))
         if not np.array_equal(pos, expected) or on != bool(z["on_hist"][obs, first]):
             raise SystemExit(f"{case}: CSV и шард расходятся после действия {action}")
-        frames.append(metrics(start, obs, *pos, first_at_entry,
-                              float(row["first_displacement_mm"]), on))
+        frames.append(metrics(start, obs, *expected, first_at_entry, first_at_fork, on))
     return frames
 
 
