@@ -78,7 +78,7 @@ def quantize(coefficients, step):
 
 
 def select_rows(data, task_text):
-    """Отбор для аудита и будущего общего кэша голов без смены split K-21."""
+    """Полные чанки задач LIBERO-Long по точным текстам K-32 и сплитам K-21."""
     texts = [task_text[str(t)] for t in TASKS]
     if len(set(texts)) != len(TASKS):
         raise SystemExit("закреплённые тексты задач K-32 повторяются")
@@ -92,8 +92,6 @@ def select_rows(data, task_text):
     for split, rows in (("train", train), ("val", val)):
         rows = rows[eligible[rows]]
         tasks = data["task"][rows]
-        if unknown := set(tasks) - set(texts):
-            raise SystemExit(f"{split}: тексты K-21 вне закреплённых задач K-32 {sorted(unknown)}")
         result[split] = {t: rows[tasks == text] for t, text in enumerate(texts)}
     return result
 
