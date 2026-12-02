@@ -162,8 +162,8 @@ def fill_val_from_k9a(rows, data, task_text, original_val):
     return added
 
 
-def reconstruction_suite(train, val):
-    """Пять методов на каждом бюджете. Шкалы вычисляются только по train."""
+def reconstruction_suite(train, val, *, oracle_error=None):
+    """Шкалы по train. oracle_error принимает декодированные чанки и оценивает каждый."""
     coeff = {}
     for kind, basis in (("haar", haar_basis()), ("dct", dct_basis())):
         step = quant_steps(encode(train, basis))
@@ -182,7 +182,12 @@ def reconstruction_suite(train, val):
             fixed = np.arange(N) < count
             yield count, f"{kind}_fixed", step, decode(quantized * fixed[:, None], basis), 0, 1
             masks = legal_masks(kind, count)
-            best = choose_mask(quantized, masks, target=target)
+            if oracle_error is None:
+                best = choose_mask(quantized, masks, target=target)
+            else:
+                errors = [oracle_error(decode(quantized * mask[:, None], basis))
+                          for mask in masks]
+                best = masks[np.argmin(errors, axis=0)]
             # Один формат выбора у обоих базисов, даже у единственной маски Хаара при K=2.
             side = MASK_BITS if count < N else 0
             yield count, f"{kind}_oracle", step, decode(quantized * best[..., None], basis), side, len(masks)

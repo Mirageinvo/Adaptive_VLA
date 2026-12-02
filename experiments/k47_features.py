@@ -162,17 +162,26 @@ def residual_metrics(cache):
     arm = cache["B"][..., :tok.CHANNELS]
     target_delta = (cache["A"].astype(np.float64) - arm) / half
     baseline = dict(method="T32", **report_metrics(b[..., :tok.CHANNELS] - target, task))
+
+    def compose_arm(delta):
+        return compose_np(b, delta, half, lo, hi)[..., :tok.CHANNELS]
+
+    def command_mse(delta):
+        return np.mean((compose_arm(delta) - target) ** 2, axis=(1, 2))
+
     results = []
-    for count, name, step, delta, mask_bits, _ in tok.reconstruction_suite(target_delta[train],
-                                                                            target_delta[val]):
+    reconstructions = tok.reconstruction_suite(target_delta[train], target_delta[val],
+                                                oracle_error=command_mse)
+    for count, name, step, delta, mask_bits, _ in reconstructions:
         proposed = b[..., :tok.CHANNELS] + np.asarray(delta, np.float32) * half
-        command = compose_np(b, delta, half, lo, hi)[..., :tok.CHANNELS]
+        command = compose_arm(delta)
         results.append(dict(method=name, vectors=count,
                             bits=count * tok.CHANNELS * tok.BITS + mask_bits,
                             step=step.tolist(), clip_fraction=float(np.mean(command != proposed)),
                             before_clip=report_metrics(proposed - target, task),
                             **report_metrics(command - target, task)))
-    return dict(baseline=baseline, methods=results)
+    return dict(baseline=baseline, methods=results,
+                oracle_objective="per_chunk_command_mse_after_compose_in_codec_units")
 
 
 def analyze(args):
@@ -185,6 +194,7 @@ def analyze(args):
                   expert_target="(A-B_arm)/half", summary_units="action_codec")
     baseline = report["baseline"]["macro_rmse"]["command"]
     print(f"T32, RMSE руки {baseline:.6f}. Метрики после compose, координаты кодека.")
+    print("Oracle выбирает маску с наименьшим RMSE команды после compose для каждого чанка.")
     print(f"{'K':>2} {'метод':<13} {'биты':>5} {'RMSE':>10} {'Σ2':>10} {'Σ4':>10} "
           f"{'Σ8':>10} {'clip':>8}")
     for m in report["methods"]:
