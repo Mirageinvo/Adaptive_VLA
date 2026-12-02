@@ -65,7 +65,9 @@ def choose_mask(quantized, masks, target=None):
 
 
 def quant_steps(train):
-    return np.percentile(np.abs(train), PERCENTILE, axis=0) / MAX_CODE
+    mag = np.abs(train)
+    limit = np.percentile(mag, PERCENTILE, axis=0)
+    return np.where(limit == 0, mag.max(axis=0), limit) / MAX_CODE
 
 
 def quantize(coefficients, step):
@@ -131,21 +133,21 @@ def mse(errors):
 
 def audit_data(data, task_text):
     rows = select_rows(data, task_text)
+    missing = [f"{split}/t{t}" for split, by_task in rows.items()
+               for t, ids in by_task.items() if not len(ids)]
+    if missing:
+        raise SystemExit("K-21: нет действительных восьмишаговых чанков в " + ", ".join(missing))
     train = data["act"][np.concatenate(list(rows["train"].values())), :N, :CHANNELS].astype(np.float64)
     val = data["act"][np.concatenate(list(rows["val"].values())), :N, :CHANNELS].astype(np.float64)
-    if not len(train) or not len(val):
-        raise SystemExit("нужны действительные восьмишаговые чанки train и val K-21")
     if not np.isfinite(train).all() or not np.isfinite(val).all():
         raise SystemExit("команды K-21 содержат неконечные значения")
     counts = {split: {str(t): dict(chunks=len(ids), episodes=len(np.unique(data["episode"][ids])))
                       for t, ids in by_task.items()} for split, by_task in rows.items()}
-    val_counts = [len(ids) for ids in rows["val"].values()]
-    val_tasks = [t for t, n in zip(TASKS, val_counts) if n]
-    offsets = np.cumsum(val_counts)[:-1]
+    offsets = np.cumsum([len(ids) for ids in rows["val"].values()])[:-1]
     metrics = []
     for count, name, step, decoded, side, n_masks in reconstruction_suite(train, val):
         per_task_mse = {str(t): mse(error) for t, error in
-                        zip(TASKS, np.split(decoded - val, offsets)) if len(error)}
+                        zip(TASKS, np.split(decoded - val, offsets))}
         by_task = {t: {key: np.sqrt(value) for key, value in score.items()}
                    for t, score in per_task_mse.items()}
         macro = {key: np.sqrt(np.mean([score[key] for score in per_task_mse.values()]))
@@ -154,19 +156,19 @@ def audit_data(data, task_text):
         metrics.append(dict(vectors=count, method=name, payload_bits=payload,
                             mask_bits=side, bits=payload + side, legal_masks=n_masks,
                             step=step.tolist(), macro_rmse=macro, per_task_rmse=by_task))
-    return dict(tasks=task_text, counts=counts, val_macro_tasks=val_tasks,
+    return dict(tasks=task_text, counts=counts, val_macro_tasks=list(TASKS),
                 quantization=dict(bits=BITS, max_code=MAX_CODE, percentile=PERCENTILE,
-                                  calibration="pooled_train", zero_step="zero_code"),
+                                  calibration="pooled_train", zero_percentile="max_abs_train",
+                                  zero_step="zero_code"),
                 metrics=metrics)
 
 
 def print_audit(report):
     counts = report["counts"]
-    print("Чанки train/val по задачам")
+    print(f"Покрытие train и val {len(report['val_macro_tasks'])}/{len(TASKS)}. Чанки по задачам.")
     print("  " + "  ".join(f"t{t} {counts['train'][str(t)]['chunks']}/"
                           f"{counts['val'][str(t)]['chunks']}" for t in TASKS))
-    print(f"RMSE в координатах кодека. Задачи с данными val имеют равный вес "
-          f"({len(report['val_macro_tasks'])}/10). Σk — RMSE суммы первых k команд.")
+    print("RMSE в координатах кодека. Все задачи имеют равный вес. Σk — RMSE суммы первых k команд.")
     print(f"{'K':>2} {'метод':<13} {'биты':>5} {'RMSE':>10} {'Σ2':>10} {'Σ4':>10} {'Σ8':>10}")
     for row in report["metrics"]:
         m = row["macro_rmse"]
@@ -176,8 +178,7 @@ def print_audit(report):
     print("RMSE команд по задачам, K=4. Подробные метрики для всех бюджетов в JSON.")
     print("      " + " ".join(f"{name:>13}" for name in at_four))
     for t in TASKS:
-        vals = [m[str(t)]["command"] if str(t) in m else None for m in at_four.values()]
-        print(f"t{t:<4} " + " ".join(f"{v:13.6f}" if v is not None else f"{'—':>13}" for v in vals))
+        print(f"t{t:<4} " + " ".join(f"{m[str(t)]['command']:13.6f}" for m in at_four.values()))
 
 
 def audit(out):
@@ -216,6 +217,12 @@ def selftest():
     codes, q_zero = quantize(np.zeros((N, CHANNELS)), quant_steps(np.zeros_like(x)))
     np.testing.assert_array_equal(codes, 0)
     np.testing.assert_array_equal(q_zero, 0)
+    sparse = np.zeros((2000, N, CHANNELS))
+    sparse[-4:, 4, 0] = [-2, -1, 1, 2]
+    step = quant_steps(sparse)
+    assert step[4, 0] == 2 / MAX_CODE and np.count_nonzero(step) == 1
+    codes, _ = quantize(sparse, step)
+    np.testing.assert_array_equal(codes[-4:, 4, 0], [-MAX_CODE, -16, 16, MAX_CODE])
     signed, _ = quantize(np.array([-1e4, -1.5, 0, 1.5, 1e4]), np.ones(5))
     np.testing.assert_array_equal(signed, [-MAX_CODE, -2, 0, 2, MAX_CODE])
     for kind, basis, expected in (("haar", haar, (1, 5, 1)), ("dct", dct, (7, 35, 1))):
