@@ -164,13 +164,15 @@ def train(args):
     torch.save(dict(meta=meta, weights={key: value.cpu() for key, value in head.state_dict().items()}),
                tmp)
     tmp.replace(args.out)
-    report.update(meta=meta, checkpoint_sha1=d21.sha_stream(args.out),
-                  seconds=time.perf_counter() - start, device=args.device,
-                  torch_version=str(torch.__version__))
-    p32.save_json(str(args.report), report)
     base = report["baseline"]["macro_rmse"]["command"]
     best = report["best"]["macro_rmse"]["command"]
-    print(f"T32 {base:.6f}, DCT {best:.6f}, Δ {best - base:+.6f}. "
+    delta = float(best - base)
+    report.update(meta=meta, checkpoint_sha1=d21.sha_stream(args.out),
+                  seconds=time.perf_counter() - start, device=args.device,
+                  torch_version=str(torch.__version__),
+                  delta_val_rmse=delta, val_rmse_improved=delta < 0)
+    p32.save_json(str(args.report), report)
+    print(f"T32 {base:.6f}, DCT {best:.6f}, Δ {delta:+.6f}. "
           f"Лучшая эпоха {report['best']['epoch']}.")
     print(f"Сохранены {args.out} и {args.report}")
 
