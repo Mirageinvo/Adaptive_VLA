@@ -20,8 +20,10 @@ import time
 
 import numpy as np
 
+from k29_policy import scale_exec
 import k31_collect as col
 import k32_dist as dist
+from k32_operator import DIM
 import k32_policy as policy
 import k36_harness as kh
 import k36_protocol as pc
@@ -123,6 +125,7 @@ def prepare(args):
                 audit_sha256=kcf.sha256(args.audit), k36_prepare_sha1=k36["sha1"],
                 actor_hash=k36["k32"]["seeds"][str(SEED)]["T"]["actor_hash"],
                 source_weights_hash=k36["k32"]["seeds"][str(SEED)]["source"]["weights_hash"],
+                scale_q=k36["k32_plan"]["scale_q"],
                 budget=BUDGET, environment=col.ENV, sampler=dist.CONFIG, rng_space=SPACE,
                 replicas=list(range(N_REPLICA)), availability=availability, pilot=pilot,
                 smoke=smoke, code=code_shas())
@@ -158,8 +161,9 @@ def load_inputs(plan):
     c2, k36 = kcf.load_plan(plan["archive"])
     if (kcf.sha256(plan["audit"]) != plan["audit_sha256"]
             or c2["sha256"] != plan["archive_sha256"] or k36["sha1"] != plan["k36_prepare_sha1"]
+            or k36["k32_plan"]["scale_q"] != plan["scale_q"]
             or dist.SIGMA != 0.5 or plan["environment"] != col.ENV):
-        raise SystemExit("аудит, архив, окружение или sigma отличаются от плана")
+        raise SystemExit("аудит, архив, масштабирование, окружение или sigma отличаются от плана")
     return k36
 
 
@@ -308,8 +312,12 @@ def save_shard(path, meta, arrays):
 
 
 def read_shard(path, plan, scene, replica, fork, load_inputs=False):
+    shapes = dict(elapsed=(), k=(), obs_hash=(), r=(), mu_r=(DIM["T"],),
+                  eta=(DIM["T"],), a_codec=(col.N8, 7))
     with np.load(path, allow_pickle=False) as data:
-        required = (*OBS, "actions", "elapsed", "k", "obs_hash", "a_codec", "r", "mu_r", "eta")
+        required = ("meta", *OBS, "actions", *shapes)
+        if load_inputs:
+            required += ("input_hash",)
         if any(k not in data.files for k in required):
             raise SystemExit(f"{path}: неполный шард")
         meta = json.loads(str(data["meta"]))
@@ -318,24 +326,42 @@ def read_shard(path, plan, scene, replica, fork, load_inputs=False):
                         rng_episode=scene["rng"][replica], fork_hash=fork["hash"])
         if any(meta.get(k) != v for k, v in expected.items()):
             raise SystemExit(f"{path}: шард относится к другой сцене, развилке или RNG")
-        s = meta["summary"]
-        actions, elapsed, ks = (data[key] for key in ("actions", "elapsed", "k"))
-        n = meta["chunks"]
-        if (actions.shape != (s["steps"], 7)
-                or kh.summary_problems({"phys": s["physical"]}, s, len(actions))
-                or any(s[key] != fork[key] for key in ("init_hash", "init_hash_full"))
-                or col.actions_sha(actions) != s["actions_sha1"]
-                or col.actions_sha(actions[scene["tau"]:]) != meta["suffix_sha1"]
-                or col.actions_sha(actions[:scene["tau"]]) != fork["prefix_sha1"]
-                or n <= 0 or ks.shape != (n,) or (ks < 1).any() or (ks > col.N8).any()
-                or elapsed.shape != (n,) or elapsed[0] != scene["tau"]
-                or not np.array_equal(elapsed[1:], elapsed[:-1] + ks[:-1])
-                or int(elapsed[-1] + ks[-1]) != s["steps"]
-                or len(data["obs_hash"]) != n or data["obs_hash"][0] != fork["hash"]):
-            raise SystemExit(f"{path}: сводка, действия или границы чанков ≠ записи")
-        if load_inputs:
-            return meta, {k: data[k] for k in data.files if k != "meta"}
-    return meta, None
+        arrays = {key: data[key] for key in required if key != "meta"}
+    s = meta["summary"]
+    actions, elapsed, ks = (arrays[key] for key in ("actions", "elapsed", "k"))
+    n = meta["chunks"]
+    if "input_hash" in arrays:
+        shapes["input_hash"] = ()
+    for key, shape in shapes.items():
+        if arrays[key].shape != (n, *shape):
+            raise SystemExit(f"{path}: неверная форма {key} {arrays[key].shape} для {n} чанков")
+    for key, ndim in zip(OBS, (2, 4, 4)):
+        if arrays[key].ndim != ndim or arrays[key].shape[0] != n:
+            raise SystemExit(f"{path}: неверная форма {key} {arrays[key].shape} для {n} чанков")
+    if (actions.dtype != np.float32 or actions.shape != (s["steps"], 7)
+            or arrays["a_codec"].dtype != np.float32
+            or kh.summary_problems({"phys": s["physical"]}, s, len(actions))
+            or any(s[key] != fork[key] for key in ("init_hash", "init_hash_full"))
+            or col.actions_sha(actions) != s["actions_sha1"]
+            or col.actions_sha(actions[scene["tau"]:]) != meta["suffix_sha1"]
+            or col.actions_sha(actions[:scene["tau"]]) != fork["prefix_sha1"]
+            or n <= 0 or not np.issubdtype(ks.dtype, np.integer)
+            or not np.issubdtype(elapsed.dtype, np.integer)
+            or (ks < 1).any() or (ks > col.N8).any() or elapsed[0] != scene["tau"]
+            or not np.array_equal(elapsed[1:], elapsed[:-1] + ks[:-1])
+            or int(elapsed[-1] + ks[-1]) != s["steps"]
+            or arrays["obs_hash"][0] != fork["hash"]):
+        raise SystemExit(f"{path}: сводка, действия или границы чанков ≠ записи")
+    for i, t in enumerate(elapsed):
+        obs = {key: arrays[key][i:i + 1] for key in OBS}
+        if col.obs_hash(obs) != arrays["obs_hash"][i]:
+            raise SystemExit(f"{path}: хеш наблюдения на шаге {t} ≠ записи")
+    q = np.asarray(plan["scale_q"], np.float64)
+    try:
+        check_commands(arrays, lambda a: scale_exec(a, q), scene["tau"], s["steps"])
+    except SystemExit as exc:
+        raise SystemExit(f"{path}: {exc}") from None
+    return meta, arrays if load_inputs else None
 
 
 def fork_file(scene_dir):
@@ -370,7 +396,10 @@ def open_sim(card, k36):
     card.kcf.bind_device(card.torch, card.idx, card.g)
     sim = card.sim(c2bank.SPACE, c2bank.BANK_DIR)
     source, arm = card.source(k36, SEED)
-    return sim, source["io"], arm
+    io = source["io"]
+    if not np.array_equal(io.inp.max_act_q, k36["k32_plan"]["scale_q"]):
+        raise SystemExit("масштаб io ≠ scale_q плана K-32")
+    return sim, io, arm
 
 
 def admission_path(card):
@@ -385,21 +414,20 @@ def check_training_inputs(io, scene, arrays, keep_actions):
     indices = sorted({0, after[0] if after else len(arrays["elapsed"]) - 1})
     for i in indices:
         obs = {k: arrays[k][i:i + 1] for k in OBS}
-        if col.obs_hash(obs) != arrays["obs_hash"][i]:
-            raise SystemExit(f"{scene['eid']}: сохранённое наблюдение не воспроизводится")
         batch, po, state8 = io.prep(obs, io.task_desc(TASK), TASK)
         if input_hash(batch, po, state8) != arrays["input_hash"][i]:
             raise SystemExit(f"{scene['eid']}: вход модели после чтения шарда отличается")
-    check_commands(arrays, io.scale, scene["tau"], len(actual))
     return [int(arrays["elapsed"][i]) for i in indices], bool(after)
 
 
 def smoke(args):
     plan = load_plan()
-    k36 = load_inputs(plan)
     card = Card(args.device)
     try:
         path = admission_path(card)
+        admission = dict(plan=plan["sha256"], host=socket.gethostname(), device_uuid=card.g["uuid"])
+        pc.save_json(str(path), dict(admission, admitted=False))
+        k36 = load_inputs(plan)
         startup = time.perf_counter()
         sim, io, arm = open_sim(card, k36)
         startup = time.perf_counter() - startup
@@ -455,8 +483,7 @@ def smoke(args):
             for r in rows)) / 3600
         # Верхняя оценка места для одного следующего файла по размеру сырых RGB/state.
         max_shard_bytes = (largest_raw_chunk + 4096) * (col.ENV["max_steps"] // col.N8) + 2**20
-        pc.save_json(str(path), dict(plan=plan["sha256"], admitted=True, host=socket.gethostname(),
-                                    device_uuid=card.g["uuid"], env=card.kcf.env_versions(),
+        pc.save_json(str(path), dict(admission, admitted=True, env=card.kcf.env_versions(),
                                     max_shard_bytes=max_shard_bytes, rows=rows,
                                     estimate=dict(gpu_hours=hours, bytes=bytes_total)))
         print(f"Допуск {path}. Оценка 128 реплик и 32 детерминированных повторов: "
