@@ -1,0 +1,251 @@
+#!/usr/bin/env python3
+"""K-47 v1. CPU-аудит восьмишагового токенайзера руки на K-21."""
+
+import argparse
+from itertools import combinations
+from pathlib import Path
+
+import numpy as np
+
+
+N, CHANNELS = 8, 6
+TASKS, BUDGETS, PREFIXES = range(10), (2, 4, 8), (2, 4, 8)
+BITS, MASK_BITS, PERCENTILE = 6, 7, 99.5
+MAX_CODE = (1 << (BITS - 1)) - 1
+# Индекс 0 — среднее. Далее детали Хаара по уровням, слева направо.
+INTERVALS = ((0, 8), (0, 4), (4, 8), (0, 2), (2, 4), (4, 6), (6, 8))
+PARENT = (0, 0, 1, 1, 2, 2, 3, 3)
+OUTPUT = Path("reports/k47/haar/v1/audit.json")
+
+
+def haar_basis():
+    basis = np.zeros((N, N))
+    basis[0] = 1 / np.sqrt(N)
+    for i, (start, end) in enumerate(INTERVALS, 1):
+        middle = (start + end) // 2
+        weight = 1 / np.sqrt(end - start)
+        basis[i, start:middle] = weight
+        basis[i, middle:end] = -weight
+    return basis
+
+
+def dct_basis():
+    t = np.arange(N) + 0.5
+    k = np.arange(N)[:, None]
+    basis = np.sqrt(2 / N) * np.cos((np.pi / N) * k * t)
+    basis[0] = 1 / np.sqrt(N)
+    return basis
+
+
+def encode(actions, basis):
+    """NumPy или Torch, матрица базиса [8, 8] и команды [..., 8, 6]."""
+    return basis @ actions
+
+
+def decode(coefficients, basis):
+    return basis.T @ coefficients
+
+
+def legal_masks(kind, count):
+    """Среднее обязательно. Маски упорядочены по индексам коэффициентов."""
+    if kind not in ("haar", "dct") or not 1 <= count <= N:
+        raise ValueError(f"неизвестный базис или бюджет {kind}/{count}")
+    masks = []
+    for indices in combinations(range(1, N), count - 1):
+        kept = (0, *indices)
+        if kind == "dct" or all(PARENT[i] in kept for i in indices):
+            masks.append([i in kept for i in range(N)])
+    return np.asarray(masks, dtype=bool)
+
+
+def choose_mask(quantized, masks, target=None):
+    """Энергия прогноза в политике, экономия квадрата ошибки при oracle."""
+    score = quantized ** 2 if target is None else quantized * (2 * target - quantized)
+    return masks[np.argmax(score.sum(axis=-1) @ masks.T, axis=-1)]
+
+
+def quant_steps(train):
+    return np.percentile(np.abs(train), PERCENTILE, axis=0) / MAX_CODE
+
+
+def quantize(coefficients, step):
+    """Симметричные целые коды. При нулевом шаге канал кодируется нулём."""
+    scaled = np.divide(coefficients, step, out=np.zeros_like(coefficients), where=step > 0)
+    codes = np.clip(np.rint(scaled), -MAX_CODE, MAX_CODE).astype(np.int8)
+    return codes, codes * step
+
+
+def select_rows(data, task_text):
+    """Отбор для аудита и будущего общего кэша голов без смены split K-21."""
+    texts = [task_text[str(t)] for t in TASKS]
+    if len(set(texts)) != len(TASKS):
+        raise SystemExit("закреплённые тексты задач K-32 повторяются")
+    train, val = (np.asarray(data[key]) for key in ("train_rows", "val_rows"))
+    episode = data["episode"]
+    if np.intersect1d(episode[train], episode[val]).size:
+        raise SystemExit("train/val пересекаются по исходным эпизодам")
+    eligible = ((data["step"] >= 0) & (data["step"] % N == 0)
+                & data["valid"][:, :N].all(axis=1))
+    result = {}
+    for split, rows in (("train", train), ("val", val)):
+        rows = rows[eligible[rows]]
+        tasks = data["task"][rows]
+        if unknown := set(tasks) - set(texts):
+            raise SystemExit(f"{split}: тексты K-21 вне закреплённых задач K-32 {sorted(unknown)}")
+        result[split] = {t: rows[tasks == text] for t, text in enumerate(texts)}
+    return result
+
+
+def reconstruction_suite(train, val):
+    """Пять методов на каждом бюджете. Шкалы вычисляются только по train."""
+    coeff = {}
+    for kind, basis in (("haar", haar_basis()), ("dct", dct_basis())):
+        step = quant_steps(encode(train, basis))
+        target = encode(val, basis)
+        _, quantized = quantize(target, step)
+        coeff[kind] = (basis, step, target, quantized)
+    for count in BUDGETS:
+        width = N // count
+        train_means = train.reshape(-1, count, width, CHANNELS).mean(axis=2)
+        val_means = val.reshape(-1, count, width, CHANNELS).mean(axis=2)
+        step = quant_steps(train_means)
+        _, q_means = quantize(val_means, step)
+        yield count, "block_mean", step, np.repeat(q_means, width, axis=1), 0, 1
+        for kind in ("dct", "haar"):
+            basis, step, target, quantized = coeff[kind]
+            fixed = np.arange(N) < count
+            yield count, f"{kind}_fixed", step, decode(quantized * fixed[:, None], basis), 0, 1
+            masks = legal_masks(kind, count)
+            best = choose_mask(quantized, masks, target=target)
+            # Один формат выбора у обоих базисов, даже у единственной маски Хаара при K=2.
+            side = MASK_BITS if count < N else 0
+            yield count, f"{kind}_oracle", step, decode(quantized * best[..., None], basis), side, len(masks)
+
+
+def mse(errors):
+    cumulative = np.cumsum(errors, axis=1)
+    return dict(command=float(np.mean(errors ** 2)), **{
+        f"sum_{k}": float(np.mean(cumulative[:, k - 1] ** 2)) for k in PREFIXES
+    })
+
+
+def audit_data(data, task_text):
+    rows = select_rows(data, task_text)
+    train = data["act"][np.concatenate(list(rows["train"].values())), :N, :CHANNELS].astype(np.float64)
+    val = data["act"][np.concatenate(list(rows["val"].values())), :N, :CHANNELS].astype(np.float64)
+    if not len(train) or not len(val):
+        raise SystemExit("нужны действительные восьмишаговые чанки train и val K-21")
+    if not np.isfinite(train).all() or not np.isfinite(val).all():
+        raise SystemExit("команды K-21 содержат неконечные значения")
+    counts = {split: {str(t): dict(chunks=len(ids), episodes=len(np.unique(data["episode"][ids])))
+                      for t, ids in by_task.items()} for split, by_task in rows.items()}
+    val_counts = [len(ids) for ids in rows["val"].values()]
+    val_tasks = [t for t, n in zip(TASKS, val_counts) if n]
+    offsets = np.cumsum(val_counts)[:-1]
+    metrics = []
+    for count, name, step, decoded, side, n_masks in reconstruction_suite(train, val):
+        per_task_mse = {str(t): mse(error) for t, error in
+                        zip(TASKS, np.split(decoded - val, offsets)) if len(error)}
+        by_task = {t: {key: np.sqrt(value) for key, value in score.items()}
+                   for t, score in per_task_mse.items()}
+        macro = {key: np.sqrt(np.mean([score[key] for score in per_task_mse.values()]))
+                 for key in next(iter(per_task_mse.values()))}
+        payload = count * CHANNELS * BITS
+        metrics.append(dict(vectors=count, method=name, payload_bits=payload,
+                            mask_bits=side, bits=payload + side, legal_masks=n_masks,
+                            step=step.tolist(), macro_rmse=macro, per_task_rmse=by_task))
+    return dict(tasks=task_text, counts=counts, val_macro_tasks=val_tasks,
+                quantization=dict(bits=BITS, max_code=MAX_CODE, percentile=PERCENTILE,
+                                  calibration="pooled_train", zero_step="zero_code"),
+                metrics=metrics)
+
+
+def print_audit(report):
+    counts = report["counts"]
+    print("Чанки train/val по задачам")
+    print("  " + "  ".join(f"t{t} {counts['train'][str(t)]['chunks']}/"
+                          f"{counts['val'][str(t)]['chunks']}" for t in TASKS))
+    print(f"RMSE в координатах кодека. Задачи с данными val имеют равный вес "
+          f"({len(report['val_macro_tasks'])}/10). Σk — RMSE суммы первых k команд.")
+    print(f"{'K':>2} {'метод':<13} {'биты':>5} {'RMSE':>10} {'Σ2':>10} {'Σ4':>10} {'Σ8':>10}")
+    for row in report["metrics"]:
+        m = row["macro_rmse"]
+        err = " ".join(f"{m[key]:10.6f}" for key in ("command", "sum_2", "sum_4", "sum_8"))
+        print(f"{row['vectors']:2} {row['method']:13} {row['bits']:5} {err}")
+    at_four = {r["method"]: r["per_task_rmse"] for r in report["metrics"] if r["vectors"] == 4}
+    print("RMSE команд по задачам, K=4. Подробные метрики для всех бюджетов в JSON.")
+    print("      " + " ".join(f"{name:>13}" for name in at_four))
+    for t in TASKS:
+        vals = [m[str(t)]["command"] if str(t) in m else None for m in at_four.values()]
+        print(f"t{t:<4} " + " ".join(f"{v:13.6f}" if v is not None else f"{'—':>13}" for v in vals))
+
+
+def audit(out):
+    import k21_data as d21
+    import k32_protocol as p32
+
+    data = d21.load_prepared(require_teacher=False)
+    base = p32.load_base()
+    report = audit_data(data, base["tasks"])
+    report.update(protocol="k47-haar-v1", source=dict(
+        k21_prep_id=d21.prep_id(data["prep_report"]),
+        k21_npz_sha1=data["prep_report"]["out"]["sha1"],
+        k32_base_sha1=p32.sha(p32.BASE), runner_sha1=p32.sha(__file__)))
+    print_audit(report)
+    p32.save_json(str(out), report)
+    print(f"Сохранено {out}")
+
+
+def selftest():
+    x = np.random.default_rng(47).normal(size=(12, N, CHANNELS))
+    haar, dct = haar_basis(), dct_basis()
+    for basis in (haar, dct):
+        np.testing.assert_allclose(basis @ basis.T, np.eye(N), atol=1e-14)
+        np.testing.assert_allclose(decode(encode(x, basis), basis), x, atol=1e-14)
+    for i, (start, end) in enumerate(INTERVALS, 1):
+        c = np.zeros((N, CHANNELS))
+        c[i] = 1
+        change = decode(c, haar)
+        np.testing.assert_array_equal(change[:start], 0)
+        np.testing.assert_array_equal(change[end:], 0)
+        np.testing.assert_allclose(change[start:end].sum(axis=0), 0, atol=1e-14)
+    pairs = np.repeat(x.reshape(-1, 4, 2, CHANNELS).mean(axis=2), 2, axis=1)
+    c = encode(x, haar)
+    c[:, 4:] = 0
+    np.testing.assert_allclose(decode(c, haar), pairs, atol=1e-14)
+    codes, q_zero = quantize(np.zeros((N, CHANNELS)), quant_steps(np.zeros_like(x)))
+    np.testing.assert_array_equal(codes, 0)
+    np.testing.assert_array_equal(q_zero, 0)
+    signed, _ = quantize(np.array([-1e4, -1.5, 0, 1.5, 1e4]), np.ones(5))
+    np.testing.assert_array_equal(signed, [-MAX_CODE, -2, 0, 2, MAX_CODE])
+    for kind, basis, expected in (("haar", haar, (1, 5, 1)), ("dct", dct, (7, 35, 1))):
+        c = encode(x, basis)
+        _, q = quantize(c, quant_steps(c[:6]))
+        for count, n_masks in zip(BUDGETS, expected):
+            masks = legal_masks(kind, count)
+            assert masks.shape == (n_masks, N) and masks[:, 0].all()
+            np.testing.assert_array_equal(masks.sum(axis=1), count)
+            np.testing.assert_array_equal(choose_mask(np.zeros_like(q[:1]), masks)[0], masks[0])
+            best = choose_mask(q, masks, target=c)
+            got = ((decode(q * best[..., None], basis) - x) ** 2).sum(axis=(1, 2))
+            oracle = ((decode(q[:, None] * masks[None, ..., None], basis) -
+                       x[:, None]) ** 2).sum(axis=(2, 3)).min(axis=1)
+            np.testing.assert_allclose(got, oracle, atol=1e-14)
+    print("Самопроверки K-47 пройдены: восстановление, локальность, ноль, маски и oracle.")
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    sub = parser.add_subparsers(dest="command", required=True)
+    sub.add_parser("selftest")
+    p = sub.add_parser("audit")
+    p.add_argument("--out", type=Path, default=OUTPUT)
+    args = parser.parse_args()
+    if args.command == "selftest":
+        selftest()
+    else:
+        audit(args.out)
+
+
+if __name__ == "__main__":
+    main()
