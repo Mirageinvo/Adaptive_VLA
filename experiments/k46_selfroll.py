@@ -312,12 +312,11 @@ def save_shard(path, meta, arrays):
 
 
 def read_shard(path, plan, scene, replica, fork, load_inputs=False):
+    """Проверяет шард пилота или smoke и при load_inputs возвращает массивы."""
     shapes = dict(elapsed=(), k=(), obs_hash=(), r=(), mu_r=(DIM["T"],),
                   eta=(DIM["T"],), a_codec=(col.N8, 7))
     with np.load(path, allow_pickle=False) as data:
         required = ("meta", *OBS, "actions", *shapes)
-        if load_inputs:
-            required += ("input_hash",)
         if any(k not in data.files for k in required):
             raise SystemExit(f"{path}: неполный шард")
         meta = json.loads(str(data["meta"]))
@@ -327,6 +326,8 @@ def read_shard(path, plan, scene, replica, fork, load_inputs=False):
         if any(meta.get(k) != v for k, v in expected.items()):
             raise SystemExit(f"{path}: шард относится к другой сцене, развилке или RNG")
         arrays = {key: data[key] for key in required if key != "meta"}
+        if "input_hash" in data.files:
+            arrays["input_hash"] = data["input_hash"]
     s = meta["summary"]
     actions, elapsed, ks = (arrays[key] for key in ("actions", "elapsed", "k"))
     n = meta["chunks"]
@@ -407,6 +408,8 @@ def admission_path(card):
 
 
 def check_training_inputs(io, scene, arrays, keep_actions):
+    if "input_hash" not in arrays:
+        raise SystemExit(f"{scene['eid']}: в шарде smoke отсутствует input_hash")
     actual = arrays["actions"]
     compared = min(len(actual), len(keep_actions))
     changed = np.flatnonzero(np.any(actual[:compared] != keep_actions[:compared], axis=1))
