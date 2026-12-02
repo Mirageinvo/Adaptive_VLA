@@ -2,6 +2,7 @@
 """K-47 v1. CPU-аудит восьмишагового токенайзера руки на K-21."""
 
 import argparse
+import hashlib
 from itertools import combinations
 from pathlib import Path
 
@@ -16,6 +17,7 @@ MAX_CODE = (1 << (BITS - 1)) - 1
 INTERVALS = ((0, 8), (0, 4), (4, 8), (0, 2), (2, 4), (4, 6), (6, 8))
 PARENT = (0, 0, 1, 1, 2, 2, 3, 3)
 OUTPUT = Path("reports/k47/haar/v1/audit.json")
+HOLDOUT_KEY = "k47-val-holdout-v1"
 
 
 def haar_basis():
@@ -96,6 +98,70 @@ def select_rows(data, task_text):
     return result
 
 
+def fill_val_by_episode(rows, episode):
+    """Дополняет пустые задачи val целыми эпизодами исходного train."""
+    train, val = rows["train"], rows["val"]
+    held_out = {}
+    for t, ids in train.items():
+        if len(val[t]):
+            continue
+        candidates = np.unique(episode[ids]).tolist()
+        if len(candidates) < 2:
+            raise SystemExit(f"K-21 val/t{t}: для holdout нужно хотя бы два подходящих "
+                             f"train-эпизода, есть {len(candidates)}")
+        # ceil(N/5) оставляет хотя бы один train-эпизод при N >= 2.
+        n = (len(candidates) + 4) // 5
+        ranked = sorted(candidates, key=lambda e: hashlib.sha256(
+            f"{HOLDOUT_KEY}|{t}|{e}".encode()).digest())
+        held_out[str(t)] = ranked[:n]
+        move = np.isin(episode[ids], ranked[:n])
+        train[t], val[t] = ids[~move], ids[move]
+    if np.intersect1d(episode[np.concatenate(list(train.values()))],
+                      episode[np.concatenate(list(val.values()))]).size:
+        raise SystemExit("train/val пересекаются по эпизодам после holdout")
+    return held_out
+
+
+def load_k9a_val(data):
+    """Метки исходного val для тех же строк, что использовались в K-21."""
+    import k21_data as d21
+
+    source = data["prep_report"]["inputs"]["cache"]
+    path = Path(source["path"])
+    if not path.is_file() or d21.sha_stream(path) != source["sha1"]:
+        raise SystemExit(f"{path}: кэш K-9a отсутствует или отличается от prepare K-21")
+    n = len(data["episode"])
+    with np.load(path, allow_pickle=False) as cache:
+        if not {"episode", "step", "split"} <= set(cache.files):
+            raise SystemExit(f"{path}: в кэше K-9a отсутствуют ключи строк или сплит")
+        for key in ("episode", "step"):
+            if not np.array_equal(cache[key][:n], data[key]):
+                raise SystemExit(f"{path}: {key} кэша K-9a ≠ строкам K-21")
+        split = cache["split"][:n]
+    if split.shape != (n,):
+        raise SystemExit(f"{path}: метки сплита K-9a не покрывают строки K-21")
+    return split == "val"
+
+
+def fill_val_from_k9a(rows, data, task_text, original_val):
+    """Добавляет экспертные чанки K-9a только для пустых задач val."""
+    # K-9a хранит только полные 20-шаговые окна; valid K-21 заполнялся
+    # только для строк train/val_sel, поэтому здесь используем метки K-9a.
+    episode, step = data["episode"], data["step"]
+    train_episodes = episode[data["train_rows"]]
+    eligible = original_val & ~np.isin(episode, train_episodes) & (step >= 0) & (step % N == 0)
+    added = {}
+    for t, ids in rows["val"].items():
+        if len(ids):
+            continue
+        take = np.flatnonzero(eligible & (data["task"] == task_text[str(t)]))
+        if len(take):
+            rows["val"][t] = take
+            added[str(t)] = dict(rows=take.tolist(), episodes=np.unique(episode[take]).tolist(),
+                                 chunks=len(take))
+    return added
+
+
 def reconstruction_suite(train, val):
     """Пять методов на каждом бюджете. Шкалы вычисляются только по train."""
     coeff = {}
@@ -129,8 +195,10 @@ def mse(errors):
     })
 
 
-def audit_data(data, task_text):
+def audit_data(data, task_text, *, fill_missing_val=False, k9a_val=None):
     rows = select_rows(data, task_text)
+    held_out = fill_val_by_episode(rows, data["episode"]) if fill_missing_val else {}
+    added = fill_val_from_k9a(rows, data, task_text, k9a_val) if k9a_val is not None else {}
     missing = [f"{split}/t{t}" for split, by_task in rows.items()
                for t, ids in by_task.items() if not len(ids)]
     if missing:
@@ -155,6 +223,7 @@ def audit_data(data, task_text):
                             mask_bits=side, bits=payload + side, legal_masks=n_masks,
                             step=step.tolist(), macro_rmse=macro, per_task_rmse=by_task))
     return dict(tasks=task_text, counts=counts, val_macro_tasks=list(TASKS),
+                split=dict(source="k21", train_episode_holdout=held_out, k9a_val=added),
                 quantization=dict(bits=BITS, max_code=MAX_CODE, percentile=PERCENTILE,
                                   calibration="pooled_train", zero_percentile="max_abs_train",
                                   zero_step="zero_code"),
@@ -163,6 +232,13 @@ def audit_data(data, task_text):
 
 def print_audit(report):
     counts = report["counts"]
+    if held_out := report["split"]["train_episode_holdout"]:
+        print("Перенесено эпизодов из train в val")
+        print("  " + "  ".join(f"t{t} {len(eps)}" for t, eps in held_out.items()))
+    if added := report["split"]["k9a_val"]:
+        print("Добавлены экспертные данные из val K-9a")
+        for t, entry in added.items():
+            print(f"  t{t}  {len(entry['episodes'])} эпизодов, {entry['chunks']} чанков")
     print(f"Покрытие train и val {len(report['val_macro_tasks'])}/{len(TASKS)}. Чанки по задачам.")
     print("  " + "  ".join(f"t{t} {counts['train'][str(t)]['chunks']}/"
                           f"{counts['val'][str(t)]['chunks']}" for t in TASKS))
@@ -179,18 +255,26 @@ def print_audit(report):
         print(f"t{t:<4} " + " ".join(f"{m[str(t)]['command']:13.6f}" for m in at_four.values()))
 
 
-def audit(out):
+def audit(out, *, fill_missing_val=False, use_k9a_val=False):
     import k21_data as d21
     import k32_protocol as p32
 
     data = d21.load_prepared(require_teacher=False)
     base = p32.load_base()
-    report = audit_data(data, base["tasks"])
+    k9a_val = load_k9a_val(data) if use_k9a_val else None
+    report = audit_data(data, base["tasks"], fill_missing_val=fill_missing_val, k9a_val=k9a_val)
     report.update(protocol="k47-haar-v1", source=dict(
         k21_prep_id=d21.prep_id(data["prep_report"]),
         k21_npz_sha1=data["prep_report"]["out"]["sha1"],
         k32_base_sha1=p32.sha(p32.BASE), runner_sha1=p32.sha(__file__)))
+    if use_k9a_val:
+        report["source"]["k9a_npz_sha1"] = data["prep_report"]["inputs"]["cache"]["sha1"]
     print_audit(report)
+    if out is None:
+        if use_k9a_val:
+            out = OUTPUT.with_name("audit_k9a_val.json")
+        else:
+            out = OUTPUT.with_name("audit_holdout.json") if fill_missing_val else OUTPUT
     p32.save_json(str(out), report)
     print(f"Сохранено {out}")
 
@@ -244,12 +328,17 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     sub.add_parser("selftest")
     p = sub.add_parser("audit")
-    p.add_argument("--out", type=Path, default=OUTPUT)
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--fill-missing-val", action="store_true",
+                      help="перенести по хешу 20%% train-эпизодов в val для задач без полных val-чанков")
+    mode.add_argument("--use-k9a-val", action="store_true",
+                      help="добавить полные экспертные чанки из исходного val K-9a")
+    p.add_argument("--out", type=Path)
     args = parser.parse_args()
     if args.command == "selftest":
         selftest()
     else:
-        audit(args.out)
+        audit(args.out, fill_missing_val=args.fill_missing_val, use_k9a_val=args.use_k9a_val)
 
 
 if __name__ == "__main__":
