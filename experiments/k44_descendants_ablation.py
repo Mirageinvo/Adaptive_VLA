@@ -110,6 +110,9 @@ def run(args):
                     or capture.keep.tobytes() != keep.tobytes()
                     or not np.array_equal(rec["mu"], mu)):
                 raise SystemExit(f"{case}: развилка, KEEP или μ ≠ сохранённому K-44")
+            exec_keep = io.scale(keep[None])[0]
+            if exec_keep.tobytes() != saved[row["r0"]].tobytes():
+                raise SystemExit(f"{case}: масштабированный KEEP ≠ сохранённому K-44")
             commands = commands_at_rescue(capture, level, mu[level])
             scaled = {kind: io.scale(cmd[None])[0] for kind, cmd in commands.items()}
             with np.load(k44.scene_paths(scene)[1], allow_pickle=False) as data:
@@ -117,7 +120,6 @@ def run(args):
             if (commands["T"].tobytes() != original_t.tobytes()
                     or scaled["T"].tobytes() != saved[level].tobytes()):
                 raise SystemExit(f"{case}: T не воспроизвёл спасшую команду побитово")
-            exec_keep = saved[row["r0"]]
             if not np.array_equal(scaled["P"][:, 6], exec_keep[:, 6]):
                 raise SystemExit(f"{case}: схват P после масштабирования отличается")
             t, p = scaled["T"], scaled["P"]
