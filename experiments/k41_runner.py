@@ -12,6 +12,7 @@
   admit             один старт (n_envs = 1): штатный predict_action с
                     генератором чанка против обёртки с нулевой головой при
                     том же ключе — действия побитово, исход, шаги; время
+  admit-fresh       тот же допуск с новой средой для каждой раскатки
   bench --n N       N стартов одним батчем, нулевая голова: время, SR
   fresh-prefix      Один чанк команд в двух новых и двух повторных reset
 Политика: веса step_79999.ckpt, EMA, фильтр passall, population 1,
@@ -343,7 +344,8 @@ def cmd_admit(a):
     """Один старт, все прогоны через штатный сброс по сиду (кеш очищается
     в run_batch). Прогоны: штатный (std1), штатный (std2), обёртка с
     нулевой головой (ours) при одном ключе. Допуск: std1 = std2 = ours
-    побитово (действия, исход), холодный сброс = starts.json."""
+    побитово (действия, исход), холодный сброс = starts.json.
+    В режиме admit-fresh каждый прогон получает новый runner."""
     import torch
     sp = OUT / "starts.json"
     if not sp.exists():
@@ -352,11 +354,28 @@ def cmd_admit(a):
     kdpe_setup()
     torch_setup(torch)
     policy, cfg = load_policy(torch, a.device)
-    runner = make_runner(cfg, START0, 1, 1)
+    fresh = a.cmd == "admit-fresh"
     zero = lambda gc, act: torch.zeros_like(act[..., :-1])  # noqa: E731
-    r1, A1, s1 = run_batch(torch, runner, policy, [0], 0, mode="std")
-    r2, A2, s2 = run_batch(torch, runner, policy, [0], 0, mode="std")
-    r3, A3, s3 = run_batch(torch, runner, policy, [0], 0, head=zero)
+    trials = (("std1", dict(mode="std")), ("std2", dict(mode="std")),
+              ("ours", dict(head=zero)))
+    if fresh:
+        runs = []
+        for label, kwargs in trials:
+            print(f"  {label}: новый экземпляр среды", flush=True)
+            runner = make_runner(cfg, START0, 1, 1)
+            try:
+                result, actions, seconds = run_batch(torch, runner, policy, [0], 0, **kwargs)
+            finally:
+                runner.env.close()
+            runs.append((result, actions, seconds))
+            print(f"  {label}: успех {result[0]['success']}, {seconds:.0f} с", flush=True)
+    else:
+        runner = make_runner(cfg, START0, 1, 1)
+        try:
+            runs = [run_batch(torch, runner, policy, [0], 0, **kwargs) for _, kwargs in trials]
+        finally:
+            runner.env.close()
+    (r1, A1, s1), (r2, A2, s2), (r3, A3, s3) = runs
     det = lambda r: [{k: v for k, v in x.items() if k != "reset_seconds"}  # noqa
                      for x in r]                       # без времени
     same = A2.shape == A3.shape and np.array_equal(A2, A3) and \
@@ -364,26 +383,28 @@ def cmd_admit(a):
     env_rep = A1.shape == A2.shape and np.array_equal(A1, A2) and \
         det(r1) == det(r2)
     cold_ok = st["reset_hash"].get(str(START0)) == r1[0]["reset_hash"]
-    cached_ok = r1[0]["reset_hash"] == r2[0]["reset_hash"] == \
+    resets_equal = r1[0]["reset_hash"] == r2[0]["reset_hash"] == \
         r3[0]["reset_hash"]
+    ok = same and env_rep and cold_ok and resets_equal
     rep = dict(kind="k41_admit", start=START0, reset="cold_by_seed",
+               env_lifecycle="fresh_per_rollout" if fresh else "reused", ok=bool(ok),
                same=bool(same), env_repeatable=bool(env_rep),
-               cold_reset_ok=bool(cold_ok), resets_equal=bool(cached_ok),
+               cold_reset_ok=bool(cold_ok), resets_equal=bool(resets_equal),
                std1=r1[0], std2=r2[0], ours=r3[0],
                first_diff=dict(std2_ours=first_diff(A2, A3),
                                std1_std2=first_diff(A1, A2)),
                chunks=[int(A1.shape[1]), int(A2.shape[1]), int(A3.shape[1])],
                seconds=dict(std1=s1, std2=s2, ours=s3))
-    (OUT / "admit.json").write_text(json.dumps(rep, indent=1))
-    ok = same and env_rep and cold_ok and cached_ok
+    path = OUT / ("admit_fresh.json" if fresh else "admit.json")
+    path.write_text(json.dumps(rep, indent=1))
     print(f"  допуск K-41: {'СОВПАДАЕТ' if ok else 'РАСХОЖДЕНИЕ'}; обёртка = "
           f"штатной: {'да' if same else 'НЕТ'}; среда воспроизводима: "
           f"{'да' if env_rep else 'НЕТ'}; холодный сброс = starts.json: "
           f"{'да' if cold_ok else 'НЕТ'}; сбросы трёх прогонов равны: "
-          f"{'да' if cached_ok else 'НЕТ'}; первый отличающийся чанк "
+          f"{'да' if resets_equal else 'НЕТ'}; первый отличающийся чанк "
           f"{rep['first_diff']}; исходы std1/std2/ours "
           f"{[r1[0]['success'], r2[0]['success'], r3[0]['success']]}; время "
-          f"{s1:.0f}/{s2:.0f}/{s3:.0f} с")
+          f"{s1:.0f}/{s2:.0f}/{s3:.0f} с. Отчёт {path}")
     return 0 if ok else 3
 
 
@@ -669,7 +690,7 @@ def main():
     if "--selftest" in sys.argv:
         return selftest()
     ap = argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("cmd", choices=("manifest", "starts", "admit", "bench",
+    ap.add_argument("cmd", choices=("manifest", "starts", "admit", "admit-fresh", "bench",
                                     "diag", "history", "fresh-prefix"))
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--n-envs", type=int, default=50)
@@ -677,6 +698,7 @@ def main():
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
     return {"manifest": cmd_manifest, "starts": cmd_starts, "admit": cmd_admit,
+            "admit-fresh": cmd_admit,
             "bench": cmd_bench, "diag": cmd_diag, "history": cmd_history,
             "fresh-prefix": cmd_fresh_prefix}[a.cmd](a)
 
