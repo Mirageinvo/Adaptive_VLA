@@ -13,6 +13,7 @@
                     генератором чанка против обёртки с нулевой головой при
                     том же ключе — действия побитово, исход, шаги; время
   bench --n N       N стартов одним батчем, нулевая голова: время, SR
+  fresh-prefix      Один чанк команд в двух новых и двух повторных reset
 Политика: веса step_79999.ckpt, EMA, фильтр passall, population 1,
 n_action_steps 8; FP32, TF32 выключен, cudnn детерминированный.
 Ключ шума: sha256("k41|task|start|replica|chunk") -> torch.Generator на
@@ -181,6 +182,14 @@ def compose(action, delta):
 
 
 # --- эпизоды ------------------------------------------------------------------------------------------------
+def reset_runner(runner, idx):
+    env = runner.env
+    cold_reset_prepare(env, [runner.env_seeds[i] for i in idx])
+    env.call_each("run_dill_function",
+                  args_list=[(runner.env_init_fn_dills[i],) for i in idx])
+    return env.reset()
+
+
 def run_batch(torch, runner, policy, idx, replica, head=None, mode="ours",
               log=None, after_reset=None, trace=None):
     """Эпизоды стартов runner.env_seeds[idx] одним батчем (len(idx) ==
@@ -193,10 +202,7 @@ def run_batch(torch, runner, policy, idx, replica, head=None, mode="ours",
         raise SystemExit("батч ≠ числу сред")
     seeds = [runner.env_seeds[i] for i in idx]
     t_start = time.time()                   # полный цикл: сброс + раскатка
-    cold_reset_prepare(env, seeds)          # штатный сброс по сиду (diag)
-    env.call_each("run_dill_function",
-                  args_list=[(runner.env_init_fn_dills[i],) for i in idx])
-    obs = env.reset()
+    obs = reset_runner(runner, idx)
     if after_reset is not None:
         after_reset(env)
     hashes = [obs_hash(obs, i) for i in range(n_envs)]
@@ -483,6 +489,57 @@ def _act(torch, policy, od, seed, mode):
         return sample(torch, policy, od, [g])[0].cpu().numpy()
 
 
+def cmd_fresh_prefix(a):
+    """Повтор одного исполненного чанка START0 в новых и повторно сброшенных средах."""
+    import torch
+    kdpe_setup()
+    from diffusion_policy.common.pytorch_util import dict_apply
+
+    start = json.loads((OUT / "starts.json").read_text())["reset_hash"][str(START0)]
+    torch_setup(torch)
+    policy, cfg = load_policy(torch, a.device)
+    runs = {}
+    command = None
+    for worker in (1, 2):
+        runner = make_runner(cfg, START0, 1, 1)
+        env = runner.env
+        try:
+            for reset in ("fresh", "reused"):
+                obs = reset_runner(runner, [0])
+                before = dict(obs=obs_hash(obs, 0), **_call(env, _warm))
+                if command is None:
+                    policy.reset()
+                    od = dict_apply(dict(obs), lambda x: torch.from_numpy(x).to(policy.device))
+                    action = _act(torch, policy, od, noise_seed(START0, 0, 0), "std")
+                    command = runner.undo_transform_action(action)
+                    if command.shape[:2] != (1, N_ACT) or not np.isfinite(command).all():
+                        raise SystemExit("некорректный первый чанк DP-C")
+                obs, _reward, done, _info = env.step(command.copy())
+                after = dict(obs=obs_hash(obs, 0), **_call(env, _warm))
+                label = f"{reset}{worker}"
+                runs[label] = dict(before=before, after=after, done=bool(done[0]),
+                                   archive_reset_equal=before["obs"] == start)
+                print(f"  {label}: reset = starts {before['obs'] == start}; "
+                      f"obs после восьми действий {after['obs'][:12]}, sim {after['state']}",
+                      flush=True)
+        finally:
+            env.close()
+    comparisons = {}
+    for left, right in (("fresh1", "fresh2"), ("reused1", "reused2"),
+                        ("fresh1", "reused1"), ("fresh2", "reused2")):
+        key = f"{left}:{right}"
+        comparisons[key] = {phase: {k: runs[left][phase][k] == runs[right][phase][k]
+                                   for k in ("obs", "state", "warm")}
+                            for phase in ("before", "after")}
+        print(f"  {key}: совпадения {comparisons[key]}")
+    path = OUT / "fresh_prefix.json"
+    path.write_text(json.dumps(dict(seed=START0, n_actions=N_ACT,
+                                    command_sha1=hashlib.sha1(command.tobytes()).hexdigest(),
+                                    runs=runs, comparisons=comparisons), indent=1))
+    print(f"  записано {path}")
+    return 0
+
+
 def cmd_diag(a):
     """(1) На записанных o_0 и o_8 штатного прогона: std, std, ours с
     генератором одного ключа — побитово. (2) Первый чанк -> команды среды;
@@ -613,14 +670,15 @@ def main():
         return selftest()
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("cmd", choices=("manifest", "starts", "admit", "bench",
-                                    "diag", "history"))
+                                    "diag", "history", "fresh-prefix"))
     ap.add_argument("--device", default="cuda:0")
     ap.add_argument("--n-envs", type=int, default=50)
     ap.add_argument("--n", type=int, default=50)
     a = ap.parse_args()
     OUT.mkdir(parents=True, exist_ok=True)
-    return dict(manifest=cmd_manifest, starts=cmd_starts, admit=cmd_admit,
-                bench=cmd_bench, diag=cmd_diag, history=cmd_history)[a.cmd](a)
+    return {"manifest": cmd_manifest, "starts": cmd_starts, "admit": cmd_admit,
+            "bench": cmd_bench, "diag": cmd_diag, "history": cmd_history,
+            "fresh-prefix": cmd_fresh_prefix}[a.cmd](a)
 
 
 if __name__ == "__main__":
