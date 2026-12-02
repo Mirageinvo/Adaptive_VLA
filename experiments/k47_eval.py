@@ -32,6 +32,8 @@ DATA = Path("data/k47/haar/v1/pilot")
 CODE = ("k47_eval.py", "k47_train.py", "k47_tokenizer.py", "k40b_train.py",
         "k31_collect.py", "k33_bank.py", "k36_bank.py", "k32_policy.py",
         "k40b_eval_base.py", "k15h_analyze.py")
+PREVIOUS_MANIFESTS = (*PREV[1:], MANIFEST, "reports/k42/recovery/v1/bank_manifest.json",
+                      "reports/k43/handoff/v1/pilot/bank_manifest.json")
 
 
 def code_shas():
@@ -52,6 +54,8 @@ def head_inputs(checkpoint, report_path, prep):
         raise SystemExit("RMSE обученной головы не улучшился на val")
     seed = prep["k32"]["seeds"]["0"]
     cache = meta["cache_meta"]
+    if cache.get("k36_prepare_sha1") != prep["sha1"]:
+        raise SystemExit("SHA подготовки K-36 отличается от обучающего кэша DCT")
     if (cache["policy"] != "T32_s0" or cache["actor_hash"] != seed["T"]["actor_hash"]
             or cache["source_weights_hash"] != seed["source"]["weights_hash"]):
         raise SystemExit("T32_s0 отличается от источника обучающего кэша DCT")
@@ -69,8 +73,7 @@ def head_inputs(checkpoint, report_path, prep):
 def previous_cases():
     seen, seeds = k33_seen()
     checked = {}
-    for path in (*PREV[1:], MANIFEST, "reports/k42/recovery/v1/bank_manifest.json",
-                 "reports/k43/handoff/v1/pilot/bank_manifest.json"):
+    for path in PREVIOUS_MANIFESTS:
         if not Path(path).exists():
             continue
         manifest = pc.load_json(path)
@@ -88,6 +91,12 @@ def previous_cases():
 
 def build_bank(workers):
     seen, seeds, previous = previous_cases()
+    missing = [p for p in PREVIOUS_MANIFESTS if p not in previous]
+    print("Подписи и seed банка K-33 учтены.", flush=True)
+    if previous:
+        print("Сверены дополнительные банки " + ", ".join(previous), flush=True)
+    if missing:
+        print("На хосте отсутствуют манифесты " + ", ".join(missing), flush=True)
     files, scenes, jobs = {}, [], []
     with p33.pool(workers) as pool:
         for task in TASKS:
@@ -123,7 +132,7 @@ def build_bank(workers):
                 or run["success"] or run["done"]
                 or any(run[k] != scene[k] for k in ("init_hash", "init_hash_full"))):
             raise SystemExit(f"{scene['case_id']}: холодный повтор сцены не пройден")
-    return files, scenes, previous
+    return files, scenes, previous, missing
 
 
 def load_plan():
@@ -149,10 +158,11 @@ def prepare(args):
             return
         prep = pc.load_prepare()
         _, meta = head_inputs(args.checkpoint, args.train_report, prep)
-        files, scenes, previous = build_bank(args.workers)
+        files, scenes, previous, missing = build_bank(args.workers)
         files.update({str(p): kcf.sha256(p) for p in (args.checkpoint, args.train_report)})
         plan = dict(protocol=PROTOCOL, code=code_shas(), space=SPACE, env=col.ENV,
                     files=files, scenes=scenes, previous_manifests=previous,
+                    missing_previous_manifests=missing,
                     checkpoint=str(args.checkpoint), train_report=str(args.train_report),
                     best_epoch=meta["best_epoch"], k36_prepare_sha1=prep["sha1"])
         plan["sha256"] = kcf.canon_sha(plan)
