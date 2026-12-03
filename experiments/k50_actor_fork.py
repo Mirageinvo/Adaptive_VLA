@@ -256,6 +256,9 @@ def read_result(plan, scene):
                 or (twin is not None and row["success"] != results[twin]["success"])):
             raise SystemExit(f"{path}: дедупликация или исход {name} расходятся с исполненной командой")
         if twin is None:
+            summary = row.get("summary")
+            if not isinstance(summary, dict) or summary.get("success") is not row["success"]:
+                raise SystemExit(f"{path}: исход {name} расходится с summary.success")
             seen[key] = name
     return meta, arrays
 
