@@ -34,6 +34,18 @@ def split_cases(cases, n_val, role):
     return {c: ("val" if c in val else "train") for c in ranked}
 
 
+def check_actor(path, arrays, chunks):
+    r = arrays["r"]
+    if (r.shape != (chunks,) or not np.issubdtype(r.dtype, np.integer)
+            or ((r < 0) | (r >= pilot.dist.N_ROUTES)).any()):
+        raise SystemExit(f"{path}: r должен быть целым уровнем 0…{pilot.dist.N_ROUTES - 1}")
+    for key in ("mu_r", "eta"):
+        values = arrays[key]
+        if (values.shape != (chunks, pilot.DIM["T"]) or values.dtype.kind != "f"
+                or not np.isfinite(values).all()):
+            raise SystemExit(f"{path}: неверная форма или нечисловое значение {key}")
+
+
 def prepare(args):
     extension, parent, _ = expand.load_plans()
     report_path = expand.OUT / "analysis.json"
@@ -62,7 +74,8 @@ def prepare(args):
                 or r["plan"] != plan["sha256"] or kcf.sha256(path) != r["sha256"]):
             raise SystemExit(f"{path}: шард спасения отличается от отчёта")
         fork = pilot.load_fork(plan, scene, pilot.fork_file(root))
-        meta, _ = pilot.read_shard(path, plan, scene, r["replica"], fork)
+        meta, arrays = pilot.read_shard(path, plan, scene, r["replica"], fork, load_inputs=True)
+        check_actor(path, arrays, meta["chunks"])
         if not meta["summary"]["success"] or meta["summary"]["steps"] - meta["tau"] != r["steps"]:
             raise SystemExit(f"{path}: исход или длина спасения не совпали")
         examples.append(dict(r, role="rescue", split=rescue_split[r["case_id"]],
@@ -115,6 +128,7 @@ def replay_keep(sim, plan, parent, scene):
     arr = {key: z[f"j_{key}"] for key in ("elapsed", "k", "a_codec", "r", "eta")}
     arr["mu_r"] = z["j_mu"][np.arange(len(arr["r"])), arr["r"]]
     arr["actions"] = z["actions"]
+    check_actor(scene["eid"], arr, len(arr["elapsed"]))
     q = np.asarray(plan["scale_q"], np.float64)
     pilot.check_commands(arr, lambda a: scale_exec(a, q), 0, summary["steps"])
     if pilot.col.actions_sha(arr["actions"]) != summary["actions_sha1"]:
@@ -142,26 +156,35 @@ def replay_keep(sim, plan, parent, scene):
                 summary=summary, chunks=len(hashes), role="keep"), arr
 
 
-def keep_example(path, plan, scene):
+def keep_example(path, plan, parent, scene):
     with np.load(path, allow_pickle=False) as z:
         meta = json.loads(str(z["meta"]))
         arr = {k: z[k] for k in (*pilot.OBS, "elapsed", "k", "a_codec", "actions", "obs_hash",
                                  "r", "mu_r", "eta")}
     n = meta["chunks"]
+    summary = meta["summary"]
     if (meta["plan"] != plan["sha256"] or meta["case_id"] != scene["case_id"]
-            or meta["split"] != scene["split"] or not meta["summary"]["success"]
+            or meta["split"] != scene["split"] or not summary["success"]
             or pilot.col.actions_sha(arr["actions"]) != scene["keep_actions_sha1"]
-            or any(len(arr[k]) != n for k in arr if k != "actions")
-            or arr["r"].shape != (n,) or arr["eta"].shape != (n, pilot.DIM["T"])
-            or not np.array_equal(arr["mu_r"], arr["eta"])):
+            or arr["obs_hash"].shape != (n,)
+            or any(len(arr[k]) != n for k in arr if k != "actions")):
         raise SystemExit(f"{path}: шард KEEP повреждён или относится к другому плану")
+    if not len(arr["actions"]) == summary["steps"] == scene["keep_steps"]:
+        raise SystemExit(f"{path}: длина KEEP отличается от архивной")
+    check_actor(path, arr, n)
+    if not np.array_equal(arr["mu_r"], arr["eta"]):
+        raise SystemExit(f"{path}: eta KEEP отличается от детерминированной mu_r")
     for i, expected in enumerate(arr["obs_hash"]):
         if pilot.col.obs_hash({k: arr[k][i:i + 1] for k in pilot.OBS}) != expected:
             raise SystemExit(f"{path}: повреждено наблюдение {i}")
+    fork = pilot.load_fork(parent, scene, pilot.fork_file(pilot.pilot_dir(scene)))
+    indices = np.flatnonzero(arr["elapsed"] == scene["tau"])
+    if len(indices) != 1 or arr["obs_hash"][indices[0]] != fork["hash"]:
+        raise SystemExit(f"{path}: наблюдение развилки KEEP отличается от пилота")
     q = np.asarray(plan["scale_q"], np.float64)
-    pilot.check_commands(arr, lambda a: scale_exec(a, q), 0, meta["summary"]["steps"])
+    pilot.check_commands(arr, lambda a: scale_exec(a, q), 0, summary["steps"])
     return dict(case_id=scene["case_id"], split=scene["split"], role="keep",
-                chunks=n, steps=meta["summary"]["steps"], shard=str(path), sha256=kcf.sha256(path))
+                chunks=n, steps=summary["steps"], shard=str(path), sha256=kcf.sha256(path))
 
 
 def collect_keep(args):
@@ -182,7 +205,7 @@ def collect_keep(args):
                     kcf.check_disk(str(DATA), permit["max_shard_bytes"] / 2**30)
                     meta, arr = replay_keep(sim, plan, parent, scene)
                     pilot.save_shard(path, meta, arr)
-                row = keep_example(path, plan, scene)
+                row = keep_example(path, plan, parent, scene)
                 print(f"{i}/{len(plan['keep'])} {scene['case_id']} {scene['split']}: "
                       f"{row['chunks']} чанков KEEP", flush=True)
         finally:
@@ -192,14 +215,14 @@ def collect_keep(args):
 
 
 def dataset(args):
-    plan, _ = load_plan()
+    plan, parent = load_plan()
     examples = []
     for r in plan["rescue"]:
         if kcf.sha256(r["shard"]) != r["sha256"]:
             raise SystemExit(f"{r['shard']}: шард спасения изменился")
         examples.append(r)
     for scene in plan["keep"]:
-        examples.append(keep_example(keep_path(scene), plan, scene))
+        examples.append(keep_example(keep_path(scene), plan, parent, scene))
     for split in ("train", "val"):
         for role in ("rescue", "keep"):
             group = [r for r in examples if (r["split"], r["role"]) == (split, role)]
