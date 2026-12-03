@@ -47,9 +47,12 @@ def frozen_actor(method, prep, base=None):
     saved, actor = common.load_checkpoint(module.CHECKPOINT, method, prep, base=base)
     valid = pc.load_json(validation)
     expected_plan = report["input"]["plan"] if method == "K49" else report["input"]["plans"][0]
-    if (saved["report"] != report["input"] or valid["plan"] != expected_plan
+    if (saved["report"] != report["input"] or report["input"]["code"] != module.code_shas()
+            or valid["plan"] != expected_plan
             or valid["actor_hash"] != saved["actor_hash"]):
         raise SystemExit(f"{method}: проверка на отложенных наблюдениях относится к другим весам")
+    if method == "K50":
+        fit50.check_dev_admission(valid, saved["report"])
     files = {str(f): kcf.sha256(f) for f in (module.FIT_REPORT, module.CHECKPOINT, validation)}
     return actor, files
 

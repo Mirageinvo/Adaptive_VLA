@@ -265,7 +265,7 @@ def weights_for_rows(rows, spans, n):
     return weights, train_mask
 
 
-def fit_step(actor, a, weights, train_mask):
+def fit_step(actor, a, weights, train_mask, *, keep_mask=None):
     h, raw, r, eta, old_lp = (torch.as_tensor(a[k][train_mask]) for k in KEYS)
     advantage = torch.as_tensor(weights[train_mask])
     if not torch.count_nonzero(advantage):
@@ -287,6 +287,15 @@ def fit_step(actor, a, weights, train_mask):
     if not np.isfinite(norm) or norm == 0:
         raise SystemExit("градиент K-49 нулевой или нечисловой")
     with torch.no_grad():
+        # Сравниваем исходные и кандидатные FP32-веса в одном батче.
+        # Если при записи шага веса округлились к исходным, улучшение будет равно нулю.
+        reference = actor.out(h)
+        reference_logits = reference[..., 0].double()
+        reference_mu = dist.mu_of(torch, reference[..., 1:]).double()
+        reference_logp = dist.log_prob(torch, reference_logits, reference_mu, r, eta.double())
+        if not torch.allclose(reference_logp, old_lp.double(), rtol=0, atol=1e-4):
+            raise SystemExit("выход исходных FP32-весов расходится с сохранённым log π")
+        keep = None if keep_mask is None else torch.as_tensor(keep_mask[train_mask])
         for tries in range(32):
             step = 0.5 ** tries
             actor.out.weight.copy_(start_w + step * grad_w)
@@ -294,14 +303,22 @@ def fit_step(actor, a, weights, train_mask):
             output = actor.out(h)
             logits = output[..., 0].double()
             mu = dist.mu_of(torch, output[..., 1:]).double()
-            kl = dist.kl_joint(torch, old_logits, old_mu, logits, mu).mean().item()
-            if np.isfinite(kl) and kl <= KL_CAP:
-                change = dist.log_prob(torch, logits, mu, r, eta.double()) - old_lp.double()
-                return dict(step=step, mean_kl=kl, gradient_norm=norm,
-                            weighted_logp_change=float((advantage * change).sum()), decisions=len(h))
+            kl = dist.kl_joint(torch, reference_logits, reference_mu, logits, mu).mean().item()
+            if not np.isfinite(kl) or kl > KL_CAP:
+                continue
+            change = advantage * (dist.log_prob(torch, logits, mu, r, eta.double()) - reference_logp)
+            improvement = change.sum().item()
+            if not np.isfinite(improvement) or improvement <= 0:
+                continue
+            stats = dict(step=step, mean_kl=kl, gradient_norm=norm,
+                         weighted_logp_change=improvement, decisions=len(h))
+            if keep is not None:
+                stats["weighted_change_by_group"] = dict(keep=change[keep].sum().item(),
+                                                         fail=change[~keep].sum().item())
+            return stats
         actor.out.weight.copy_(start_w)
         actor.out.bias.copy_(start_b)
-    raise SystemExit("поиск шага не уложился в KL относительно T32_s0")
+    raise SystemExit("не найден шаг в пределах KL, улучшающий взвешенный log π на FP32-весах")
 
 
 def train(_args):
@@ -329,17 +346,11 @@ def train(_args):
             print(f"{CHECKPOINT}: шаг уже сохранён")
             return
         actor = kh.load_actor(torch, prep, "T", pilot.SEED, meta["width"])[0].requires_grad_(False)
-        stats = fit_step(actor, arrays, weight, train_mask)
-        groups = {}
-        with torch.no_grad():
-            output = actor.out(torch.as_tensor(arrays["hidden"]))
-            logp = dist.log_prob(torch, output[..., 0], dist.mu_of(torch, output[..., 1:]),
-                                 torch.as_tensor(arrays["r"]), torch.as_tensor(arrays["eta"])).numpy()
+        keep = np.zeros(n, dtype=bool)
         for row, (lo, hi) in zip(plan["rows"], spans):
-            if row["split"] == "train":
-                key = "keep" if row["keep"] else "fail"
-                groups[key] = groups.get(key, 0.0) + float(np.dot(weight[lo:hi], logp[lo:hi] - arrays["old_logp"][lo:hi]))
-        stats.update(weighted_change_by_group=groups, mixed=plan["mixed"])
+            keep[lo:hi] = row["keep"]
+        stats = fit_step(actor, arrays, weight, train_mask, keep_mask=keep)
+        stats["mixed"] = plan["mixed"]
         common.freeze_checkpoint(CHECKPOINT, "K49", plan["source"], actor, meta["width"], identity)
         pc.save_json(str(FIT_REPORT), dict(input=identity, checkpoint_sha256=kcf.sha256(CHECKPOINT), metrics=stats))
         print(f"Шаг {stats['step']:g}, средний KL {stats['mean_kl']:.6g}. Сохранён {CHECKPOINT}")

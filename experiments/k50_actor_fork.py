@@ -31,6 +31,7 @@ DATA = Path("data/k50/fork/v1")
 CHECKPOINT = DATA / "actor.pt"
 FIT_REPORT = OUT / "train.json"
 PER_GROUP, DEV_PER_GROUP = 8, 4
+DEV_MIN_NET = 1
 BRANCHES = ("KEEP", "PLUS", "MINUS")
 STEPS, LR, ANCHOR = 200, 3e-4, 1.0
 KEYS = ("hidden", "raw", "codec", "executed")
@@ -125,6 +126,7 @@ def prepare(args):
                 archive_sha256=parent["archive_sha256"], audit=parent["audit"],
                 audit_sha256=parent["audit_sha256"], parent46=parent["sha256"],
                 split46=plan46["sha256"], round=args.round, sigma=dist.SIGMA, environment=col.ENV,
+                dev_min_net=DEV_MIN_NET,
                 scenes=[pin_scene(archive, s) for s in train], dev=[pin_scene(archive, s) for s in dev])
     plan["sha256"] = kcf.canon_sha(plan)
     lock = kcf.Lock(str(OUT / ".prepare.lock"), "план развилок K-50", kcf.Busy)
@@ -143,7 +145,7 @@ def load_plan(number):
     cases = [s["case_id"] for s in (*plan["scenes"], *plan["dev"])]
     if (plan["sha256"] != kcf.canon_sha({k: v for k, v in plan.items() if k != "sha256"})
             or plan["protocol"] != PROTOCOL or plan["code"] != code_shas() or plan["round"] != number
-            or plan["environment"] != col.ENV or plan["sigma"] != dist.SIGMA
+            or plan["environment"] != col.ENV or plan["sigma"] != dist.SIGMA or plan["dev_min_net"] != DEV_MIN_NET
             or len(plan["scenes"]) != 2 * PER_GROUP or len(plan["dev"]) != 2 * DEV_PER_GROUP
             or len(set(cases)) != len(cases) or kcf.sha256(plan["audit"]) != plan["audit_sha256"]):
         raise SystemExit("план K-50 или закреплённые входы изменились")
@@ -239,11 +241,22 @@ def read_result(plan, scene):
         meta = json.loads(str(z["meta"]))
         arrays = {k: z[k] for k in KEYS}
     identity = {k: scene[k] for k in ("case_id", "tau", "r0", "mu0", "rng_key", "delta")}
+    results = meta["results"]
     if (meta.pop("payload_sha256", None) != context_digest(meta, arrays)
             or meta["plan"] != plan["sha256"] or any(meta[k] != v for k, v in identity.items())
             or arrays["codec"].shape != (3, col.N8, 7) or arrays["executed"].shape != (3, col.N8, 7)
-            or set(meta["results"]) != set(BRANCHES) or meta["results"]["KEEP"]["success"] != scene["keep"]):
+            or set(results) != set(BRANCHES) or results["KEEP"]["success"] != scene["keep"]):
         raise SystemExit(f"{path}: результат развилки повреждён или относится к другому плану")
+    seen = {}
+    for name, command in zip(BRANCHES, arrays["executed"]):
+        row = results[name]
+        key = command.tobytes()
+        twin = seen.get(key)
+        if (type(row["success"]) is not bool or row["same_as"] != twin
+                or (twin is not None and row["success"] != results[twin]["success"])):
+            raise SystemExit(f"{path}: дедупликация или исход {name} расходятся с исполненной командой")
+        if twin is None:
+            seen[key] = name
     return meta, arrays
 
 
@@ -289,22 +302,42 @@ def classify(results):
     return "same"
 
 
-def analyze(args):
-    plan = load_plan(args.round)
-    rows = [read_result(plan, s)[0] for s in plan["scenes"]]
+def summarize(rows):
     counts = Counter(classify(r["results"]) for r in rows)
     n = counts["directional_rescue"]
     decision = ("expand" if n >= 2 else "replicate" if n == 1
                 else "defer" if counts["harm"] > counts["both_rescue"] else "inspect")
-    report = dict(plan=plan["sha256"], counts=dict(counts), decision=decision, rows=rows,
-                  directional_scene_ids=[r["case_id"] for r in rows
-                                         if classify(r["results"]) == "directional_rescue"],
-                  unique_alternatives=sum(r["results"][k]["same_as"] is None for r in rows
-                                          for k in BRANCHES[1:]))
+    return dict(counts=dict(counts), decision=decision,
+                directional_scene_ids=[r["case_id"] for r in rows
+                                       if classify(r["results"]) == "directional_rescue"],
+                unique_alternatives=sum(r["results"][k]["same_as"] is None for r in rows
+                                        for k in BRANCHES[1:]))
+
+
+def read_rounds(number):
+    plans = [load_plan(i) for i in range(1, number + 1)]
+    first = plans[0]
+    ids = [s["case_id"] for plan in plans for s in plan["scenes"]]
+    if len(set(ids)) != len(ids) or set(ids) & {s["case_id"] for s in first["dev"]} or any(
+            (p["source"], p["dev"], p["archive_sha256"]) != (first["source"], first["dev"], first["archive_sha256"])
+            for p in plans):
+        raise SystemExit("раунды K-50 не образуют независимые наборы на одном источнике")
+    return plans, [[read_result(p, s) for s in p["scenes"]] for p in plans]
+
+
+def analyze(args):
+    plans, rounds = read_rounds(args.round)
+    rows = [r for r, _ in rounds[-1]]
+    cumulative = summarize([r for evidence in rounds for r, _ in evidence])
+    report = dict(plan=plans[-1]["sha256"], **summarize(rows), rows=rows, cumulative=cumulative)
+    report["decision"] = cumulative["decision"]
     path = round_dir(args.round) / "analysis.json"
     pc.save_json(str(path), report)
-    print(f"Однонаправленные спасения {n}/8, спасения обоими знаками {counts['both_rescue']}/8, "
-          f"вред штатным успехам {counts['harm']}/8. Решение {decision}. Отчёт {path}")
+    counts = Counter(cumulative["counts"])
+    n = args.round * PER_GROUP
+    print(f"До раунда {args.round} включительно: однонаправленные спасения {counts['directional_rescue']}/{n}, "
+          f"спасения обоими знаками {counts['both_rescue']}/{n}, вред штатным успехам {counts['harm']}/{n}. "
+          f"Решение {cumulative['decision']}. Отчёт {path}")
 
 
 def fit_preferences(actor, evidence, *, steps=STEPS):
@@ -352,23 +385,24 @@ def fit_preferences(actor, evidence, *, steps=STEPS):
 
 
 def train(args):
-    plans = [load_plan(i) for i in range(1, args.round + 1)]
+    plans, rounds = read_rounds(args.round)
     first = plans[0]
-    ids = [s["case_id"] for plan in plans for s in plan["scenes"]]
-    if len(set(ids)) != len(ids) or set(ids) & {s["case_id"] for s in first["dev"]} or any(
-            (p["source"], p["dev"], p["archive_sha256"]) != (first["source"], first["dev"], first["archive_sha256"])
-            for p in plans):
-        raise SystemExit("раунды K-50 не образуют независимые наборы на одном источнике")
+    evidence = [item for group in rounds for item in group]
+    signal = summarize([meta for meta, _ in evidence])
+    if signal["decision"] == "replicate":
+        raise SystemExit(f"одно однонаправленное спасение: прежде чем закреплять веса, "
+                         f"соберите повторный пилот --round {args.round + 1}")
+    if not signal["directional_scene_ids"]:
+        raise SystemExit("нет однонаправленных спасений для обучения K-50")
     prep = pc.load_prepare()
     if source_ids(prep) != first["source"]:
         raise SystemExit("источник T32_s0 изменился")
-    evidence = [read_result(p, s) for p in plans for s in p["scenes"]]
     width = evidence[0][0]["width"]
     if any(m["width"] != width for m, _ in evidence):
         raise SystemExit("ширина актора расходится между раундами")
     inp = dict(plans=[p["sha256"] for p in plans], round=args.round, dev=first["dev"],
                rows={str(scene_path(p, s)): kcf.sha256(scene_path(p, s)) for p in plans for s in p["scenes"]},
-               cfg=dict(steps=STEPS, lr=LR, anchor=ANCHOR), code=code_shas())
+               cfg=dict(steps=STEPS, lr=LR, anchor=ANCHOR, dev_min_net=first["dev_min_net"]), code=code_shas())
     lock = kcf.Lock(str(OUT / ".train.lock"), "обучение поправки K-50", kcf.Busy)
     try:
         if FIT_REPORT.exists():
@@ -386,13 +420,37 @@ def train(args):
         lock.release()
 
 
+def dev_outcomes(rows, scenes):
+    expected = {s["case_id"]: s["keep"] for s in scenes}
+    if (len(rows) != len(expected) or {r["case_id"] for r in rows} != expected.keys()
+            or any(r["keep"] is not expected[r["case_id"]] or type(r["success"]) is not bool for r in rows)):
+        raise SystemExit("исходы dev K-50 не соответствуют закреплённым физическим сценам")
+    gains = sum(not r["keep"] and r["success"] for r in rows)
+    losses = sum(r["keep"] and not r["success"] for r in rows)
+    return gains, losses
+
+
+def check_dev_admission(valid, checkpoint_input):
+    minimum = checkpoint_input["cfg"]["dev_min_net"]
+    gains, losses = dev_outcomes(valid["rows"], checkpoint_input["dev"])
+    net = gains - losses
+    admitted = net >= minimum
+    if (minimum != DEV_MIN_NET or valid.get("dev_min_net") != minimum
+            or (valid.get("gains"), valid.get("losses"), valid.get("net")) != (gains, losses, net)
+            or valid.get("admitted") is not admitted):
+        raise SystemExit("отчёт dev K-50 расходится с закреплённым критерием или исходами сцен")
+    if not admitted:
+        raise SystemExit(f"K-50 не допущен к Screen: dev W={gains}, L={losses}, требуется W > L")
+
+
 def dev(args):
     plan = load_plan(1)
     card = Card(args.device)
     try:
         sim, io, base, arm, prep = resources(card, plan)
         saved, actor = common.load_checkpoint(CHECKPOINT, "K50", prep, base)
-        if saved["report"]["dev"] != plan["dev"] or saved["report"]["plans"][0] != plan["sha256"]:
+        if (saved["report"]["dev"] != plan["dev"] or saved["report"]["plans"][0] != plan["sha256"]
+                or saved["report"]["cfg"]["dev_min_net"] != plan["dev_min_net"]):
             raise SystemExit("dev-сцены отличаются от закреплённых при обучении")
         rows = []
         for scene in plan["dev"]:
@@ -413,12 +471,15 @@ def dev(args):
             print(f"{scene['case_id']}: KEEP={int(row['keep'])}, K-50={int(row['success'])}, RMS={row['rms']:.6g}")
     finally:
         card.close()
-    gains = sum(not r["keep"] and r["success"] for r in rows)
-    losses = sum(r["keep"] and not r["success"] for r in rows)
+    gains, losses = dev_outcomes(rows, plan["dev"])
+    net = gains - losses
+    admitted = net >= plan["dev_min_net"]
     path = OUT / "dev.json"
     pc.save_json(str(path), dict(plan=plan["sha256"], actor_hash=saved["actor_hash"],
-                                 rows=rows, gains=gains, losses=losses))
-    print(f"W/L {gains}/{losses}. Сохранён {path}")
+                                 rows=rows, gains=gains, losses=losses, net=net,
+                                 dev_min_net=plan["dev_min_net"], admitted=admitted))
+    status = "допущен к Screen" if admitted else "порог W > L не пройден"
+    print(f"W/L {gains}/{losses}, {status}. Сохранён {path}")
 
 
 def main():
