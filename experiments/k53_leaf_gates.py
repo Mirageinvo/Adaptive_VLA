@@ -37,9 +37,12 @@ def aggregate(hidden, weights):
                       torch.einsum("...tl,...lth->...th", weights, hidden)), dim=-1)
 
 
+def gated_features(a, gates):
+    return aggregate(a["hidden"], a["weights"] * gates.unsqueeze(-2))
+
+
 def command(a, gates, projection, bounds):
-    gated = a["weights"] * gates.unsqueeze(-2)
-    features = aggregate(a["hidden"], gated)
+    features = gated_features(a, gates)
     # Сохраняем исходный порядок редукции в точном тождестве g=1.
     features = torch.where((gates == 1).all(dim=-1)[..., None, None], a["leaf"], features)
     codec = fit.compose(a["keep"], a["latent"], features, projection, bounds)
@@ -205,7 +208,8 @@ def fit_gates(meta, arrays, projection, scale_q):
             rows = torch.as_tensor([rng.choice(paths[rng.integers(len(paths))]) for paths in train.values()])
             batch = take(a, rows)
             g = head(batch["hidden"], batch["weights"], mode)
-            pred = command(batch, g, projection, bounds)
+            # Побитовая подстановка KEEP затеняет градиент при отмене поправок листьев.
+            pred = fit.compose(batch["keep"], batch["latent"], gated_features(batch, g), projection, bounds)
             opt.zero_grad(set_to_none=True)
             loss(pred, rows).mean().backward()
             opt.step()

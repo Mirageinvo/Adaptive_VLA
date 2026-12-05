@@ -5,18 +5,25 @@ import argparse
 import json
 from pathlib import Path
 import socket
+import subprocess
+import sys
+import tempfile
 import time
+from types import SimpleNamespace
 
 import numpy as np
 import torch
 
 import k15h_analyze as paired
 import k16_policy as k16
-import k21_model as k21
 import k26_policy as k26
+import k29_model as model
 import k29_policy as k29
 import k31_collect as col
 import k31_harness as kh31
+import k32_dist as dist
+import k32_model as actor_model
+import k32_operator as op
 import k33_bank as bank
 import k33_policy as k33
 import k33_protocol as p33
@@ -24,7 +31,7 @@ import k36_harness as kh
 import k36_protocol as pc
 import k37_confirm as kcf
 from k40b_eval_base import Card
-from k46_selfroll import check_commands, save_shard
+from k46_selfroll import ARCHIVE as C2_ARCHIVE, OBS, check_commands, save_shard
 from k48_train import positive, source_ids
 
 
@@ -41,7 +48,11 @@ MAX_CANDIDATES = 480
 def code_shas():
     names = ("k55_baselines.py", "k15h_analyze.py", "k26_policy.py", "k29_policy.py",
              "k31_collect.py", "k33_bank.py", "k33_policy.py", "k36_bank.py",
-             "k36_harness.py", "k40b_eval_base.py", "k46_selfroll.py")
+             "k36_harness.py", "k37_confirm.py", "k39_failure_probe.py",
+             "k40b_eval_base.py", "k46_selfroll.py", "k9h_multiarm_gate.py",
+             "k16_harness.py", "k21_data.py", "k21_main_policy.py",
+             "k32_policy.py", "k33_harness.py", "k32_dist.py", "k32_model.py",
+             "k32_operator.py", "k36c_latency.py", "k39_cache.py", "k29_model.py")
     return {p: kcf.sha256(Path(__file__).with_name(p)) for p in names}
 
 
@@ -136,8 +147,8 @@ def prepare(args):
 class ParentsArm:
     """Штатная холодная рука K-26 с обычным интерфейсом k31_collect."""
 
-    def __init__(self, native, *, capture=False, direct=False):
-        self.native, self.direct = native, direct
+    def __init__(self, native, *, capture=False):
+        self.native = native
         self.device = native.k21.readout.L.device
         self.autocast = torch.autocast("cuda", dtype=torch.float16, enabled=self.device.type == "cuda")
         self.bounds = tuple(x.detach().float().cpu().numpy() for x in
@@ -155,16 +166,9 @@ class ParentsArm:
         self.native.log.reset()
 
     def decide(self, batch, po, state8, _elapsed):
-        if self.direct:
-            s11 = torch.as_tensor(k21.state11(state8), device=self.device)
-            with torch.no_grad(), self.autocast:
-                out = self.native.k21(batch, int(po), s11)
-                grip = torch.where(out["grip_logit"].float() > 0, 1.0, -1.0)
-                action = torch.cat([out["arm"].float(), grip[..., None]], dim=-1).cpu().numpy()
-        else:
-            k16.STATE_BUF.append(np.array(state8, dtype=np.float64, copy=True))
-            action, _ = self.native.act(batch, po, self.autocast, self.fresh)
-            self.fresh = False
+        k16.STATE_BUF.append(np.array(state8, dtype=np.float64, copy=True))
+        action, _ = self.native.act(batch, po, self.autocast, self.fresh)
+        self.fresh = False
         if action.shape != (1, 20, 7) or not np.isfinite(action).all():
             raise SystemExit("некорректная команда parents_attn24")
         return action[0, :col.N8], {"plan20": action[0]}
@@ -250,10 +254,115 @@ def run(sim, io, arm, scene):
 
 
 def check_same(reference, candidate):
-    if (any(reference[k] != candidate[k] for k in kh.SUMMARY)
-            or reference["actions"].tobytes() != candidate["actions"].tobytes()
-            or [c["hash"] for c in reference["calls"]] != [c["hash"] for c in candidate["calls"]]):
+    check_execution(reference, reference["actions"], candidate, "штатный эпизод")
+    if [c["hash"] for c in reference["calls"]] != [c["hash"] for c in candidate["calls"]]:
         raise col.Mismatch("новый путь не воспроизвёл штатный эпизод")
+
+
+def check_execution(summary, actions, candidate, source):
+    if (any(summary[k] != candidate[k] for k in kh.SUMMARY)
+            or actions.tobytes() != candidate["actions"].tobytes()):
+        raise col.Mismatch(f"действия, post-wait hash или исход не совпали с {source}")
+
+
+def k33_reference(args):
+    """Дочерний процесс с неизменённым циклом K-9h и установщиком руки K-33."""
+    import k16_harness as h16
+    import k21_data as d21
+    import k9h_multiarm_gate as native
+
+    plan = load_plan()
+    scenes = [s for s in plan["scenes"] if s["smoke"] and s["case_id"] == args.case]
+    if len(scenes) != 1:
+        raise SystemExit("эталон K-33 разрешён только для закреплённой smoke-сцены")
+    scene = scenes[0]
+    source = plan["source"]["parents"]
+    if problems := k33.source_problems("T0", source):
+        raise SystemExit("; ".join(problems))
+    pin = pc.load_json(d21.REPORT)["bar_pin"]
+    ckpt = d21.check_pin(pin)
+    utils = h16.wrap_process_state("third_party/actioncodec")
+    utils.get_envs = bank.make_get_envs("bank", SPACE, BANK)
+    k33.install_arm("T0", source, plan["sha256"], debug=False)
+    e = plan["env"]
+    # Штатный протокол K-33 с batch 5 остаётся прежним, K-9h допускает batch 1.
+    sys.argv = [native.__file__, "--ckpt", ckpt, "--task-suite", "10", "--n-envs", "1",
+                "--task-id", str(scene["task"]), "--init-start", str(scene["pos"]),
+                "--seed", str(e["seed"]), "--rollout-seed-mode", "fixed",
+                "--waiting-steps", str(e["waiting_steps"]), "--max-steps", str(e["max_steps"]),
+                "--horizon", str(e["horizon"]), "--ensemble", "off", "--device", args.device,
+                "--run-tag", "k55_stock_reference", "--save-actions", "--out", str(args.out),
+                *k33.k9h_args("T0")]
+    native.main()
+
+
+def load_k33_reference(path, scene, plan):
+    doc = pc.load_json(path)
+    array_path = path.with_suffix(".actions.npz")
+    if (doc["n_envs"] != 1 or doc["task_id"] != scene["task"] or doc["init_start"] != scene["pos"]
+            or doc["arm_label"] != ARMS[0] or doc["actions_npz_sha1"] != k33.sha(array_path)[:12]
+            or k33.joint_problems("T0", doc, plan["source"]["parents"], plan["sha256"], debug=False)):
+        raise SystemExit(f"{path}: эталон K-33 относится к другой сцене или модели")
+    row, = doc["episodes"]
+    n = row["own_steps"]
+    with np.load(array_path, allow_pickle=False) as z:
+        a = z["actions"]
+        if (a.dtype != np.float32 or a.shape != (n, 1, 7)
+                or z["init_state_id"].tolist() != [scene["pos"]]
+                or z["done_step"].tolist() != [row["done_step"]]):
+            raise SystemExit(f"{path}: неверный массив исполненных действий K-33")
+        a = a[:, 0].copy()
+    h = col.actions_sha(a)
+    if n != row["env_steps"] or h[:16] != row["action_sha1"]:
+        raise SystemExit(f"{path}: длина или хеш эталона K-33 не совпали")
+    summary = {k: row[k] for k in ("success", "success_step", "done_step", "own_steps",
+                                  "init_hash", "init_hash_full")}
+    summary.update(steps=n, physical=n + col.ENV["waiting_steps"], actions_sha1=h)
+    return summary, a
+
+
+def k33_references(args, plan, scenes):
+    refs = {}
+    with tempfile.TemporaryDirectory(prefix="k55-k33-") as tmp:
+        for s in scenes:
+            path = Path(tmp) / f"{s['case_id']}.json"
+            subprocess.run([sys.executable, __file__, "_k33-reference", "--device", args.device,
+                            "--case", s["case_id"], "--out", str(path)], check=True)
+            refs[s["case_id"]] = load_k33_reference(path, s, plan)
+    return refs
+
+
+def verify_t32_archive(card, io, arm, plan, archive):
+    import k37_bank as c2
+    from k39_failure_probe import reference
+
+    archived, prep = kcf.load_plan(str(archive))
+    if source_ids(prep) != plan["source"]["t32"]:
+        raise SystemExit("архив c2 относится к другой T32_s0")
+    merged = pc.load_json(archive / "merged.json")
+    if merged.get("ok") is not True or merged.get("plan_sha256") != archived["sha256"]:
+        raise SystemExit("архив c2 не подтверждён merged.json")
+    verified = {r["eid"] for r in merged["rows"] if r["policy"] == "T1"}
+    selected = {}
+    for part in range(kcf.N_PARTS):
+        for w in kcf.part_wants(archived, prep, part):
+            if w["kind"] == "T" and w["seed"] == 0 and w["task"] in SMOKE_TASKS and w["eid"] in verified:
+                selected.setdefault(w["task"], (part, w))
+    if selected.keys() != set(SMOKE_TASKS):
+        raise SystemExit("в c2 нужны эталоны T32_s0 для двух smoke-задач")
+    sim = card.sim(c2.SPACE, c2.BANK_DIR)
+    constants = kh.consts(prep)
+    rows = []
+    for part, w in selected.values():
+        ref, a = reference(archive, part, w)
+        if issues := kh.episode_problems(ref, a, w, constants):
+            raise SystemExit(f"{w['eid']}: архивный эталон повреждён: {issues}")
+        s = dict(ref["summary"], case_id=w["case_id"], task=w["task"], pos=w["reset_id"])
+        actual, _ = run(sim, io, arm, s)
+        check_execution(ref["summary"], a["actions"], actual, w["eid"])
+        rows.append(dict(eid=w["eid"], actions_sha1=actual["actions_sha1"], archive_plan=archived["sha256"]))
+        print(f"{w['eid']}: T32_s0 побитово с c2", flush=True)
+    return rows
 
 
 def result_path(scene, label):
@@ -305,18 +414,26 @@ def smoke(args):
     try:
         path = admission_path(card, args.arm)
         pc.save_json(str(path), dict(plan=plan["sha256"], admitted=False))
+        scenes = [s for s in plan["scenes"] if s["smoke"]]
+        refs = k33_references(args, plan, scenes) if args.arm == ARMS[0] else None
         sim = card.sim(SPACE, BANK)
         io, arm = arm_source(card, plan, args.arm)
-        reference = ParentsArm(arm.native, direct=True) if args.arm == ARMS[0] else arm
+        stock = [] if refs is not None else verify_t32_archive(card, io, arm, plan, args.archive)
         rows = []
-        for scene in (s for s in plan["scenes"] if s["smoke"]):
-            ref = col.run_episode(sim, io, reference, scene["task"], scene["pos"])
+        for scene in scenes:
             actual, a = run(sim, io, arm, scene)
-            check_same(ref, actual)
+            if refs is not None:
+                s, actions = refs[scene["case_id"]]
+                check_execution(s, actions, actual, "K-33 batch=1")
+                stock.append(dict(case_id=scene["case_id"], actions_sha1=s["actions_sha1"]))
+            else:
+                repeat = col.run_episode(sim, io, arm, scene["task"], scene["pos"])
+                check_same(repeat, actual)
             size = sum(x.nbytes for x in a.values())
             rows.append(dict(case_id=scene["case_id"], seconds=actual["seconds"], bytes_raw=size))
             print(f"{scene['case_id']}: команды побитово, {actual['seconds']:.1f} с, {size} байт")
-        pc.save_json(str(path), dict(plan=plan["sha256"], admitted=True, env=card.kcf.env_versions(), rows=rows))
+        pc.save_json(str(path), dict(plan=plan["sha256"], admitted=True, stock_reference=stock,
+                                    env=card.kcf.env_versions(), rows=rows))
         print(f"Допуск {path}. Оценка {len(TASKS) * N} эпизодов: "
               f"{len(TASKS) * N * np.mean([r['seconds'] for r in rows]) / 3600:.2f} GPU-ч")
     finally:
@@ -333,6 +450,7 @@ def collect(args):
             path = admission_path(card, args.arm)
             doc = pc.load_json(path)
             if (not doc.get("admitted") or doc["plan"] != plan["sha256"]
+                    or len(doc.get("stock_reference", [])) != len(SMOKE_TASKS)
                     or doc["env"] != card.kcf.env_versions()):
                 raise SystemExit("нужен успешный smoke K-55 на этой карте")
             sim = card.sim(SPACE, BANK)
@@ -353,6 +471,117 @@ def collect(args):
             card.close()
     finally:
         lock.release()
+
+
+class LatencyArm:
+    """Инференс без журнала router K-26 и статистики решений K-32."""
+
+    def __init__(self, arm, label):
+        self.arm, self.label = arm, label
+        if label == ARMS[0]:
+            arm.native.k21.collect = False
+            arm.native.k21.keep_maps = False
+
+    def begin(self, *_args):
+        pass
+
+    @torch.no_grad()
+    def decide(self, batch, po, state8, elapsed):
+        arm = self.arm
+        if self.label == ARMS[0]:
+            import k21_model as km
+
+            s11 = torch.as_tensor(km.state11(state8), device=arm.device)
+            with arm.autocast:
+                out = arm.native.k21(batch, int(po), s11)
+            hand = out["arm"][0, :col.N8].float()
+            grip = out["grip_logit"][0, :col.N8].float()
+        else:
+            F, state, out = arm.forward(batch, po, state8)
+            z = out["Z"][0].detach().float().cpu()
+            hand = out["arm"][0, :col.N8].detach().float().cpu()
+            grip = out["grip_logit"][0, :col.N8].detach().float().cpu()
+            info = op.path_info(F)
+            features = actor_model.state_vector(F, state[0].float().cpu().numpy(),
+                                                elapsed, z.numpy(), arm.half.numpy(), info)
+            x = torch.as_tensor(actor_model.actor_inputs_np(features[None], arm.H), dtype=torch.float32)
+            with torch.autocast("cpu", enabled=False):
+                logits, raw = arm.actor(x)
+                mu = dist.mu_of(torch, raw)
+            route, eta = dist.deterministic(logits[0].numpy(), mu[0].numpy())
+
+            def edited(node, change):
+                import k31_readout as kr
+
+                result = arm.E["edited"](arm.dec, F, out, [kr.LEVELS[node]],
+                                         [info["path"][node]], np.asarray(change)[None])
+                return result["Zhat"][0].detach().float().cpu()
+
+            ref = dict(Z0=z, arm=hand, half=arm.half, mid=arm.mid)
+            hand, _ = op.command(torch, arm.kind, route, eta, ref, info, edited)
+        return torch.cat([hand, torch.where(grip > 0, 1.0, -1.0)[:, None]], dim=-1).cpu().numpy(), {}
+
+
+def latency_observations(sim, plan):
+    from k39_cache import Replay
+
+    queue, inputs = [], []
+    for scene in plan["scenes"]:
+        if scene["smoke"] or scene["pos"] != 0:
+            continue
+        task = scene["task"]
+        rp = Replay(sim, SimpleNamespace(seed=bank.seed_all), task, scene["pos"])
+        if (rp.ih[0][0], rp.ih[1][0]) != (scene["init_hash"], scene["init_hash_full"]):
+            raise col.Mismatch(f"{scene['case_id']}: хеш наблюдения для задержки отличается от банка")
+        queue.append((task, {k: np.array(rp.obs[k], copy=True) for k in OBS}))
+        inputs.append(dict(task=task, case_id=scene["case_id"], obs_hash=col.obs_hash(rp.obs)))
+    if [t for t, _ in queue] != list(TASKS):
+        raise SystemExit("для замера нужна одна исходная сцена на задачу")
+    return queue, inputs
+
+
+def measure_latency_arm(card, plan, label, queue, n, warm):
+    from k36c_latency import measure
+
+    io, stock = arm_source(card, plan, label)
+    descs = {task: io.task_desc(task) for task, _ in queue}
+    reference = []
+    for task, obs in queue:
+        stock.begin(task, 0)
+        codec, _ = stock.decide(*io.prep(obs, descs[task], task), 0)
+        reference.append(io.scale(codec[None])[0])
+    quiet = LatencyArm(stock, label)
+    for (task, obs), want in zip(queue, reference):
+        codec, _ = quiet.decide(*io.prep(obs, descs[task], task), 0)
+        if io.scale(codec[None])[0].tobytes() != want.tobytes():
+            raise col.Mismatch(f"{label} t{task}: замер задержки изменил исполняемую команду")
+    dev = torch.device(card.device)
+    report = measure(torch, dev, queue, {label: (io, quiet)}, n, warm)
+    return dict(report[label], peak_memory_gb=report["peak_memory_gb"])
+
+
+def latency(args):
+    plan = load_plan()
+    model.no_tf32(torch)
+    card = open_card(args.device)
+    try:
+        sim = card.sim(SPACE, BANK)
+        queue, inputs = latency_observations(sim, plan)
+        results = {}
+        for label in ARMS:
+            results[label] = measure_latency_arm(card, plan, label, queue, len(queue) * args.repeats, args.warm)
+            timing = results[label]["total"]
+            print(f"{label}: p50 {timing['median']:.2f} мс, p95 {timing['p95']:.2f} мс", flush=True)
+            kh.free(torch)
+        path = OUT / "latency.json"
+        pc.save_json(str(path), dict(plan=plan["sha256"], batch=1, inputs=inputs,
+                                    repeats_per_scene=args.repeats, warmup=args.warm,
+                                    gpu_uuid=card.g["uuid"], host=socket.gethostname(),
+                                    measurement="preprocess_to_scaled_actions", observation_point="post_wait_start",
+                                    tf32=False, policies=results))
+        print(f"Сохранено {path}")
+    finally:
+        card.close()
 
 
 def analyze(_args):
@@ -382,7 +611,7 @@ def analyze(_args):
                       for lab, y in labels.items()}
         print(f"t{t}: {by_task[t]}")
     if any(len(o) != len(states) for o in outcomes.values()):
-        return
+        raise SystemExit("анализ K-55 ждёт все пары эпизодов")
     stats = paired.compare(outcomes[ARMS[0]], outcomes[ARMS[1]], states, boot_n=10000, boot_seed=55023)
     for t in TASKS:
         subset = [s for s in states if s[0] == t]
@@ -391,7 +620,7 @@ def analyze(_args):
     path = OUT / "analysis.json"
     pc.save_json(str(path), dict(plan=plan["sha256"], scenes=len(states), comparison=stats,
                                 sr={lab: paired.equal_weight(o, states) for lab, o in outcomes.items()},
-                                per_task=by_task, batch1_latency_ms=timing))
+                                per_task=by_task, instrumented_rollout_ms=timing))
     print(f"parents_attn24 − T32: W/L={stats['gain']}/{stats['loss']}, "
           f"ΔSR {100 * stats['d_sr_equal_weight']:+.2f} п.п. Отчёт {path}")
 
@@ -406,9 +635,21 @@ def main():
         if name in ("smoke", "collect"):
             cmd.add_argument("--device", required=True)
             cmd.add_argument("--arm", choices=ARMS, required=True)
+        if name == "smoke":
+            cmd.add_argument("--archive", type=Path, default=C2_ARCHIVE)
         if name == "collect":
             cmd.add_argument("--tasks", type=int, nargs="+", choices=TASKS, default=TASKS)
         cmd.set_defaults(handler=handler)
+    cmd = sub.add_parser("_k33-reference")
+    cmd.add_argument("--device", required=True)
+    cmd.add_argument("--case", required=True)
+    cmd.add_argument("--out", required=True, type=Path)
+    cmd.set_defaults(handler=k33_reference)
+    cmd = sub.add_parser("latency")
+    cmd.add_argument("--device", required=True)
+    cmd.add_argument("--repeats", type=positive, default=10)
+    cmd.add_argument("--warm", type=positive, default=20)
+    cmd.set_defaults(handler=latency)
     args = p.parse_args()
     args.handler(args)
 

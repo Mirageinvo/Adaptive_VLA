@@ -167,29 +167,39 @@ def result_path(scene):
     return DATA / "scenes" / f"{scene['case_id']}.npz"
 
 
-def read_result(plan, scene):
+def read_result(plan, parent, scene):
     path = result_path(scene)
+    stock_path = base.result_path(scene, base.ARMS[0])
+    stock, original = base.read_result(parent, scene, base.ARMS[0])
     with np.load(path, allow_pickle=False) as z:
         row, actions = json.loads(str(z["meta"])), z["actions"]
+        if row["source_sha256"] != kcf.sha256(stock_path) or row["keep"] != stock["summary"]:
+            raise SystemExit(f"{path}: эталон KEEP расходится с архивом K-55")
         if row["reached"] != ("new_plan" in z.files):
             raise SystemExit(f"{path}: отсутствует план учителя")
         if row["reached"]:
             old, new, issued = (z[k] for k in ("old_plan", "new_plan", "issued"))
-            k, mid = int(z["k_after_mid"]), scene["tau"] + MID
+            k, tau = z["k_after_mid"], scene["tau"]
+            mid = tau + MID
+            valid = min(MID, len(actions) - mid)
+            if k.ndim != 0 or k.dtype.kind not in "iu" or not 1 <= valid <= MID or int(k) != valid:
+                raise SystemExit(f"{path}: длина исполненного остатка не соответствует эпизоду")
             for suffix, h in (("t", "old_hash"), ("t4", "mid_hash")):
                 if col.obs_hash({key: z[f"{key}_{suffix}"][None] for key in OBS}) != str(z[h]):
                     raise SystemExit(f"{path}: хеш наблюдения {suffix} не совпал")
             if (old.shape != (20, 7) or new.shape != (20, 7) or issued.shape != (col.N8, 7)
-                    or not 1 <= k <= MID or len(actions[mid:mid + k]) != k
+                    or tau // col.N8 >= len(original["a_codec"])
+                    or old[:col.N8].tobytes() != original["a_codec"][tau // col.N8].tobytes()
+                    or str(z["old_hash"]) != original["obs_hash"][tau // col.N8]
+                    or actions[:mid].tobytes() != original["actions"][:mid].tobytes()
                     or issued[:MID].tobytes() != old[:MID].tobytes()
                     or issued[MID:, 6].tobytes() != old[MID:col.N8, 6].tobytes()
                     or issued[MID:, :6].tobytes() != new[:MID, :6].tobytes()
-                    or actions[mid:mid + k].tobytes()
-                    != base.k29.scale_exec(issued, np.asarray(plan["scale_q"]))[MID:MID + k].tobytes()):
+                    or actions[mid:mid + valid].tobytes()
+                    != base.k29.scale_exec(issued, np.asarray(plan["scale_q"]))[MID:MID + valid].tobytes()):
                 raise SystemExit(f"{path}: повреждён записанный чанк учителя")
     s = row["teacher"]
     if (row["plan"] != plan["sha256"] or row["case_id"] != scene["case_id"] or row["tau"] != scene["tau"]
-            or kcf.sha256(base.result_path(scene, base.ARMS[0])) != row["source_sha256"]
             or kh.summary_problems(dict(phys=s["physical"]), s, len(actions))
             or col.actions_sha(actions) != s["actions_sha1"]
             or not row["reached"] and s != row["keep"]
@@ -251,7 +261,7 @@ def collect(args):
             for i, scene in enumerate(scenes, 1):
                 path = result_path(scene)
                 if path.exists():
-                    row = read_result(plan, scene)
+                    row = read_result(plan, parent, scene)
                 else:
                     r, original = base.read_result(parent, scene, base.ARMS[0])
                     row, a = collect_one(sim, io, arm, scene, r["summary"], original)
@@ -268,12 +278,12 @@ def collect(args):
 
 
 def analyze(_args):
-    plan, _ = load_plan()
+    plan, parent = load_plan()
     scenes = plan["scenes"]
-    rows = {(s["task"], s["case_id"]): read_result(plan, s) for s in scenes if result_path(s).is_file()}
+    rows = {(s["task"], s["case_id"]): read_result(plan, parent, s) for s in scenes if result_path(s).is_file()}
     print(f"Готово {len(rows)}/{len(scenes)}")
     if len(rows) != len(scenes):
-        return
+        raise SystemExit("анализ K-54 ждёт все развилки; повторите collect после пополнения архива K-55")
     x, y = ({s: r[name]["success"] for s, r in rows.items()} for name in ("teacher", "keep"))
     reached = [s for s, r in rows.items() if r["reached"]]
     per_task = {}

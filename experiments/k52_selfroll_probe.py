@@ -175,17 +175,20 @@ def generator(plan):
     return base.read_plan(GENERATOR, PROTOCOL, code_shas(), dict(plan=plan["sha256"]))
 
 
-def calibration(sim, io, arm, scenes):
+def calibration(sim, io, arm, scenes, scales=SCALES):
     """Фактически исполняет один чанк; исходы не участвуют в выборе масштаба."""
     start = time.monotonic()
     candidates = []
-    for scale in SCALES:
+    for scale in scales:
         rms, duplicates, capped = [], 0, 0
+        checks = {}
         for scene in scenes:
-            seen = set()
+            trials = []
             desc = io.task_desc(scene["task"])
             for replica in REPLICAS:
                 rp = Replay(sim, io, scene["task"], scene["pos"])
+                if (rp.ih[0][0], rp.ih[1][0]) != (scene["init_hash"], scene["init_hash_full"]):
+                    raise col.Mismatch("начальное наблюдение калибровки K-52 отличается от банка")
                 arm.begin(scene["task"], scene["pos"])
                 policy = BranchArm(arm, dict(scene, tau=0), replica, scale)
                 policy.call = 0
@@ -197,14 +200,28 @@ def calibration(sim, io, arm, scenes):
                         break
                     rp.step(a)
                     k += 1
-                rms.append(float(np.sqrt(np.square(actual[:k, :6] - keep[:k, :6], dtype=np.float64).mean())))
-                code = actual[:k].tobytes()
-                duplicates += int(code in seen)
-                seen.add(code)
+                if not k:
+                    raise col.Mismatch("калибровка K-52 не исполнила ни одной команды")
+                a, baseline = actual[:k, :6], keep[:k, :6]
+                trials.append((replica, a, baseline))
+                rms.append(float(np.sqrt(np.square(a - baseline, dtype=np.float64).mean())))
                 capped += int(rec["saturated"])
-        candidates.append(dict(scale=scale, rms=float(np.median(rms)), duplicates=duplicates, saturated=capped))
-    selected = min(candidates, key=lambda r: (r["duplicates"], abs(r["rms"] - TARGET_RMS), r["saturated"]))
+            prefix = min(len(a) for _, a, _ in trials)
+            keep_prefixes = {baseline[:prefix].tobytes() for _, _, baseline in trials}
+            if len(keep_prefixes) != 1:
+                raise col.Mismatch("калибровка K-52 получила разные штатные команды из одной сцены")
+            unique = len({a[:prefix].tobytes() for _, a, _ in trials})
+            changed = [r for r, a, baseline in trials if np.any(a[:prefix] != baseline[:prefix])]
+            checks[scene["case_id"]] = dict(steps_compared=prefix, unique_commands=unique, changed_replicas=changed)
+            duplicates += len(trials) - unique
+        eligible = bool(checks) and all(x["unique_commands"] >= 2 and x["changed_replicas"] for x in checks.values())
+        candidates.append(dict(scale=scale, rms=float(np.median(rms)), rms_max=float(max(rms, default=0)),
+                               duplicates=duplicates, saturated=capped, eligible=eligible, per_scene=checks))
     print(f"Калибровка {time.monotonic() - start:.1f} с: {candidates}")
+    admissible = [r for r in candidates if r["eligible"] and np.isfinite(r["rms_max"]) and r["rms_max"] > 0]
+    if not admissible:
+        raise SystemExit("K-52: на каждой dev-сцене нужны изменения руки и хотя бы две разные команды")
+    selected = min(admissible, key=lambda r: (r["duplicates"], abs(r["rms"] - TARGET_RMS), r["saturated"]))
     return selected, candidates
 
 
@@ -227,21 +244,27 @@ def smoke(args):
                 selected, probes = calibration(sim, io, arm, dev)
                 pc.save_json(str(GENERATOR), base.seal(dict(protocol=PROTOCOL, plan=plan["sha256"],
                                                           code=code_shas(), selected=selected, probes=probes)))
-            gen = generator(plan)
-            scale = gen["selected"]["scale"]
+                gen = generator(plan)
+            else:
+                gen = generator(plan)
+                selected, _ = calibration(sim, io, arm, dev, scales=(gen["selected"]["scale"],))
+            scale = selected["scale"]
             costs, sizes = [], []
             for s in dev:
                 ep, original = base.run(sim, io, arm, s)
                 scene = dict(s, tau=0)
                 repeat, _, _ = branch(sim, io, arm, scene, original, 0, 0.0)
                 base.check_same(ep, repeat)
-                br, a, r = branch(sim, io, arm, scene, original, 0, scale)
+                replica = selected["per_scene"][s["case_id"]]["changed_replicas"][0]
+                br, a, r = branch(sim, io, arm, scene, original, replica, scale)
+                if not np.isfinite(r) or r <= 0:
+                    raise col.Mismatch("в полном smoke K-52 не изменились исполненные команды руки")
                 costs.append(br["seconds"])
                 sizes.append(sum(x.nbytes for x in a.values()))
                 print(f"{s['case_id']}: ноль побитово, RMS {r:.6g}, {br['seconds']:.1f} с, "
                       f"{sizes[-1]} байт до сжатия")
             pc.save_json(str(path), dict(plan=plan["sha256"], generator=gen["sha256"], admitted=True,
-                                        env=card.kcf.env_versions()))
+                                        calibration=selected, env=card.kcf.env_versions()))
             n = len(plan["scenes"]) * len(REPLICAS)
             print(f"Допуск {path}, масштаб {scale}. Оценка {np.mean(costs) * n / 3600:.2f} GPU-ч, "
                   f"{np.mean(sizes) * n / 2**30:.2f} ГиБ до сжатия")
@@ -255,7 +278,14 @@ def path_of(scene, replica):
     return DATA / scene["case_id"] / f"r{replica}.npz"
 
 
-def read_result(plan, gen, scene, replica):
+def read_original(parent, scene):
+    if kcf.sha256(base.result_path(scene, base.ARMS[0])) != scene["archive_sha256"]:
+        raise SystemExit(f"{scene['case_id']}: штатная раскатка изменилась")
+    _, original = base.read_result(parent, scene, base.ARMS[0])
+    return original
+
+
+def read_result(plan, gen, scene, replica, original):
     path = path_of(scene, replica)
     with np.load(path, allow_pickle=False) as z:
         row = json.loads(str(z["meta"]))
@@ -273,6 +303,8 @@ def read_result(plan, gen, scene, replica):
             or not np.array_equal(a["elapsed"], tau + np.arange(n) * col.N8)
             or not np.array_equal(a["k"], np.minimum(col.N8, s["steps"] - a["elapsed"]))
             or any(len(a[k]) != n for k in ("obs_hash", "leaf", "saturated", *OBS))
+            or a["actions"][:tau].tobytes() != original["actions"][:tau].tobytes()
+            or a["obs_hash"][0] != original["obs_hash"][tau // col.N8]
             or any(col.obs_hash({k: a[k][i:i+1] for k in OBS}) != h for i, h in enumerate(a["obs_hash"]))):
         raise SystemExit(f"{path}: повреждена запись реплики K-52")
     q = np.asarray(plan["scale_q"])
@@ -295,13 +327,11 @@ def collect(args):
             sim = card.sim(base.SPACE, base.BANK)
             io, arm = base.parents_source(card, parent, capture=True)
             for scene in scenes:
-                if kcf.sha256(base.result_path(scene, base.ARMS[0])) != scene["archive_sha256"]:
-                    raise SystemExit(f"{scene['case_id']}: штатная раскатка изменилась")
-                _, original = base.read_result(parent, scene, base.ARMS[0])
+                original = read_original(parent, scene)
                 for replica in REPLICAS:
                     path = path_of(scene, replica)
                     if path.exists():
-                        row = read_result(plan, gen, scene, replica)
+                        row = read_result(plan, gen, scene, replica, original)
                     else:
                         ep, a, r = branch(sim, io, arm, scene, original, replica, gen["selected"]["scale"])
                         row = dict(plan=plan["sha256"], generator=gen["sha256"], case_id=scene["case_id"],
@@ -320,15 +350,16 @@ def collect(args):
 
 
 def analyze(_args):
-    plan, _ = load_plan()
+    plan, parent = load_plan()
     gen = generator(plan)
     rows = []
     for s in plan["scenes"]:
         if all(path_of(s, r).exists() for r in REPLICAS):
-            rows.append(dict(s, replicas=[read_result(plan, gen, s, r) for r in REPLICAS]))
+            original = read_original(parent, s)
+            rows.append(dict(s, replicas=[read_result(plan, gen, s, r, original) for r in REPLICAS]))
     print(f"Готово сцен со всеми репликами {len(rows)}/{len(plan['scenes'])}")
     if len(rows) != len(plan["scenes"]):
-        return
+        raise SystemExit("анализ K-52 ждёт все закреплённые реплики")
     detailed = {}
     for t in base.TASKS:
         detailed[t] = {}
