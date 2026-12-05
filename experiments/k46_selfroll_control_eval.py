@@ -30,6 +30,8 @@ BANK = str(DATA / "bank")
 SPACE, N, DEV = 461, 96, 2
 POLICIES = ("T32", "KEEP_rescue", control.POLICY)
 CONTRASTS = (("KEEP_rescue", control.POLICY), ("KEEP_rescue", "T32"), (control.POLICY, "T32"))
+PRIMARY_RULE = dict(contrast=" − ".join(CONTRASTS[0]), min_net=1, alpha=0.05,
+                    test="mcnemar_exact_two_sided")
 
 
 def code_shas():
@@ -79,7 +81,8 @@ def load_plan():
     if (plan["sha256"] != kcf.canon_sha({k: v for k, v in plan.items() if k != "sha256"})
             or plan["protocol"] != PROTOCOL or plan["code"] != code_shas() or plan["env"] != col.ENV
             or (plan["space"], plan["task"], plan["policies"]) != (SPACE, fit.TASK, list(POLICIES))
-            or plan["contrasts"] != [list(pair) for pair in CONTRASTS] or len(scenes) != N + DEV
+            or plan["contrasts"] != [list(pair) for pair in CONTRASTS]
+            or plan.get("primary_rule") != PRIMARY_RULE or len(scenes) != N + DEV
             or any(s["pos"] != i or s["dev"] != (i >= N) for i, s in enumerate(scenes))
             or len({s["case_id"] for s in scenes}) != len(scenes)):
         raise SystemExit("план сравнения K-46 изменился")
@@ -108,7 +111,7 @@ def prepare(args):
                              fit.CHECKPOINT, fit.REPORT, control.CHECKPOINT, control.REPORT))
         plan = dict(protocol=PROTOCOL, code=code_shas(), env=col.ENV, space=SPACE, task=fit.TASK,
                     policies=list(POLICIES), contrasts=[list(pair) for pair in CONTRASTS],
-                    source=identity["source"], files=files, scenes=scenes, previous=checked,
+                    primary_rule=PRIMARY_RULE, source=identity["source"], files=files, scenes=scenes, previous=checked,
                     missing=missing, selection=trained["selection"])
         plan["sha256"] = kcf.canon_sha(plan)
         pc.save_json(str(path), plan)
@@ -219,8 +222,9 @@ def analyze(_args):
                 for name, episodes in rows.items()}
     states = sorted(outcomes["T32"])
     mixed = [s[1] for s in states if len({rows[name][s]["gpu_uuid"] for name in POLICIES}) > 1]
+    rule = plan["primary_rule"]
     result = dict(plan=plan["sha256"], selection=plan["selection"], scenes=len(states),
-                  primary=" − ".join(CONTRASTS[0]), mixed_gpu_scenes=mixed,
+                  primary=rule["contrast"], primary_rule=rule, mixed_gpu_scenes=mixed,
                   sr={name: paired.equal_weight(outcomes[name], states) for name in POLICIES},
                   comparisons={}, executed_shift_rms={})
     for name, episodes in rows.items():
@@ -235,8 +239,11 @@ def analyze(_args):
         print(f"{label}: W/L/D {stats['gain']}/{stats['loss']}/{stats['net']:+d}, "
               f"ΔSR {100 * stats['d_sr_equal_weight']:+.1f} п.п., 95% [{lo:+.1f}; {hi:+.1f}], "
               f"p={stats['mcnemar_p']:.4g}")
+    primary = result["comparisons"][rule["contrast"]]
+    result["primary_confirmed"] = primary["net"] >= rule["min_net"] and primary["mcnemar_p"] <= rule["alpha"]
     path = OUT / "analysis.json"
     pc.save_json(str(path), result)
+    print(f"Критерий эффекта отбора: {'пройден' if result['primary_confirmed'] else 'не пройден'}")
     print(f"Сохранено {path}")
 
 
