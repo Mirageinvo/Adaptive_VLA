@@ -19,6 +19,7 @@ RUN apt-get update && apt-get install -y \
     # ниже — то, что понадобится MuJoCo/robosuite на ступени 1;
     # ставится сразу, чтобы не пересобирать образ ради системных библиотек
     libgl1 \
+    libglib2.0-0 \
     libglew-dev \
     libegl1 \
     libgles2 \

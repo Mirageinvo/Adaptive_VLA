@@ -68,6 +68,18 @@ printf 'Source env_args, requested robosuite %s\n' "$suite_version"
   'numpy==1.26.4' 'h5py==3.12.1' 'mujoco==3.2.3' "robosuite==$suite_version" \
   'robomimic @ git+https://github.com/ARISE-Initiative/robomimic.git@v0.4.0'
 "$py" -m pip check
+MUJOCO_GL="${MUJOCO_GL:-egl}" "$py" - <<'PY'
+try:
+    import cv2
+except ImportError as exc:
+    if "libgthread-2.0.so.0" not in str(exc):
+        raise
+    raise SystemExit(
+        "OpenCV could not load libgthread-2.0.so.0. "
+        "Install libglib2.0-0 inside the cluster container and retry."
+    ) from None
+print(f"OpenCV {cv2.__version__} imported successfully")
+PY
 "$py" -m pip freeze > reports/robomimic/can_ph_v15/requirements.freeze.txt
 printf '\nEnvironment: %s\n' "$py"
 printf 'Run: MUJOCO_GL=egl %s experiments/robomimic_can_replay.py run\n' "$py"
