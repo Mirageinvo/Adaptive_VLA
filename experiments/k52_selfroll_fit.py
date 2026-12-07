@@ -177,6 +177,13 @@ class LeafArm:
         self.stock.executed(k)
 
     @torch.no_grad()
+    def projected_command(self, keep, features, projection):
+        old = torch.as_tensor(keep, device=self.lower.device)
+        features = torch.as_tensor(features, device=old.device)
+        command = compose(old, features, projection, self.lower, self.upper)
+        return torch.where(command == old, old, command).cpu().numpy()
+
+    @torch.no_grad()
     def decide(self, batch, po, state, elapsed):
         self.stock.call = self.call
         self.hidden = None
@@ -194,10 +201,7 @@ class LeafArm:
             self.features.append(feature.cpu().numpy())
         if self.projection is None:
             return keep, rec
-        old = torch.as_tensor(keep, device=feature.device)
-        command = compose(old, feature, self.projection, self.lower, self.upper)
-        command = torch.where(command == old, old, command).cpu().numpy()
-        return command, dict(rec, keep=keep)
+        return self.projected_command(keep, feature, self.projection), dict(rec, keep=keep)
 
 
 def read_context(path):
@@ -234,6 +238,7 @@ def rescue_example(io, arm, diagnostic, gen, scene, replica, original):
     with np.load(path, allow_pickle=False) as z:
         n = min(probe.INJECTIONS, len(z["k"]))
         a = {k: z[k][:n] for k in ("elapsed", "k", "a_codec", "leaf", *OBS)}
+    io.seed(col.ENV["seed"])
     arm.begin(scene["task"], scene["pos"])
     desc = io.task_desc(scene["task"])
     commands = []
