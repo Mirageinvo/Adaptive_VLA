@@ -11,7 +11,7 @@ import numpy as np
 from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions
 from robomimic_bar_fitcheck import CODEC, checked_tokens, decoded_actions
 from robomimic_can_replay import (
-    CAN_SHA256, MINI, REPLAY_REPORT, REPORTS, SOURCE, checked_source, episode,
+    CAN_SHA256, MINI, REPLAY_REPORT, REPORTS, SOURCE, checked_source, episode, lock_output,
     raw_replay, require_passed_replay, sha256, source_splits, write_json,
 )
 
@@ -51,9 +51,11 @@ def summarize(rows):
 
 
 def run(args):
+    write_json(args.out, {"status": "incomplete"})
+
     import torch
 
-    replay = require_passed_replay(args.replay_report, args.mini)
+    replay = require_passed_replay(args.replay_report, args.mini, source_sha256=args.source_sha256)
     fit, path = load_codec_check(args.fitcheck, replay)
     device = torch.device(args.device)
     if device.type == "cuda":
@@ -63,6 +65,8 @@ def run(args):
     sys.path.insert(0, str(CODEC))
     from actioncodec import ActionCodec
 
+    weights_sha256 = {p.name: sha256(p) for p in sorted(path.iterdir())
+                      if p.is_file() and p.suffix in (".bin", ".safetensors")}
     codec = ActionCodec.from_pretrained(str(path)).to(device=device, dtype=torch.float32).eval()
     rows = []
     with checked_source(args.source, args.source_sha256) as (source, env_meta, digest):
@@ -70,7 +74,9 @@ def run(args):
         indices = np.linspace(0, len(split["valid"]) - 1, min(args.count, len(split["valid"])), dtype=int)
         names = [split["valid"][i] for i in indices]
         report = dict(status="incomplete", source_sha256=digest, replay=replay, fitcheck_sha256=sha256(args.fitcheck),
-                      codec=fit["codec"], embodiment=fit["embodiment"], horizon=HORIZON, execute=EXECUTE,
+                      codec=fit["codec"], weights_sha256=weights_sha256, device=str(device),
+                      gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
+                      embodiment=fit["embodiment"], horizon=HORIZON, execute=EXECUTE,
                       seed=args.seed, split_source=split_source, selection=names, episodes=rows)
         write_json(args.out, report)
         for name in names:
@@ -110,7 +116,8 @@ def main():
     if any(args.out.resolve() == path.resolve()
            for path in (args.source, args.mini, args.replay_report, args.fitcheck)):
         parser.error("The codec report must be a separate file")
-    run(args)
+    with lock_output(args.out):
+        run(args)
 
 
 if __name__ == "__main__":

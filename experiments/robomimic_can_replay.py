@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Can/PH: inspect HDF5 metadata, replay raw actions and export a mini image dataset."""
+"""Can/PH: inspect HDF5 metadata, replay raw actions and export image datasets."""
 
 import argparse
 from contextlib import contextmanager
@@ -74,16 +74,30 @@ def source_splits(dataset, seed):
 
 def write_json(path, value):
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
+    tmp = path.with_name(f".{path.name}.tmp")
     tmp.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     tmp.replace(path)
+
+
+@contextmanager
+def lock_output(path):
+    import fcntl
+
+    path = path.resolve()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path.with_name(f".{path.name}.lock").open("a") as lock:
+        try:
+            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError as exc:
+            raise SystemExit(f"{path}: another process holds the output lock") from exc
+        yield
 
 
 def mark_replay_started(report):
     write_json(report, {"passed": False, "status": "incomplete"})
 
 
-def require_passed_replay(report, dataset):
+def require_passed_replay(report, dataset, *, source_sha256=None):
     """Bind the fitcheck input to a completed replay through its content hash."""
     try:
         payload = report.read_bytes()
@@ -92,6 +106,8 @@ def require_passed_replay(report, dataset):
         raise SystemExit(f"{report}: cannot read the Can replay report: {exc}") from exc
     if not isinstance(result, dict) or result.get("passed") is not True:
         raise SystemExit(f"{report}: current replay has not passed")
+    if source_sha256 is not None and result.get("source_sha256") != source_sha256:
+        raise SystemExit(f"{report}: replay belongs to a different raw dataset")
     mini = result.get("mini")
     expected = mini.get("sha256") if isinstance(mini, dict) else None
     if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
@@ -251,7 +267,7 @@ def export_images(path, source, env_meta, chosen, seed, size, digest, conversion
     import numpy as np
 
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".hdf5.tmp")
+    tmp = path.with_name(f".{path.name}.tmp")
     total = 0
     label = path.stem
     with environment(env_meta, seed, size) as env, h5py.File(tmp, "w") as target:
@@ -376,15 +392,19 @@ def verify(args):
 def convert(args):
     import h5py
 
-    auth = require_passed_replay(args.replay_report, args.mini)
+    auth = require_passed_replay(args.replay_report, args.mini, source_sha256=args.source_sha256)
     report = args.reports / "full_dataset.json"
-    if any(args.out.resolve() == p.resolve() for p in (args.source, args.mini, args.replay_report, report)):
-        raise SystemExit("The full image output must be a separate file")
-    with checked_source(args.source, args.source_sha256) as (f, env_meta, digest):
+    protected = {p.resolve() for p in (args.source, args.mini, args.replay_report)}
+    outputs = {args.out.resolve(), report.resolve()}
+    if len(outputs) != 2 or outputs & protected:
+        raise SystemExit("The full dataset and its manifest need separate output files")
+    with (lock_output(args.out), lock_output(report),
+          checked_source(args.source, args.source_sha256) as (f, env_meta, digest)):
         split, split_source = source_splits(f, args.seed)
         identity = dict(source_sha256=digest, split=split, split_source=split_source,
                         image_size=args.image_size, cameras=list(CAMERAS), seed=args.seed,
                         robosuite=robosuite_version(env_meta), mujoco=metadata.version("mujoco"))
+        manifest = dict(input=identity, replay=auth, dataset=dict(path=str(args.out.resolve())))
         if args.out.is_file():
             with h5py.File(args.out, "r") as out:
                 embedded = json.loads(as_text(out["data"].attrs.get("conversion", "null")))
@@ -394,15 +414,19 @@ def convert(args):
             output_sha256 = sha256(args.out)
             if report.is_file():
                 saved = json.loads(report.read_text(encoding="utf-8"))
-                if saved["input"] != identity or saved["dataset"]["sha256"] != output_sha256:
+                saved_dataset = saved["dataset"]
+                recovering = (saved.get("status") == "incomplete"
+                              and saved_dataset.get("path") == manifest["dataset"]["path"])
+                if saved["input"] != identity or (not recovering and saved_dataset.get("sha256") != output_sha256):
                     raise SystemExit(f"{report}: manifest does not match the existing dataset")
             print(f"{args.out}: verified existing full dataset", flush=True)
         else:
+            write_json(report, dict(manifest, status="incomplete"))
             print(f"Converting Can/PH: {len(split['train'])} train, {len(split['valid'])} valid", flush=True)
             steps = export_images(args.out, f, env_meta, split, args.seed, args.image_size, digest, identity)
             output_sha256 = sha256(args.out)
-    write_json(report, dict(input=identity, replay=auth, steps=steps,
-                            dataset=dict(path=str(args.out.resolve()), sha256=output_sha256)))
+        manifest["dataset"]["sha256"] = output_sha256
+        write_json(report, dict(manifest, status="completed", steps=steps))
     print(f"{args.out}: {steps} steps. Manifest {report}", flush=True)
 
 
