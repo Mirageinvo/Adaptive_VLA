@@ -21,6 +21,7 @@ SOURCE = ROOT / "source/demo_v15.hdf5"
 REPORTS = Path("reports/robomimic/can_ph_v15")
 REPLAY_REPORT = REPORTS / "replay.json"
 MINI = ROOT / "mini_image.hdf5"
+FULL = ROOT / "full_image.hdf5"
 CAN_SHA256 = "86961df85af1b9c6b9d4182a3755a8a4db6d0660cd550e45cca1f7accdb6d73d"
 CAMERAS = ("agentview", "robot0_eye_in_hand")
 PROPRIO = ("robot0_eef_pos", "robot0_eef_quat", "robot0_gripper_qpos")
@@ -48,6 +49,27 @@ def robosuite_version(env):
     if not re.fullmatch(r"\d+\.\d+\.\d+", version):
         raise SystemExit(f"Unrecognized robosuite version in env_args: {env.get('env_version')!r}")
     return version
+
+
+@contextmanager
+def checked_source(path, expected_sha256):
+    import h5py
+
+    digest = sha256(path)
+    if digest != expected_sha256:
+        raise SystemExit(f"{path}: SHA-256 mismatch ({digest})")
+    with h5py.File(path, "r") as f:
+        env_meta = source_metadata(f)
+        requested = robosuite_version(env_meta)
+        installed = metadata.version("robosuite")
+        if installed != requested:
+            raise SystemExit(f"Dataset requests robosuite {requested}, installed {installed}")
+        yield f, env_meta, digest
+
+
+def source_splits(dataset, seed):
+    demos = sorted(dataset["data"], key=lambda name: int(name.rsplit("_", maxsplit=1)[1]))
+    return read_masks(dataset, demos, seed)
 
 
 def write_json(path, value):
@@ -86,6 +108,8 @@ def require_passed_replay(report, dataset):
 
 def read_masks(dataset, demos, seed):
     """Respect the source split or assign whole episodes to a shared split."""
+    if len(demos) < 2:
+        raise SystemExit("At least two demonstrations are required for train and validation")
     all_demos = set(demos)
     if any(f"mask/{name}" in dataset for name in ("train", "valid")):
         if not all(f"mask/{name}" in dataset for name in ("train", "valid")):
@@ -221,18 +245,21 @@ def prefix_audit(env_meta, actions, initial, seed, image_size):
     return dict(fresh_fresh=compare_traces(a, b), fresh_reused=compare_traces(a, reused))
 
 
-def mini_export(path, source, env_meta, chosen, seed, size, digest):
+def export_images(path, source, env_meta, chosen, seed, size, digest, conversion=None):
     """Observe archived state t before action t, with rewards from reachable t+1."""
     import h5py
     import numpy as np
 
     path.parent.mkdir(parents=True, exist_ok=True)
     tmp = path.with_suffix(".hdf5.tmp")
+    total = 0
+    label = path.stem
     with environment(env_meta, seed, size) as env, h5py.File(tmp, "w") as target:
         data = target.create_group("data")
         data.attrs["env_args"] = json.dumps(env.serialize())
         data.attrs["source_sha256"] = digest
-        data.attrs["total"] = 0
+        if conversion is not None:
+            data.attrs["conversion"] = json.dumps(conversion, sort_keys=True)
         selected_keys = (*PROPRIO, *(f"{c}_image" for c in CAMERAS))
         for split, names in chosen.items():
             for name in names:
@@ -243,28 +270,34 @@ def mini_export(path, source, env_meta, chosen, seed, size, digest):
                 for key, value in source["data"][name].attrs.items():
                     rows.attrs[key] = value
                 rows.attrs["num_samples"] = len(actions)
-                data.attrs["total"] += len(actions)
+                total += len(actions)
                 rows.create_dataset("actions", data=actions)
                 rows.create_dataset("states", data=states)
+                observations = {}
                 for key in selected_keys:
-                    if key.endswith("_image") and (obs[key].shape != (size, size, 3) or obs[key].dtype != np.uint8):
+                    value = obs[key]
+                    image = key.endswith("_image")
+                    if image and (value.shape != (size, size, 3) or value.dtype != np.uint8):
                         raise RuntimeError(f"{name}: expected uint8 RGB frames for {key}")
-                    rows.create_dataset(f"obs/{key}", shape=(len(actions), *obs[key].shape),
-                                        dtype=obs[key].dtype, compression="gzip", compression_opts=1)
+                    observations[key] = rows.create_dataset(
+                        f"obs/{key}", shape=(len(actions), *value.shape), dtype=value.dtype,
+                        chunks=(1, *value.shape) if image else None, compression="gzip", compression_opts=1)
                 rewards = rows.create_dataset("rewards", shape=(len(actions),), dtype=np.float32)
                 dones = rows.create_dataset("dones", shape=(len(actions),), dtype=np.uint8)
                 for t in range(len(actions)):
-                    for key in selected_keys:
-                        rows[f"obs/{key}"][t] = obs[key]
+                    for key, dataset in observations.items():
+                        dataset[t] = obs[key]
                     if t + 1 < len(actions):
                         obs = env.reset_to({"states": states[t + 1]})
                     else:
                         env.step(actions[t])
                     rewards[t] = env.get_reward()
                     dones[t] = t + 1 == len(actions) or env.is_success()["task"]
-                print(f"mini {split}/{name}: {len(actions)} steps", flush=True)
+                print(f"{label} {split}/{name}: {len(actions)} steps", flush=True)
             target.create_dataset(f"mask/{split}", data=np.asarray(names, dtype="S"))
+        data.attrs["total"] = total
     tmp.replace(path)
+    return total
 
 
 def show_metadata(args):
@@ -282,17 +315,9 @@ def run(args):
     report = args.reports / "replay.json"
     mark_replay_started(report)
 
-    import h5py
     import numpy as np
 
-    digest = sha256(args.source)
-    if digest != args.source_sha256:
-        raise SystemExit(f"{args.source}: SHA-256 mismatch ({digest})")
-    with h5py.File(args.source, "r") as f:
-        env_meta = source_metadata(f)
-        installed = metadata.version("robosuite")
-        if installed != robosuite_version(env_meta):
-            raise SystemExit(f"Dataset requests robosuite {robosuite_version(env_meta)}, installed {installed}")
+    with checked_source(args.source, args.source_sha256) as (f, env_meta, digest):
         demos = sorted(f["data"], key=lambda name: int(name.rsplit("_", maxsplit=1)[1]))
         split, split_source = read_masks(f, demos, args.seed)
         if len(split["train"]) < args.mini_count - 1:
@@ -333,7 +358,7 @@ def run(args):
         replay.update(raw_successes=sum(r["success"] for r in replay["raw"].values()),
                       fresh_prefix_bitwise=fresh_ok)
         write_json(report, replay)
-        mini_export(args.mini, f, env_meta, chosen, args.seed, args.image_size, digest)
+        export_images(args.mini, f, env_meta, chosen, args.seed, args.image_size, digest)
         replay.update(mini={"path": str(args.mini.resolve()), "sha256": sha256(args.mini)},
                       passed=raw_ok and fresh_ok, status="completed")
         write_json(report, replay)
@@ -346,6 +371,39 @@ def run(args):
 def verify(args):
     evidence = require_passed_replay(args.report, args.dataset)
     print(f"{args.dataset}: SHA-256 {evidence['mini_sha256']} matches the passed replay")
+
+
+def convert(args):
+    import h5py
+
+    auth = require_passed_replay(args.replay_report, args.mini)
+    report = args.reports / "full_dataset.json"
+    if any(args.out.resolve() == p.resolve() for p in (args.source, args.mini, args.replay_report, report)):
+        raise SystemExit("The full image output must be a separate file")
+    with checked_source(args.source, args.source_sha256) as (f, env_meta, digest):
+        split, split_source = source_splits(f, args.seed)
+        identity = dict(source_sha256=digest, split=split, split_source=split_source,
+                        image_size=args.image_size, cameras=list(CAMERAS), seed=args.seed,
+                        robosuite=robosuite_version(env_meta), mujoco=metadata.version("mujoco"))
+        if args.out.is_file():
+            with h5py.File(args.out, "r") as out:
+                embedded = json.loads(as_text(out["data"].attrs.get("conversion", "null")))
+                if embedded != identity or source_splits(out, args.seed)[0] != split:
+                    raise SystemExit(f"{args.out}: existing dataset does not match the requested conversion")
+                steps = int(out["data"].attrs["total"])
+            output_sha256 = sha256(args.out)
+            if report.is_file():
+                saved = json.loads(report.read_text(encoding="utf-8"))
+                if saved["input"] != identity or saved["dataset"]["sha256"] != output_sha256:
+                    raise SystemExit(f"{report}: manifest does not match the existing dataset")
+            print(f"{args.out}: verified existing full dataset", flush=True)
+        else:
+            print(f"Converting Can/PH: {len(split['train'])} train, {len(split['valid'])} valid", flush=True)
+            steps = export_images(args.out, f, env_meta, split, args.seed, args.image_size, digest, identity)
+            output_sha256 = sha256(args.out)
+    write_json(report, dict(input=identity, replay=auth, steps=steps,
+                            dataset=dict(path=str(args.out.resolve()), sha256=output_sha256)))
+    print(f"{args.out}: {steps} steps. Manifest {report}", flush=True)
 
 
 def main():
@@ -373,9 +431,21 @@ def main():
     replay.add_argument("--state-atol", type=float, default=1e-6)
     replay.add_argument("--seed", type=int, default=101)
     replay.set_defaults(handler=run)
+    full = sub.add_parser("convert", help="Export the full Can/PH image dataset after replay")
+    full.add_argument("--source", type=Path, default=SOURCE)
+    full.add_argument("--source-sha256", default=CAN_SHA256)
+    full.add_argument("--replay-report", type=Path, default=REPLAY_REPORT)
+    full.add_argument("--mini", type=Path, default=MINI)
+    full.add_argument("--out", type=Path, default=FULL)
+    full.add_argument("--reports", type=Path, default=REPORTS)
+    full.add_argument("--image-size", type=int, default=224)
+    full.add_argument("--seed", type=int, default=101)
+    full.set_defaults(handler=convert)
     args = parser.parse_args()
     if args.handler is run and (args.replay_count < args.mini_count or args.image_size <= 0 or args.state_atol < 0):
         parser.error("Expected replay-count >= mini-count, positive image size and nonnegative state tolerance")
+    if args.handler is convert and args.image_size <= 0:
+        parser.error("Image size must be positive")
     args.handler(args)
 
 

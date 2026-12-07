@@ -1,0 +1,117 @@
+#!/usr/bin/env python3
+"""Play recorded and ActionCodec-reconstructed Can/PH commands on paired starts."""
+
+import argparse
+import json
+from pathlib import Path
+import sys
+
+import numpy as np
+
+from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions
+from robomimic_bar_fitcheck import CODEC, checked_tokens, decoded_actions
+from robomimic_can_replay import (
+    CAN_SHA256, MINI, REPLAY_REPORT, REPORTS, SOURCE, checked_source, episode,
+    raw_replay, require_passed_replay, sha256, source_splits, write_json,
+)
+
+
+def reconstruct(codec, actions, embodiment):
+    starting_steps = np.arange(0, len(actions), EXECUTE)
+    indices = starting_steps[:, None] + np.arange(HORIZON)
+    valid = indices < len(actions)
+    windows = np.zeros((len(indices), HORIZON, actions.shape[-1]), dtype=np.float32)
+    windows[valid] = codec_actions(actions)[indices[valid]]
+    labels = checked_tokens(codec.encode(windows, embodiment_ids=embodiment, padding_mask=valid),
+                            len(windows))
+    decoded = decoded_actions(codec, labels, embodiment)
+    return decoded[:, :EXECUTE][valid[:, :EXECUTE]]
+
+
+def load_codec_check(path, replay):
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if (doc.get("passed") is not True or doc.get("action_contract") != CONTRACT
+            or doc.get("horizon") != HORIZON or doc.get("execute") != EXECUTE
+            or doc.get("data", {}).get("can") != replay["mini_sha256"]):
+        raise SystemExit(f"{path}: fitcheck must pass on the current Can mini dataset and action contract")
+    codec_path = Path(doc["codec"]["snapshot"])
+    if sha256(codec_path / "config.json") != doc["codec"]["config_sha256"]:
+        raise SystemExit(f"{codec_path}: config SHA-256 changed since the fitcheck")
+    return doc, codec_path
+
+
+def summarize(rows):
+    original = sum(r["raw"]["success"] for r in rows)
+    decoded = sum(r["decoded"]["success"] for r in rows)
+    wins = sum(r["decoded"]["success"] and not r["raw"]["success"] for r in rows)
+    losses = sum(r["raw"]["success"] and not r["decoded"]["success"] for r in rows)
+    return dict(count=len(rows), raw_successes=original, decoded_successes=decoded,
+                wins=wins, losses=losses, retained_successes=original - losses,
+                delta_sr=(wins - losses) / len(rows))
+
+
+def run(args):
+    import torch
+
+    replay = require_passed_replay(args.replay_report, args.mini)
+    fit, path = load_codec_check(args.fitcheck, replay)
+    device = torch.device(args.device)
+    if device.type == "cuda":
+        if not torch.cuda.is_available():
+            raise SystemExit("CUDA is unavailable in the robomimic environment")
+        torch.cuda.set_device(device)
+    sys.path.insert(0, str(CODEC))
+    from actioncodec import ActionCodec
+
+    codec = ActionCodec.from_pretrained(str(path)).to(device=device, dtype=torch.float32).eval()
+    rows = []
+    with checked_source(args.source, args.source_sha256) as (source, env_meta, digest):
+        split, split_source = source_splits(source, args.seed)
+        indices = np.linspace(0, len(split["valid"]) - 1, min(args.count, len(split["valid"])), dtype=int)
+        names = [split["valid"][i] for i in indices]
+        report = dict(status="incomplete", source_sha256=digest, replay=replay, fitcheck_sha256=sha256(args.fitcheck),
+                      codec=fit["codec"], embodiment=fit["embodiment"], horizon=HORIZON, execute=EXECUTE,
+                      seed=args.seed, split_source=split_source, selection=names, episodes=rows)
+        write_json(args.out, report)
+        for name in names:
+            actions, states, initial = episode(source["data"], name)
+            reconstructed = reconstruct(codec, actions, fit["embodiment"])
+            raw = raw_replay(env_meta, actions, states, initial, args.seed, args.state_atol)
+            decoded = raw_replay(env_meta, reconstructed, states, initial, args.seed, args.state_atol)
+            arm_diff = reconstructed[:, :6] - actions[:, :6]
+            rows.append(dict(demo=name, raw=raw, decoded=decoded, arm_rmse=float(np.sqrt(np.square(arm_diff).mean())),
+                             gripper_sign_changes=int(np.count_nonzero(
+                                 np.sign(reconstructed[:, 6]) != np.sign(actions[:, 6])))))
+            print(f"{len(rows)}/{len(names)} {name}: raw={int(raw['success'])}, "
+                  f"decoded={int(decoded['success'])}, arm RMSE={rows[-1]['arm_rmse']:.4f}", flush=True)
+            write_json(args.out, report)
+    summary = summarize(rows)
+    report.update(status="completed", summary=summary)
+    write_json(args.out, report)
+    print(f"raw {summary['raw_successes']}/{len(rows)}, decoded {summary['decoded_successes']}/{len(rows)}, "
+          f"W/L={summary['wins']}/{summary['losses']}. Saved {args.out}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=SOURCE)
+    parser.add_argument("--source-sha256", default=CAN_SHA256)
+    parser.add_argument("--replay-report", type=Path, default=REPLAY_REPORT)
+    parser.add_argument("--mini", type=Path, default=MINI)
+    parser.add_argument("--fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
+    parser.add_argument("--out", type=Path, default=REPORTS / "codec_replay.json")
+    parser.add_argument("--count", type=int, default=20)
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--seed", type=int, default=101)
+    parser.add_argument("--state-atol", type=float, default=1e-6)
+    args = parser.parse_args()
+    if args.count < 1 or args.state_atol < 0:
+        parser.error("Expected a positive count and a nonnegative state tolerance")
+    if any(args.out.resolve() == path.resolve()
+           for path in (args.source, args.mini, args.replay_report, args.fitcheck)):
+        parser.error("The codec report must be a separate file")
+    run(args)
+
+
+if __name__ == "__main__":
+    main()
