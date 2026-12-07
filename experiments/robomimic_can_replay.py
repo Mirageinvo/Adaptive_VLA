@@ -19,6 +19,7 @@ import sys
 ROOT = Path("data/robomimic/can_ph_v15")
 SOURCE = ROOT / "source/demo_v15.hdf5"
 REPORTS = Path("reports/robomimic/can_ph_v15")
+REPLAY_REPORT = REPORTS / "replay.json"
 MINI = ROOT / "mini_image.hdf5"
 CAN_SHA256 = "86961df85af1b9c6b9d4182a3755a8a4db6d0660cd550e45cca1f7accdb6d73d"
 CAMERAS = ("agentview", "robot0_eye_in_hand")
@@ -54,6 +55,33 @@ def write_json(path, value):
     tmp = path.with_suffix(".json.tmp")
     tmp.write_text(json.dumps(value, indent=2, allow_nan=False) + "\n", encoding="utf-8")
     tmp.replace(path)
+
+
+def mark_replay_started(report):
+    write_json(report, {"passed": False, "status": "incomplete"})
+
+
+def require_passed_replay(report, dataset):
+    """Bind the fitcheck input to a completed replay through its content hash."""
+    try:
+        payload = report.read_bytes()
+        result = json.loads(payload)
+    except (OSError, ValueError) as exc:
+        raise SystemExit(f"{report}: cannot read the Can replay report: {exc}") from exc
+    if not isinstance(result, dict) or result.get("passed") is not True:
+        raise SystemExit(f"{report}: current replay has not passed")
+    mini = result.get("mini")
+    expected = mini.get("sha256") if isinstance(mini, dict) else None
+    if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
+        raise SystemExit(f"{report}: no valid SHA-256 for the replay mini dataset")
+    try:
+        actual = sha256(dataset)
+    except OSError as exc:
+        raise SystemExit(f"{dataset}: cannot read the replay mini dataset: {exc}") from exc
+    if actual != expected:
+        raise SystemExit(f"{dataset}: SHA-256 does not match the passed replay in {report}")
+    return dict(report=str(report.resolve()), report_sha256=hashlib.sha256(payload).hexdigest(),
+                mini_sha256=expected)
 
 
 def read_masks(dataset, demos, seed):
@@ -251,6 +279,9 @@ def show_metadata(args):
 
 
 def run(args):
+    report = args.reports / "replay.json"
+    mark_replay_started(report)
+
     import h5py
     import numpy as np
 
@@ -281,8 +312,8 @@ def run(args):
             renderer={name: os.environ.get(name) for name in ("MUJOCO_GL", "PYOPENGL_PLATFORM", "CUDA_VISIBLE_DEVICES")},
             render_size=args.image_size, cameras=CAMERAS, state_atol=args.state_atol, seed=args.seed,
             split_source=split_source, split=split, mini_split=chosen))
-        replay = dict(raw={}, prefix={}, passed=False, source_sha256=digest, state_atol=args.state_atol)
-        report = args.reports / "replay.json"
+        replay = dict(raw={}, prefix={}, passed=False, status="incomplete",
+                      source_sha256=digest, state_atol=args.state_atol)
         for name in selected:
             actions, states, initial = episode(f["data"], name)
             row = raw_replay(env_meta, actions, states, initial, args.seed, args.state_atol)
@@ -303,12 +334,18 @@ def run(args):
                       fresh_prefix_bitwise=fresh_ok)
         write_json(report, replay)
         mini_export(args.mini, f, env_meta, chosen, args.seed, args.image_size, digest)
-        replay.update(mini={"path": str(args.mini.resolve()), "sha256": sha256(args.mini)}, passed=raw_ok and fresh_ok)
+        replay.update(mini={"path": str(args.mini.resolve()), "sha256": sha256(args.mini)},
+                      passed=raw_ok and fresh_ok, status="completed")
         write_json(report, replay)
     print(f"{report}: raw SR {replay['raw_successes']}/{len(replay['raw'])}, "
           f"fresh prefix bitwise={fresh_ok}, mini={args.mini}")
     if not replay["passed"]:
         raise SystemExit("Raw replay or fresh-prefix check requires investigation")
+
+
+def verify(args):
+    evidence = require_passed_replay(args.report, args.dataset)
+    print(f"{args.dataset}: SHA-256 {evidence['mini_sha256']} matches the passed replay")
 
 
 def main():
@@ -318,6 +355,13 @@ def main():
     inspect.add_argument("--source", type=Path, default=SOURCE)
     inspect.add_argument("--version-only", action="store_true")
     inspect.set_defaults(handler=show_metadata)
+    begin = sub.add_parser("begin", help="Invalidate a prior replay before starting setup")
+    begin.add_argument("--report", type=Path, default=REPLAY_REPORT)
+    begin.set_defaults(handler=lambda args: mark_replay_started(args.report))
+    check = sub.add_parser("verify", help="Verify that a mini dataset came from a passed replay")
+    check.add_argument("--report", type=Path, default=REPLAY_REPORT)
+    check.add_argument("--dataset", type=Path, default=MINI)
+    check.set_defaults(handler=verify)
     replay = sub.add_parser("run", help="Replay raw actions, compare fresh starts and convert a mini dataset")
     replay.add_argument("--source", type=Path, default=SOURCE)
     replay.add_argument("--source-sha256", default=CAN_SHA256)

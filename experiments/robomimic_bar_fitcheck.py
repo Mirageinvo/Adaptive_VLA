@@ -10,7 +10,9 @@ import sys
 import numpy as np
 
 from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions, simulator_actions
-from robomimic_can_replay import CAMERAS, PROPRIO, read_masks, sha256, write_json
+from robomimic_can_replay import (
+    CAMERAS, PROPRIO, REPLAY_REPORT, read_masks, require_passed_replay, sha256, write_json,
+)
 
 
 CODEC = Path(__file__).resolve().parents[1] / "third_party/actioncodec"
@@ -136,7 +138,8 @@ def decoded_actions(codec, labels, embodiment):
 
 def runtime(args, torch):
     if not torch.cuda.is_available():
-        raise SystemExit("The BAR fitcheck requires a CUDA device")
+        raise SystemExit(f"{sys.executable}: CUDA unavailable (torch {torch.__version__}, "
+                         f"wheel CUDA {torch.version.cuda})")
     device = torch.device(args.device)
     torch.cuda.set_device(device)
     cap = torch.cuda.get_device_capability(device)
@@ -149,6 +152,11 @@ def runtime(args, torch):
 
 
 def fitcheck(args):
+    sources = dict(args.dataset)
+    if len(sources) != len(args.dataset):
+        raise SystemExit("Each task must be supplied once")
+    can_replay = require_passed_replay(args.can_replay_report, sources["can"]) if "can" in sources else None
+
     import torch
     import torch.nn.functional as F
     from peft import LoraConfig, get_peft_model
@@ -159,14 +167,13 @@ def fitcheck(args):
     from actioncodec import ActionCodec
     from smolvla.bar import SmolVLABlockwiseAR
 
-    sources = dict(args.dataset)
-    if len(sources) != len(args.dataset):
-        raise SystemExit("Each task must be supplied once")
     device, dtype, backend = runtime(args, torch)
     if backend == "flash_attention_2" and not is_flash_attn_2_available():
         raise SystemExit("Install FlashAttention-2 using setup_robomimic_bar.sh --flash before this profile")
     torch.manual_seed(args.seed)
     windows = Windows(sources, args.seed)
+    if can_replay is not None and windows.digests["can"] != can_replay["mini_sha256"]:
+        raise SystemExit("The Can dataset changed while preparing the fitcheck")
     if len(windows.splits["train"]) < args.batch_size:
         raise SystemExit("Not enough train windows for the requested batch")
     rng = np.random.default_rng(args.seed)
@@ -234,7 +241,7 @@ def fitcheck(args):
         generated = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False)
     generated = checked_tokens(generated.cpu().numpy(), len(keys))
     predicted = decoded_actions(codec, generated, args.embodiment)
-    report = dict(passed=True, **contract, vlm=vlm_info, gpu=torch.cuda.get_device_name(device),
+    report = dict(passed=True, **contract, can_replay=can_replay, vlm=vlm_info, gpu=torch.cuda.get_device_name(device),
                   gpu_capability=list(torch.cuda.get_device_capability(device)), torch=torch.__version__,
                   precision=str(dtype), requested_backend=backend,
                   position_offset=POSITION_OFFSET,
@@ -256,6 +263,7 @@ def fitcheck(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--dataset", type=task_dataset, action="append", required=True)
+    parser.add_argument("--can-replay-report", type=Path, default=REPLAY_REPORT)
     parser.add_argument("--out", type=Path, default=REPORTS)
     parser.add_argument("--vlm", default="HuggingFaceTB/SmolVLM2-2.2B-Instruct")
     parser.add_argument("--vlm-revision")
