@@ -1,0 +1,145 @@
+#!/usr/bin/env python3
+"""Diagnose token prediction and executed action errors on fixed Can validation windows."""
+
+import argparse
+from collections import defaultdict
+from pathlib import Path
+
+import numpy as np
+
+from robomimic_actions import EXECUTE, HORIZON
+from robomimic_bar_fitcheck import BLOCKS, POSITION_OFFSET, TOKENS, VOCAB, Windows, bar_inputs, checked_tokens, decoded_actions
+from robomimic_can_bar_eval import checked_bar_run, load_bar_models
+from robomimic_can_codec_eval import ARM_AXES
+from robomimic_can_replay import FULL, lock_output, sha256, write_json
+
+
+ACTION_AXES = (*ARM_AXES, "gripper")
+BLOCK_SIZE = TOKENS // BLOCKS
+
+
+def validation_windows(keys, per_demo):
+    by_demo = defaultdict(list)
+    for index, (_, demo, _) in enumerate(keys):
+        by_demo[demo].append(index)
+    return [indices[i] for indices in by_demo.values()
+            for i in np.linspace(0, len(indices) - 1, min(per_demo, len(indices)), dtype=int)]
+
+
+def action_metrics(reference, reconstructed):
+    error = np.square(reconstructed.astype(np.float64) - reference)
+    executed = error[:, :EXECUTE]
+    return dict(rmse_8=float(np.sqrt(executed.mean())), rmse_xyz_8=float(np.sqrt(executed[..., :3].mean())),
+                rmse_per_axis_8=dict(zip(ACTION_AXES, np.sqrt(executed.mean(axis=(0, 1))).tolist())),
+                rmse_20=float(np.sqrt(error.mean())),
+                gripper_sign_accuracy_8=float((np.sign(reconstructed[:, :EXECUTE, 6])
+                                                == np.sign(reference[:, :EXECUTE, 6])).mean()))
+
+
+def summarize(rows):
+    oracle = np.stack([row["oracle_tokens"] for row in rows]).reshape(-1, BLOCKS, BLOCK_SIZE)
+    gold_prefix = np.stack([row["gold_prefix_tokens"] for row in rows]).reshape(oracle.shape)
+    greedy = np.stack([row["greedy_tokens"] for row in rows]).reshape(oracle.shape)
+    ce = np.stack([row["gold_prefix_ce"] for row in rows])
+    truth = np.stack([row["actions"] for row in rows])
+    oracle_actions, gold_prefix_actions, greedy_actions = np.stack([row["decoded"] for row in rows]).transpose(1, 0, 2, 3)
+    token_metrics = [dict(block=i + 1, gold_prefix_ce=float(ce[:, i].mean()),
+                          gold_prefix_accuracy=float((gold_prefix[:, i] == oracle[:, i]).mean()),
+                          greedy_accuracy=float((greedy[:, i] == oracle[:, i]).mean()),
+                          gold_prefix_greedy_agreement=float((gold_prefix[:, i] == greedy[:, i]).mean()))
+                     for i in range(BLOCKS)]
+    return dict(windows=len(rows), tokens=token_metrics,
+                commands=dict(oracle=action_metrics(truth, oracle_actions),
+                              gold_prefix=action_metrics(truth, gold_prefix_actions),
+                              greedy=action_metrics(truth, greedy_actions),
+                              greedy_vs_oracle=action_metrics(oracle_actions, greedy_actions)))
+
+
+def diagnose(args):
+    import torch
+    import torch.nn.functional as F
+
+    train, weights = checked_bar_run(args.run)
+    windows = Windows({"can": args.dataset}, train["seed"])
+    cache_path = args.run / "labels.npz"
+    if (windows.digests["can"] != train["dataset_sha256"] or windows.episode_splits["can"] != train["episode_splits"]
+            or sha256(cache_path) != train["labels_sha256"]):
+        raise SystemExit("BAR diagnostics require the frozen HDF5, episode split and label cache from training")
+    windows.center = np.asarray(train["state_center"], dtype=np.float32)
+    windows.scale = np.asarray(train["state_scale"], dtype=np.float32)
+    keys = windows.splits["valid"]
+    with np.load(cache_path, allow_pickle=False) as cache:
+        oracle_labels = checked_tokens(cache["valid"], len(keys))
+    selected = validation_windows(keys, args.windows_per_demo)
+    demos = {keys[index][1] for index in selected}
+    model, processor, codec, device, dtype = load_bar_models(args, train, weights)
+    report = dict(status="incomplete", train_sha256=sha256(args.run / "train.json"),
+                  checkpoint_sha256=train["best"]["weights_sha256"], step=train["best"]["step"],
+                  dataset_sha256=train["dataset_sha256"], labels_sha256=train["labels_sha256"],
+                  horizon=HORIZON, execute=EXECUTE, device=str(device),
+                  selection=[dict(demo=keys[index][1], step=keys[index][2]) for index in selected])
+    write_json(args.out, report)
+    print(f"Diagnosing {len(selected)} windows from {len(demos)} validation demos", flush=True)
+
+    rows = []
+    rows_by_demo = defaultdict(list)
+    with torch.no_grad():
+        for count, index in enumerate(selected, 1):
+            key = keys[index]
+            actions, prompts, images = windows.batch([key])
+            inputs = bar_inputs(processor, prompts, images, device, dtype)
+            oracle = oracle_labels[index:index + 1]
+            target = torch.as_tensor(oracle, device=device)
+            with torch.autocast("cuda", dtype=dtype):
+                output = model(**inputs, labels=target, return_dict=True, random_position_offset=False)
+                greedy = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
+                                        check_finite_logits=True)
+            logits = output.logits.float()
+            if logits.shape != (1, TOKENS, VOCAB) or not torch.isfinite(logits).all():
+                raise FloatingPointError(f"Invalid teacher-forced logits for {key}")
+            gold_prefix = checked_tokens(logits.argmax(dim=-1).cpu().numpy(), 1)
+            greedy = checked_tokens(greedy.cpu().numpy(), 1)
+            ce = F.cross_entropy(logits[0], target[0], reduction="none").view(BLOCKS, BLOCK_SIZE).mean(dim=1)
+            decoded = decoded_actions(codec, np.concatenate((oracle, gold_prefix, greedy)), train["embodiment"])
+            row = dict(oracle_tokens=oracle[0], gold_prefix_tokens=gold_prefix[0], greedy_tokens=greedy[0],
+                       gold_prefix_ce=ce.cpu().numpy(), actions=actions[0], decoded=decoded)
+            rows.append(row)
+            rows_by_demo[key[1]].append(row)
+            if count == 1 or count % 20 == 0 or count == len(selected):
+                print(f"{count}/{len(selected)} {key[1]} step={key[2]}", flush=True)
+
+    total = summarize(rows)
+    report.update(status="completed", aggregate=total, by_demo={demo: summarize(rows) for demo, rows in rows_by_demo.items()})
+    write_json(args.out, report)
+    for block in total["tokens"]:
+        print(f"Block {block['block']}: CE={block['gold_prefix_ce']:.4f}, "
+              f"gold-prefix accuracy={block['gold_prefix_accuracy']:.2%}, "
+              f"greedy accuracy={block['greedy_accuracy']:.2%}", flush=True)
+    for name, metrics in total["commands"].items():
+        print(f"{name}: RMSE8={metrics['rmse_8']:.5f}, xyz={metrics['rmse_xyz_8']:.5f}, "
+              f"gripper signs={metrics['gripper_sign_accuracy_8']:.2%}", flush=True)
+    print(f"Saved {args.out}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", required=True, type=Path)
+    parser.add_argument("--dataset", type=Path, default=FULL)
+    parser.add_argument("--out", type=Path)
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--windows-per-demo", type=int, default=8)
+    args = parser.parse_args()
+    args.profile = "v100"
+    if not args.device.startswith("cuda:") or args.windows_per_demo < 1:
+        parser.error("Expected an explicit CUDA device and a positive number of windows per demo")
+    if args.out is None:
+        args.out = args.run / "diagnostics.json"
+    inputs = [args.dataset, *(args.run / name for name in ("train.json", "bar_weights.pt", "labels.npz", "replay_bc50.json"))]
+    if args.out.resolve() in {path.resolve() for path in inputs}:
+        parser.error("Use a separate output path for the diagnostic report")
+    with lock_output(args.out):
+        diagnose(args)
+
+
+if __name__ == "__main__":
+    main()

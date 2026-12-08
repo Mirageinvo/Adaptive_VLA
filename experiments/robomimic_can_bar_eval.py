@@ -100,15 +100,12 @@ def reference_bank(path, count, env_meta):
     return rows[:count], reference["plan"]["horizon"], reference_environment(reference, env_meta)
 
 
-def evaluate(args):
-    import torch
-    from robomimic.utils import env_utils, obs_utils
-
-    train_path = args.run / "train.json"
+def checked_bar_run(run):
+    train_path = run / "train.json"
     train = json.loads(train_path.read_text(encoding="utf-8"))
     if train.get("status") != "completed":
         raise SystemExit(f"{train_path}: BAR training is incomplete")
-    weights = args.run / train["best"]["weights"]
+    weights = run / train["best"]["weights"]
     vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
     vlm_files = train["vlm"].get("files_sha256")
     if not vlm_files or snapshot_file_hashes(vlm_path) != vlm_files:
@@ -117,9 +114,11 @@ def evaluate(args):
             or sha256(codec_path / "config.json") != train["codec"]["config_sha256"]
             or codec_weight_hashes(codec_path) != train["codec_weights_sha256"]):
         raise SystemExit("A checkpoint or base model changed after BAR training")
-    bank, horizon, simulator_versions = reference_bank(args.bc_report, args.count, train["env_metadata"])
-    if args.max_steps is not None:
-        horizon = min(horizon, args.max_steps)
+    return train, weights
+
+
+def load_bar_models(args, train, weights):
+    import torch
 
     torch.set_num_threads(2)
     device, dtype, backend = runtime(args, torch)
@@ -128,11 +127,25 @@ def evaluate(args):
     sys.path.insert(0, str(CODEC))
     from actioncodec import ActionCodec
 
+    vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
     processor = bar_processor(vlm_path)
     model = bar_model(vlm_path, device, dtype, backend)
     restore_trainable(model, weights)
     model.eval()
     codec = ActionCodec.from_pretrained(str(codec_path)).to(device=device, dtype=torch.float32).eval()
+    return model, processor, codec, device, dtype
+
+
+def evaluate(args):
+    import torch
+    from robomimic.utils import env_utils, obs_utils
+
+    train, weights = checked_bar_run(args.run)
+    bank, horizon, simulator_versions = reference_bank(args.bc_report, args.count, train["env_metadata"])
+    if args.max_steps is not None:
+        horizon = min(horizon, args.max_steps)
+
+    model, processor, codec, device, dtype = load_bar_models(args, train, weights)
     policy = ChunkPolicy(model, processor, codec, train, device, dtype)
 
     obs_utils.initialize_obs_modality_mapping_from_dict({
@@ -147,7 +160,7 @@ def evaluate(args):
 
     plan = dict(seeds=[row["seed"] for row in bank], horizon=horizon, device=str(device),
                 gpu=torch.cuda.get_device_name(device), checkpoint_sha256=sha256(weights),
-                train_sha256=sha256(train_path), bc_report_sha256=sha256(args.bc_report),
+                train_sha256=sha256(args.run / "train.json"), bc_report_sha256=sha256(args.bc_report),
                 simulator_versions=simulator_versions)
     report = read_report(args.out, plan)
     rows = report["episodes"]
