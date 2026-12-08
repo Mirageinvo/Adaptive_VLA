@@ -47,6 +47,14 @@ def block_ce(logits, target, key, mode):
     return ce.view(BLOCKS, BLOCK_SIZE).mean(dim=1).cpu().numpy()
 
 
+def replace_one_block(oracle, greedy):
+    variants = np.tile(greedy, (BLOCKS, 1))
+    for block in range(BLOCKS):
+        indices = slice(block * BLOCK_SIZE, (block + 1) * BLOCK_SIZE)
+        variants[block, indices] = oracle[indices]
+    return variants
+
+
 def summarize(rows):
     oracle = np.stack([row["oracle_tokens"] for row in rows]).reshape(-1, BLOCKS, BLOCK_SIZE)
     gold_prefix = np.stack([row["gold_prefix_tokens"] for row in rows]).reshape(oracle.shape)
@@ -54,17 +62,21 @@ def summarize(rows):
     gold_ce = np.stack([row["gold_prefix_ce"] for row in rows]).mean(axis=0)
     greedy_ce = np.stack([row["greedy_ce"] for row in rows]).mean(axis=0)
     truth = np.stack([row["actions"] for row in rows])
-    oracle_actions, gold_prefix_actions, greedy_actions = np.stack([row["decoded"] for row in rows]).transpose(1, 0, 2, 3)
+    decoded = np.stack([row["decoded"] for row in rows]).transpose(1, 0, 2, 3)
+    oracle_actions, gold_prefix_actions, greedy_actions, *substituted = decoded
     token_metrics = [dict(block=i + 1, gold_prefix_ce=float(gold_ce[i]), greedy_ce=float(greedy_ce[i]),
                           gold_prefix_accuracy=float((gold_prefix[:, i] == oracle[:, i]).mean()),
                           greedy_accuracy=float((greedy[:, i] == oracle[:, i]).mean()),
                           gold_prefix_greedy_agreement=float((gold_prefix[:, i] == greedy[:, i]).mean()))
                      for i in range(BLOCKS)]
-    return dict(windows=len(rows), tokens=token_metrics,
-                commands=dict(oracle=action_metrics(truth, oracle_actions),
-                              gold_prefix=action_metrics(truth, gold_prefix_actions),
-                              greedy=action_metrics(truth, greedy_actions),
-                              greedy_vs_oracle=action_metrics(oracle_actions, greedy_actions)))
+    commands = dict(oracle=action_metrics(truth, oracle_actions), gold_prefix=action_metrics(truth, gold_prefix_actions),
+                    greedy=action_metrics(truth, greedy_actions), greedy_vs_oracle=action_metrics(oracle_actions, greedy_actions))
+    substitutions = []
+    for block, predictions in enumerate(substituted, 1):
+        metrics = action_metrics(truth, predictions)
+        substitutions.append(dict(block=block, **metrics,
+                                  xyz_improvement_8=commands["greedy"]["rmse_xyz_8"] - metrics["rmse_xyz_8"]))
+    return dict(windows=len(rows), tokens=token_metrics, commands=commands, oracle_block_substitutions=substitutions)
 
 
 def diagnose(args):
@@ -109,7 +121,8 @@ def diagnose(args):
             greedy_ce = block_ce(greedy_logits, target, key, "greedy")
             gold_prefix = checked_tokens(output.logits.argmax(dim=-1).cpu().numpy(), 1)
             greedy = checked_tokens(greedy.cpu().numpy(), 1)
-            decoded = decoded_actions(codec, np.concatenate((oracle, gold_prefix, greedy)), train["embodiment"])
+            substitutions = replace_one_block(oracle[0], greedy[0])
+            decoded = decoded_actions(codec, np.concatenate((oracle, gold_prefix, greedy, substitutions)), train["embodiment"])
             row = dict(oracle_tokens=oracle[0], gold_prefix_tokens=gold_prefix[0], greedy_tokens=greedy[0],
                        gold_prefix_ce=gold_ce, greedy_ce=greedy_ce, actions=actions[0], decoded=decoded)
             rows.append(row)
@@ -127,6 +140,9 @@ def diagnose(args):
     for name, metrics in total["commands"].items():
         print(f"{name}: RMSE8={metrics['rmse_8']:.5f}, xyz={metrics['rmse_xyz_8']:.5f}, "
               f"gripper signs={metrics['gripper_sign_accuracy_8']:.2%}", flush=True)
+    for item in total["oracle_block_substitutions"]:
+        print(f"Replace block {item['block']}: RMSE8={item['rmse_8']:.5f}, xyz={item['rmse_xyz_8']:.5f}, "
+              f"xyz reduction vs greedy={item['xyz_improvement_8']:+.5f}", flush=True)
     print(f"Saved {args.out}", flush=True)
 
 
