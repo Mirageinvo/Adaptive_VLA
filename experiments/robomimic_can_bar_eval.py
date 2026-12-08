@@ -108,7 +108,10 @@ def checked_bar_run(run):
     weights = run / train["best"]["weights"]
     vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
     vlm_files = train["vlm"].get("files_sha256")
-    if not vlm_files or snapshot_file_hashes(vlm_path) != vlm_files:
+    if not vlm_files:
+        raise SystemExit(f"{train_path}: vlm.files_sha256 was not recorded at training time. "
+                         "The original VLM snapshot checksums are required to verify this checkpoint.")
+    if snapshot_file_hashes(vlm_path) != vlm_files:
         raise SystemExit("The frozen VLM snapshot must match the weights, processor and tokenizer recorded in training")
     if (sha256(weights) != train["best"]["weights_sha256"]
             or sha256(codec_path / "config.json") != train["codec"]["config_sha256"]

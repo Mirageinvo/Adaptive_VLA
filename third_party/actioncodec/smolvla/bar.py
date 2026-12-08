@@ -1547,8 +1547,9 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
         top_k: int = 50,
         top_p: float = 1.0,
         check_finite_logits: bool = False,
+        return_block_logits: bool = False,
         **kwargs,
-    ) -> torch.LongTensor:
+    ) -> Union[torch.LongTensor, tuple[torch.LongTensor, torch.Tensor]]:
         """
         Generate action tokens using blockwise autoregressive decoding.
 
@@ -1575,9 +1576,11 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
             top_k: Top-k sampling parameter
             top_p: Top-p (nucleus) sampling parameter
             check_finite_logits: Reject NaN or infinity before selecting tokens in each block.
+            return_block_logits: Also return the logits from each block before token selection.
 
         Returns:
-            Generated action token IDs, shape (batch_size, token_budget)
+            Generated action token IDs of shape (batch_size, token_budget). With
+            return_block_logits, return (tokens, logits) with logits in the same token order.
 
         Generation Process:
             Block 0: Input [BOS*n], predict block 0
@@ -1629,6 +1632,7 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
 
         generated = torch.empty((batch_size, self.token_budget), device=device, dtype=torch.long)
         history_tokens = torch.empty((batch_size, 0), device=device, dtype=torch.long)
+        logits = []
 
         for block_idx in range(self.num_blocks):
             action_seq_len = (block_idx + 1) * self.block_size  # = bos_len + history_len
@@ -1653,6 +1657,8 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
             )
             if check_finite_logits and not torch.isfinite(block_logits).all():
                 raise FloatingPointError(f"Nonfinite BAR logits in generation block {block_idx + 1}/{self.num_blocks}")
+            if return_block_logits:
+                logits.append(block_logits)
 
             if do_sample:
                 # Copy logits to avoid modifying original tensor
@@ -1707,6 +1713,8 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
             generated[:, start:end] = block_tokens
             history_tokens = torch.cat([history_tokens, block_tokens], dim=1)
 
+        if return_block_logits:
+            return generated, torch.cat(logits, dim=1)
         return generated
 
     def prepare_inputs_for_generation(

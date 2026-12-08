@@ -36,14 +36,26 @@ def action_metrics(reference, reconstructed):
                                                 == np.sign(reference[:, :EXECUTE, 6])).mean()))
 
 
+def block_ce(logits, target, key, mode):
+    import torch
+    import torch.nn.functional as F
+
+    logits = logits.float()
+    if logits.shape != (1, TOKENS, VOCAB) or not torch.isfinite(logits).all():
+        raise FloatingPointError(f"Invalid {mode} logits for {key}")
+    ce = F.cross_entropy(logits[0], target[0], reduction="none")
+    return ce.view(BLOCKS, BLOCK_SIZE).mean(dim=1).cpu().numpy()
+
+
 def summarize(rows):
     oracle = np.stack([row["oracle_tokens"] for row in rows]).reshape(-1, BLOCKS, BLOCK_SIZE)
     gold_prefix = np.stack([row["gold_prefix_tokens"] for row in rows]).reshape(oracle.shape)
     greedy = np.stack([row["greedy_tokens"] for row in rows]).reshape(oracle.shape)
-    ce = np.stack([row["gold_prefix_ce"] for row in rows])
+    gold_ce = np.stack([row["gold_prefix_ce"] for row in rows]).mean(axis=0)
+    greedy_ce = np.stack([row["greedy_ce"] for row in rows]).mean(axis=0)
     truth = np.stack([row["actions"] for row in rows])
     oracle_actions, gold_prefix_actions, greedy_actions = np.stack([row["decoded"] for row in rows]).transpose(1, 0, 2, 3)
-    token_metrics = [dict(block=i + 1, gold_prefix_ce=float(ce[:, i].mean()),
+    token_metrics = [dict(block=i + 1, gold_prefix_ce=float(gold_ce[i]), greedy_ce=float(greedy_ce[i]),
                           gold_prefix_accuracy=float((gold_prefix[:, i] == oracle[:, i]).mean()),
                           greedy_accuracy=float((greedy[:, i] == oracle[:, i]).mean()),
                           gold_prefix_greedy_agreement=float((gold_prefix[:, i] == greedy[:, i]).mean()))
@@ -57,7 +69,6 @@ def summarize(rows):
 
 def diagnose(args):
     import torch
-    import torch.nn.functional as F
 
     train, weights = checked_bar_run(args.run)
     windows = Windows({"can": args.dataset}, train["seed"])
@@ -92,17 +103,15 @@ def diagnose(args):
             target = torch.as_tensor(oracle, device=device)
             with torch.autocast("cuda", dtype=dtype):
                 output = model(**inputs, labels=target, return_dict=True, random_position_offset=False)
-                greedy = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
-                                        check_finite_logits=True)
-            logits = output.logits.float()
-            if logits.shape != (1, TOKENS, VOCAB) or not torch.isfinite(logits).all():
-                raise FloatingPointError(f"Invalid teacher-forced logits for {key}")
-            gold_prefix = checked_tokens(logits.argmax(dim=-1).cpu().numpy(), 1)
+                greedy, greedy_logits = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
+                                                       check_finite_logits=True, return_block_logits=True)
+            gold_ce = block_ce(output.logits, target, key, "teacher-forced")
+            greedy_ce = block_ce(greedy_logits, target, key, "greedy")
+            gold_prefix = checked_tokens(output.logits.argmax(dim=-1).cpu().numpy(), 1)
             greedy = checked_tokens(greedy.cpu().numpy(), 1)
-            ce = F.cross_entropy(logits[0], target[0], reduction="none").view(BLOCKS, BLOCK_SIZE).mean(dim=1)
             decoded = decoded_actions(codec, np.concatenate((oracle, gold_prefix, greedy)), train["embodiment"])
             row = dict(oracle_tokens=oracle[0], gold_prefix_tokens=gold_prefix[0], greedy_tokens=greedy[0],
-                       gold_prefix_ce=ce.cpu().numpy(), actions=actions[0], decoded=decoded)
+                       gold_prefix_ce=gold_ce, greedy_ce=greedy_ce, actions=actions[0], decoded=decoded)
             rows.append(row)
             rows_by_demo[key[1]].append(row)
             if count == 1 or count % 20 == 0 or count == len(selected):
@@ -112,7 +121,7 @@ def diagnose(args):
     report.update(status="completed", aggregate=total, by_demo={demo: summarize(rows) for demo, rows in rows_by_demo.items()})
     write_json(args.out, report)
     for block in total["tokens"]:
-        print(f"Block {block['block']}: CE={block['gold_prefix_ce']:.4f}, "
+        print(f"Block {block['block']}: gold-prefix CE={block['gold_prefix_ce']:.4f}, greedy CE={block['greedy_ce']:.4f}, "
               f"gold-prefix accuracy={block['gold_prefix_accuracy']:.2%}, "
               f"greedy accuracy={block['greedy_accuracy']:.2%}", flush=True)
     for name, metrics in total["commands"].items():
