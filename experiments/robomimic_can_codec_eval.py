@@ -16,6 +16,9 @@ from robomimic_can_replay import (
 )
 
 
+ARM_AXES = ("x", "y", "z", "rx", "ry", "rz")
+
+
 def reconstruct(codec, actions, embodiment):
     starting_steps = np.arange(0, len(actions), EXECUTE)
     indices = starting_steps[:, None] + np.arange(HORIZON)
@@ -34,6 +37,40 @@ def hybrid_commands(recorded, decoded):
     decoded_gripper = recorded.copy()
     decoded_gripper[:, 6] = decoded[:, 6]
     return dict(decoded_arm=decoded_arm, decoded_gripper=decoded_gripper)
+
+
+def arm_metrics(recorded, decoded):
+    recorded = recorded[:, :6].astype(np.float64, copy=False)
+    decoded = decoded[:, :6].astype(np.float64, copy=False)
+    error = decoded - recorded
+    rmse = np.sqrt(np.square(error).mean(axis=0))
+    bias = error.mean(axis=0)
+    raw_rms = np.sqrt(np.square(recorded).mean(axis=0))
+    decoded_rms = np.sqrt(np.square(decoded).mean(axis=0))
+    return {axis: dict(rmse=float(rmse[i]), bias=float(bias[i]),
+                       raw_rms=float(raw_rms[i]), decoded_rms=float(decoded_rms[i]))
+            for i, axis in enumerate(ARM_AXES)}
+
+
+def analyze_arm(codec, embodiment, demos, names, report, path):
+    recorded_chunks, decoded_chunks = [], []
+    for index, name in enumerate(names, 1):
+        actions = demos[name]["actions"][:]
+        reconstructed = reconstruct(codec, actions, embodiment)
+        recorded_chunks.append(actions[:, :6])
+        decoded_chunks.append(reconstructed[:, :6])
+        report["episodes"].append(dict(demo=name, steps=len(actions), axes=arm_metrics(actions, reconstructed)))
+        write_json(path, report)
+        print(f"{index}/{len(names)} {name}: {len(actions)} commands", flush=True)
+
+    recorded = np.concatenate(recorded_chunks, axis=0)
+    summary = arm_metrics(recorded, np.concatenate(decoded_chunks, axis=0))
+    report.update(status="completed", steps=len(recorded), arm_errors=summary)
+    write_json(path, report)
+    for axis, row in summary.items():
+        print(f"{axis}: RMSE {row['rmse']:.5f}, bias {row['bias']:+.5f}, "
+              f"raw RMS {row['raw_rms']:.5f}, decoded RMS {row['decoded_rms']:.5f}", flush=True)
+    print(f"Saved {path}", flush=True)
 
 
 def load_codec_check(path, replay):
@@ -87,6 +124,9 @@ def run(args):
                       embodiment=fit["embodiment"], horizon=HORIZON, execute=EXECUTE,
                       seed=args.seed, split_source=split_source, selection=names, episodes=rows)
         write_json(args.out, report)
+        if args.arm_errors:
+            analyze_arm(codec, fit["embodiment"], source["data"], names, report, args.out)
+            return
         for name in names:
             actions, states, initial = episode(source["data"], name)
             reconstructed = reconstruct(codec, actions, fit["embodiment"])
@@ -120,15 +160,22 @@ def main():
     parser.add_argument("--replay-report", type=Path, default=REPLAY_REPORT)
     parser.add_argument("--mini", type=Path, default=MINI)
     parser.add_argument("--fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
-    parser.add_argument("--out", type=Path, help="Report path; defaults to codec_replay.json or codec_hybrids.json")
-    parser.add_argument("--hybrids", action="store_true", help="Also decode the arm and gripper separately")
+    parser.add_argument("--out", type=Path, help="Override the report path for the selected mode")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--hybrids", action="store_true", help="Also decode the arm and gripper separately")
+    mode.add_argument("--arm-errors", action="store_true", help="Measure arm reconstruction errors without rollouts")
     parser.add_argument("--count", type=int, default=20)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--state-atol", type=float, default=1e-6)
     args = parser.parse_args()
     if args.out is None:
-        args.out = REPORTS / ("codec_hybrids.json" if args.hybrids else "codec_replay.json")
+        if args.arm_errors:
+            args.out = REPORTS / "codec_arm_errors.json"
+        elif args.hybrids:
+            args.out = REPORTS / "codec_hybrids.json"
+        else:
+            args.out = REPORTS / "codec_replay.json"
     if args.count < 1 or args.state_atol < 0:
         parser.error("Expected a positive count and a nonnegative state tolerance")
     if any(args.out.resolve() == path.resolve()
