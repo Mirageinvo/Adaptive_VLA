@@ -1,0 +1,176 @@
+#!/usr/bin/env python3
+"""Evaluate a trained Can BAR with the same initial states as the BC baseline."""
+
+import argparse
+from collections import deque
+import json
+from pathlib import Path
+import sys
+import time
+
+import numpy as np
+
+from robomimic_actions import EXECUTE
+from robomimic_bar_fitcheck import (
+    CODEC, POSITION_OFFSET, bar_inputs, bar_model, bar_processor, bar_prompt, checked_tokens,
+    decoded_actions, proprioception, runtime,
+)
+from robomimic_can_bc_eval import read_report, rollout, seeded_scene
+from robomimic_can_codec_eval import codec_weight_hashes
+from robomimic_can_replay import CAMERAS, PROPRIO, REPORTS, lock_output, sha256, write_json
+
+
+class ChunkPolicy:
+    def __init__(self, model, processor, codec, train, device, dtype):
+        self.model, self.processor, self.codec = model, processor, codec
+        self.device, self.dtype = device, dtype
+        self.embodiment = train["embodiment"]
+        self.center = np.asarray(train["state_center"], dtype=np.float32)
+        self.scale = np.asarray(train["state_scale"], dtype=np.float32)
+        self.image_size = train["image_size"]
+
+    def start_episode(self):
+        self.pending = deque()
+        self.chunk_ms = []
+
+    def __call__(self, ob):
+        if not self.pending:
+            import torch
+            from PIL import Image
+
+            start = time.perf_counter()
+            state = proprioception(*(ob[key] for key in PROPRIO))
+            frames = [np.asarray(ob[f"{key}_image"]) for key in CAMERAS]
+            if any(frame.shape != (self.image_size, self.image_size, 3) or frame.dtype != np.uint8 for frame in frames):
+                raise ValueError("BAR expects raw RGB frames in the same format as the training HDF5")
+            prompts = [bar_prompt("can", state, self.center, self.scale)]
+            images = [[Image.fromarray(frame) for frame in frames]]
+            inputs = bar_inputs(self.processor, prompts, images, self.device, self.dtype)
+            with torch.no_grad(), torch.autocast("cuda", dtype=self.dtype):
+                tokens = self.model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False)
+            labels = checked_tokens(tokens.cpu().numpy(), 1)
+            self.pending.extend(decoded_actions(self.codec, labels, self.embodiment)[0, :EXECUTE])
+            self.chunk_ms.append((time.perf_counter() - start) * 1000)
+        return self.pending.popleft()
+
+
+def restore_trainable(model, checkpoint):
+    import torch
+
+    parameters = {name: value for name, value in model.named_parameters() if value.requires_grad}
+    weights = torch.load(checkpoint, map_location="cpu", weights_only=True)
+    if weights.keys() != parameters.keys():
+        raise SystemExit("BAR checkpoint trainable parameter names do not match the model")
+    with torch.no_grad():
+        for name, parameter in parameters.items():
+            if parameter.shape != weights[name].shape:
+                raise SystemExit(f"BAR checkpoint parameter shape changed for {name}")
+            parameter.copy_(weights[name])
+
+
+def reference_bank(path, count):
+    reference = json.loads(path.read_text(encoding="utf-8"))
+    seeds, rows = reference["plan"]["seeds"], reference["episodes"]
+    if (reference.get("status") != "completed" or seeds != [row["seed"] for row in rows]
+            or len({row["state_sha256"] for row in rows}) != len(rows) or count > len(rows)):
+        raise SystemExit(f"{path}: expected a completed BC comparison bank with at least {count} scenes")
+    return rows[:count], reference["plan"]["horizon"]
+
+
+def evaluate(args):
+    import torch
+    from robomimic.utils import env_utils, obs_utils
+
+    train_path = args.run / "train.json"
+    train = json.loads(train_path.read_text(encoding="utf-8"))
+    if train.get("status") != "completed":
+        raise SystemExit(f"{train_path}: BAR training is incomplete")
+    weights = args.run / train["best"]["weights"]
+    vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
+    if (sha256(weights) != train["best"]["weights_sha256"]
+            or sha256(vlm_path / "config.json") != train["vlm"]["config_sha256"]
+            or sha256(codec_path / "config.json") != train["codec"]["config_sha256"]
+            or codec_weight_hashes(codec_path) != train["codec_weights_sha256"]):
+        raise SystemExit("A checkpoint or base model changed after BAR training")
+    bank, horizon = reference_bank(args.bc_report, args.count)
+    if args.max_steps is not None:
+        horizon = min(horizon, args.max_steps)
+
+    torch.set_num_threads(2)
+    device, dtype, backend = runtime(args, torch)
+    if backend != train["backend"] or str(dtype) != train["dtype"]:
+        raise SystemExit("Use the attention backend and precision recorded in the BAR checkpoint")
+    sys.path.insert(0, str(CODEC))
+    from actioncodec import ActionCodec
+
+    processor = bar_processor(vlm_path)
+    model = bar_model(vlm_path, device, dtype, backend)
+    restore_trainable(model, weights)
+    model.eval()
+    codec = ActionCodec.from_pretrained(str(codec_path)).to(device=device, dtype=torch.float32).eval()
+    policy = ChunkPolicy(model, processor, codec, train, device, dtype)
+
+    obs_utils.initialize_obs_modality_mapping_from_dict({
+        "low_dim": list(PROPRIO), "rgb": [f"{camera}_image" for camera in CAMERAS],
+    })
+
+    def make_env():
+        env = env_utils.create_env_from_metadata(env_meta=train["env_metadata"], render=False,
+                                                render_offscreen=False, use_image_obs=True)
+        env.postprocess_visual_obs = False
+        return env
+
+    plan = dict(seeds=[row["seed"] for row in bank], horizon=horizon, device=str(device),
+                gpu=torch.cuda.get_device_name(device), checkpoint_sha256=sha256(weights),
+                train_sha256=sha256(train_path), bc_report_sha256=sha256(args.bc_report))
+    report = read_report(args.out, plan)
+    rows = report["episodes"]
+    for previous, reference in zip(rows, bank):
+        if previous["state_sha256"] != reference["state_sha256"]:
+            raise SystemExit("An existing BAR replay starts from a different physical state")
+    write_json(args.out, report)
+    for reference in bank[len(rows):]:
+        seed = reference["seed"]
+        with seeded_scene(make_env, seed) as (env, obs, signature):
+            if signature != reference["state_sha256"]:
+                raise RuntimeError(f"Seed {seed} does not reproduce the stored BC initial state")
+            result = rollout(policy, env, obs, horizon)
+        rows.append(dict(seed=seed, state_sha256=signature, bc_success=reference["success"],
+                         chunk_ms=policy.chunk_ms, **result))
+        write_json(args.out, report)
+        print(f"{len(rows)}/{len(bank)} seed={seed} success={int(result['success'])} "
+              f"steps={result['steps']} successes={sum(row['success'] for row in rows)}", flush=True)
+
+    successes = sum(row["success"] for row in rows)
+    latency = [ms for row in rows for ms in row["chunk_ms"]]
+    report.update(status="completed", successes=successes, success_rate=successes / len(bank),
+                  chunk_ms_p50=float(np.median(latency)), chunk_ms_p95=float(np.percentile(latency, 95)))
+    if args.max_steps is None:
+        report.update(bc_successes=sum(row["bc_success"] for row in rows),
+                      wins=sum(row["success"] and not row["bc_success"] for row in rows),
+                      losses=sum(row["bc_success"] and not row["success"] for row in rows))
+    write_json(args.out, report)
+    print(f"BAR {successes}/{len(bank)}, SR {report['success_rate']:.1%}. Saved {args.out}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--run", required=True, type=Path)
+    parser.add_argument("--bc-report", type=Path, default=REPORTS / "bc_rnn_epoch50_dev50.json")
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--count", type=int, default=50)
+    parser.add_argument("--max-steps", type=int, help="Limit episode length for a rollout smoke")
+    args = parser.parse_args()
+    args.profile = "v100"
+    if not args.device.startswith("cuda:") or args.count < 1 or (args.max_steps is not None and args.max_steps < 1):
+        parser.error("Expected an explicit CUDA device and positive rollout settings")
+    if args.out.resolve() in {args.bc_report.resolve(), (args.run / "train.json").resolve(),
+                              (args.run / "bar_weights.pt").resolve(), (args.run / "labels.npz").resolve()}:
+        parser.error("Use a separate output path for the BAR evaluation report")
+    with lock_output(args.out):
+        evaluate(args)
+
+
+if __name__ == "__main__":
+    main()

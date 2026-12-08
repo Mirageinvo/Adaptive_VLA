@@ -15,13 +15,17 @@ import numpy as np
 from robomimic_can_replay import REPORTS, lock_output, robosuite_version, sha256, write_json
 
 
-@contextmanager
 def start_scene(checkpoint, seed):
     from robomimic.utils.file_utils import env_from_checkpoint
 
+    return seeded_scene(lambda: env_from_checkpoint(ckpt_dict=checkpoint)[0], seed)
+
+
+@contextmanager
+def seeded_scene(create_env, seed):
     random.seed(seed)
     np.random.seed(seed)
-    env, _ = env_from_checkpoint(ckpt_dict=checkpoint)
+    env = create_env()
     try:
         env.base_env.rng = np.random.default_rng(seed)
         observation = env.reset()

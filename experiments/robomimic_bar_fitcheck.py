@@ -64,12 +64,7 @@ class Windows:
             with h5py.File(self.sources[task], "r") as f:
                 ep = f["data"][demo]
                 state = proprioception(*(ep[f"obs/{key}"][t] for key in PROPRIO))
-                state = np.round(np.clip((state - self.center) / self.scale, -1, 1), 3).tolist()
-                prompts.append([
-                    {"role": "system", "content": [{"type": "text", "text": "Predict robot actions."}]},
-                    {"role": "user", "content": [{"type": "image"}, {"type": "image"},
-                                                 {"type": "text", "text": f"State: {state}. Task: {INSTRUCTIONS[task]}."}]},
-                ])
+                prompts.append(bar_prompt(task, state, self.center, self.scale))
                 images.append([Image.fromarray(ep[f"obs/{camera}_image"][t]) for camera in CAMERAS])
                 actions.append(codec_actions(ep["actions"][t:t + HORIZON]))
         return np.stack(actions), prompts, images
@@ -83,6 +78,53 @@ def proprioception(pos, quat, fingers):
         raise ValueError("Expected xyz, xyzw quaternion and two gripper positions")
     rotvec = Rotation.from_quat(quat.reshape(-1, 4)).as_rotvec().reshape(*pos.shape)
     return np.concatenate((pos, rotvec, fingers), axis=-1).astype(np.float32)
+
+
+def bar_prompt(task, state, center, scale):
+    state = np.round(np.clip((state - center) / scale, -1, 1), 3).tolist()
+    return [
+        {"role": "system", "content": [{"type": "text", "text": "Predict robot actions."}]},
+        {"role": "user", "content": [{"type": "image"}, {"type": "image"},
+                                     {"type": "text", "text": f"State: {state}. Task: {INSTRUCTIONS[task]}."}]},
+    ]
+
+
+def bar_inputs(processor, prompts, images, device, dtype):
+    texts = processor.apply_chat_template(prompts, add_generation_prompt=True, tokenize=False)
+    batch = processor(text=texts, images=images, return_tensors="pt", padding=True, padding_side="left")
+    return {key: value.to(device=device, dtype=dtype if value.is_floating_point() else value.dtype)
+            for key, value in batch.items() if key in ("input_ids", "attention_mask", "pixel_values", "pixel_attention_mask")}
+
+
+def bar_processor(path):
+    from transformers import AutoProcessor
+
+    processor = AutoProcessor.from_pretrained(str(path))
+    processor.image_processor.do_image_splitting = False
+    processor.image_processor.do_resize = False
+    return processor
+
+
+def bar_model(path, device, dtype, backend):
+    import torch
+    from peft import LoraConfig, get_peft_model
+    from smolvla.bar import SmolVLABlockwiseAR
+
+    model = SmolVLABlockwiseAR.from_pretrained(str(path), torch_dtype=dtype, _attn_implementation=backend,
+                                               token_budget=TOKENS, num_blocks=BLOCKS, action_vocab_size=VOCAB)
+    model.vlm.requires_grad_(False)
+    model.vlm.text_model = get_peft_model(model.vlm.text_model, LoraConfig(
+        r=16, lora_alpha=32, target_modules=["q_proj", "k_proj", "v_proj", "o_proj"]))
+    model.action_expert.requires_grad_(True)
+    model.action_token_embedding.requires_grad_(True)
+    model.action_lm_head.requires_grad_(True)
+    model.bos_embedding.requires_grad_(True)
+    model.to(device).train()
+    for p in model.parameters():
+        if p.requires_grad and p.dtype != torch.float32:
+            p.data = p.data.float()
+    model.vlm.vision_model.eval()
+    return model
 
 
 def task_dataset(value):
@@ -163,13 +205,10 @@ def fitcheck(args):
 
     import torch
     import torch.nn.functional as F
-    from peft import LoraConfig, get_peft_model
-    from transformers import AutoProcessor
     from transformers.utils import is_flash_attn_2_available
 
     sys.path.insert(0, str(CODEC))
     from actioncodec import ActionCodec
-    from smolvla.bar import SmolVLABlockwiseAR
 
     device, dtype, backend = runtime(args, torch)
     if backend == "flash_attention_2" and not is_flash_attn_2_available():
@@ -195,27 +234,9 @@ def fitcheck(args):
     print(f"Online/offline labels match exactly for {len(keys)} windows", flush=True)
 
     vlm_path, vlm_info = snapshot(args.vlm, args.vlm_revision)
-    processor = AutoProcessor.from_pretrained(str(vlm_path))
-    processor.image_processor.do_image_splitting = False
-    processor.image_processor.do_resize = False
-    texts = processor.apply_chat_template(prompts, add_generation_prompt=True, tokenize=False)
-    batch = processor(text=texts, images=images, return_tensors="pt", padding=True, padding_side="left")
-    inputs = {k: v.to(device=device, dtype=dtype if v.is_floating_point() else v.dtype)
-              for k, v in batch.items() if k in ("input_ids", "attention_mask", "pixel_values", "pixel_attention_mask")}
-    model = SmolVLABlockwiseAR.from_pretrained(str(vlm_path), torch_dtype=dtype, _attn_implementation=backend,
-                                               token_budget=TOKENS, num_blocks=BLOCKS, action_vocab_size=VOCAB)
-    model.vlm.requires_grad_(False)
-    model.vlm.text_model = get_peft_model(model.vlm.text_model, LoraConfig(
-        r=16, lora_alpha=32, target_modules=["q_proj", "k_proj", "v_proj", "o_proj"]))
-    model.action_expert.requires_grad_(True)
-    model.action_token_embedding.requires_grad_(True)
-    model.action_lm_head.requires_grad_(True)
-    model.bos_embedding.requires_grad_(True)
-    model.to(device).train()
-    for p in model.parameters():
-        if p.requires_grad and p.dtype != torch.float32:
-            p.data = p.data.float()
-    model.vlm.vision_model.eval()
+    processor = bar_processor(vlm_path)
+    inputs = bar_inputs(processor, prompts, images, device, dtype)
+    model = bar_model(vlm_path, device, dtype, backend)
     params = [p for p in model.parameters() if p.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=args.lr)
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=(dtype == torch.float16))
