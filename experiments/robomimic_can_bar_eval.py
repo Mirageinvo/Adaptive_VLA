@@ -3,6 +3,7 @@
 
 import argparse
 from collections import deque
+from importlib import metadata
 import json
 from pathlib import Path
 import sys
@@ -13,7 +14,7 @@ import numpy as np
 from robomimic_actions import EXECUTE
 from robomimic_bar_fitcheck import (
     CODEC, POSITION_OFFSET, bar_inputs, bar_model, bar_processor, bar_prompt, checked_tokens,
-    decoded_actions, proprioception, runtime,
+    decoded_actions, proprioception, runtime, snapshot_file_hashes,
 )
 from robomimic_can_bc_eval import read_report, rollout, seeded_scene
 from robomimic_can_codec_eval import codec_weight_hashes
@@ -47,7 +48,8 @@ class ChunkPolicy:
             images = [[Image.fromarray(frame) for frame in frames]]
             inputs = bar_inputs(self.processor, prompts, images, self.device, self.dtype)
             with torch.no_grad(), torch.autocast("cuda", dtype=self.dtype):
-                tokens = self.model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False)
+                tokens = self.model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
+                                             check_finite_logits=True)
             labels = checked_tokens(tokens.cpu().numpy(), 1)
             self.pending.extend(decoded_actions(self.codec, labels, self.embodiment)[0, :EXECUTE])
             self.chunk_ms.append((time.perf_counter() - start) * 1000)
@@ -68,13 +70,34 @@ def restore_trainable(model, checkpoint):
             parameter.copy_(weights[name])
 
 
-def reference_bank(path, count):
+def reference_environment(reference, env_meta):
+    import torch
+
+    plan = reference["plan"]
+    packages = {name: metadata.version(name) for name in ("robomimic", "robosuite", "mujoco")}
+    differences = [f"{name}: BC={plan['packages'].get(name)}, BAR={version}"
+                   for name, version in packages.items() if plan["packages"].get(name) != version]
+    if differences:
+        raise SystemExit("Simulator versions differ: " + ", ".join(differences))
+
+    bc_env = reference.get("env_metadata")
+    if bc_env is None:
+        checkpoint = Path(plan["checkpoint"])
+        if not checkpoint.is_file() or sha256(checkpoint) != plan["checkpoint_sha256"]:
+            raise SystemExit(f"{checkpoint}: the original BC checkpoint is required to verify this bank's environment")
+        bc_env = torch.load(checkpoint, map_location="cpu", weights_only=True)["env_metadata"]
+    if json.dumps(bc_env, sort_keys=True) != json.dumps(env_meta, sort_keys=True):
+        raise SystemExit("BAR and BC use different environment metadata")
+    return packages
+
+
+def reference_bank(path, count, env_meta):
     reference = json.loads(path.read_text(encoding="utf-8"))
     seeds, rows = reference["plan"]["seeds"], reference["episodes"]
     if (reference.get("status") != "completed" or seeds != [row["seed"] for row in rows]
             or len({row["state_sha256"] for row in rows}) != len(rows) or count > len(rows)):
         raise SystemExit(f"{path}: expected a completed BC comparison bank with at least {count} scenes")
-    return rows[:count], reference["plan"]["horizon"]
+    return rows[:count], reference["plan"]["horizon"], reference_environment(reference, env_meta)
 
 
 def evaluate(args):
@@ -87,12 +110,14 @@ def evaluate(args):
         raise SystemExit(f"{train_path}: BAR training is incomplete")
     weights = args.run / train["best"]["weights"]
     vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
+    vlm_files = train["vlm"].get("files_sha256")
+    if not vlm_files or snapshot_file_hashes(vlm_path) != vlm_files:
+        raise SystemExit("The frozen VLM snapshot must match the weights, processor and tokenizer recorded in training")
     if (sha256(weights) != train["best"]["weights_sha256"]
-            or sha256(vlm_path / "config.json") != train["vlm"]["config_sha256"]
             or sha256(codec_path / "config.json") != train["codec"]["config_sha256"]
             or codec_weight_hashes(codec_path) != train["codec_weights_sha256"]):
         raise SystemExit("A checkpoint or base model changed after BAR training")
-    bank, horizon = reference_bank(args.bc_report, args.count)
+    bank, horizon, simulator_versions = reference_bank(args.bc_report, args.count, train["env_metadata"])
     if args.max_steps is not None:
         horizon = min(horizon, args.max_steps)
 
@@ -122,7 +147,8 @@ def evaluate(args):
 
     plan = dict(seeds=[row["seed"] for row in bank], horizon=horizon, device=str(device),
                 gpu=torch.cuda.get_device_name(device), checkpoint_sha256=sha256(weights),
-                train_sha256=sha256(train_path), bc_report_sha256=sha256(args.bc_report))
+                train_sha256=sha256(train_path), bc_report_sha256=sha256(args.bc_report),
+                simulator_versions=simulator_versions)
     report = read_report(args.out, plan)
     rows = report["episodes"]
     for previous, reference in zip(rows, bank):

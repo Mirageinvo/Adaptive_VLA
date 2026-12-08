@@ -86,6 +86,7 @@ def evaluate(args):
     plan = dict(checkpoint=str(args.checkpoint.resolve()), checkpoint_sha256=digest, seeds=seeds,
                 horizon=args.horizon, device=str(device), gpu=gpu, packages=packages)
     report = read_report(args.out, plan)
+    report["env_metadata"] = env_meta
     episodes = report["episodes"]
     signatures = {row["state_sha256"] for row in episodes}
     if not episodes:

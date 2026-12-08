@@ -1546,6 +1546,7 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
         temperature: float = 1.0,
         top_k: int = 50,
         top_p: float = 1.0,
+        check_finite_logits: bool = False,
         **kwargs,
     ) -> torch.LongTensor:
         """
@@ -1573,6 +1574,7 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
             temperature: Sampling temperature (higher = more random)
             top_k: Top-k sampling parameter
             top_p: Top-p (nucleus) sampling parameter
+            check_finite_logits: Reject NaN or infinity before selecting tokens in each block.
 
         Returns:
             Generated action token IDs, shape (batch_size, token_budget)
@@ -1649,6 +1651,8 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
                 history_tokens=None if block_idx == 0 else history_tokens,
                 position_ids=position_ids_for_call,
             )
+            if check_finite_logits and not torch.isfinite(block_logits).all():
+                raise FloatingPointError(f"Nonfinite BAR logits in generation block {block_idx + 1}/{self.num_blocks}")
 
             if do_sample:
                 # Copy logits to avoid modifying original tensor

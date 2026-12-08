@@ -142,6 +142,12 @@ def snapshot(name, revision):
     return path, dict(source=name, snapshot=str(path), config_sha256=sha256(path / "config.json"))
 
 
+def snapshot_file_hashes(path):
+    """Bind the model, processor and tokenizer files loaded from a local snapshot."""
+    return {file.relative_to(path).as_posix(): sha256(file)
+            for file in sorted(path.rglob("*")) if file.is_file()}
+
+
 def checked_tokens(values, batch_size):
     labels = np.asarray(values)
     if (labels.shape != (batch_size, TOKENS) or labels.dtype.kind not in "iu"
@@ -263,7 +269,7 @@ def fitcheck(args):
         print(f"fit {step + 1}/{args.steps}: CE={losses[-1]['loss']:.5f}, grad={float(norm):.5f}", flush=True)
     model.eval()
     with torch.no_grad(), torch.autocast("cuda", dtype=dtype):
-        generated = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False)
+        generated = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False, check_finite_logits=True)
     generated = checked_tokens(generated.cpu().numpy(), len(keys))
     predicted = decoded_actions(codec, generated, args.embodiment)
     report = dict(passed=True, **contract, can_replay=can_replay, vlm=vlm_info, gpu=torch.cuda.get_device_name(device),

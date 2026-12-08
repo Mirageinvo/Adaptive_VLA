@@ -11,7 +11,7 @@ import numpy as np
 from robomimic_actions import EXECUTE, HORIZON, codec_actions
 from robomimic_bar_fitcheck import (
     BLOCKS, CODEC, POSITION_OFFSET, TOKENS, VOCAB, Windows, bar_inputs, bar_model,
-    bar_processor, checked_tokens, decoded_actions, runtime,
+    bar_processor, checked_tokens, decoded_actions, runtime, snapshot_file_hashes,
 )
 from robomimic_can_codec_eval import codec_weight_hashes, load_trained_codec
 from robomimic_can_replay import FULL, REPORTS, ROOT, as_text, lock_output, sha256, write_json
@@ -80,11 +80,13 @@ def prepare(args):
         env_meta = json.loads(as_text(data["data"].attrs["env_args"]))
     previous = json.loads(args.base_fitcheck.read_text(encoding="utf-8"))
     vlm = previous["vlm"]
-    if previous.get("passed") is not True or sha256(Path(vlm["snapshot"]) / "config.json") != vlm["config_sha256"]:
+    vlm_files = snapshot_file_hashes(Path(vlm["snapshot"]))
+    if previous.get("passed") is not True or vlm_files.get("config.json") != vlm["config_sha256"]:
         raise SystemExit("The VLM snapshot does not match the passed BAR fitcheck")
     result = dict(dataset_sha256=windows.digests["can"], env_metadata=env_meta, image_size=source["image_size"],
                   codec=fit["codec"], codec_weights_sha256=weights, embodiment=fit["embodiment"],
-                  codec_replay_sha256=sha256(args.codec_replay), vlm=vlm, state_center=windows.center.tolist(),
+                  codec_replay_sha256=sha256(args.codec_replay), vlm=dict(vlm, files_sha256=vlm_files),
+                  state_center=windows.center.tolist(),
                   state_scale=windows.scale.tolist(), episode_splits=split, window_counts={k: len(v) for k, v in windows.splits.items()})
     return windows, checkpoint, result
 
@@ -175,7 +177,8 @@ def train(args):
             _, prompts, images = windows.batch([windows.splits["valid"][val_indices[0]]])
             inputs = bar_inputs(processor, prompts, images, device, dtype)
             with torch.no_grad(), torch.autocast("cuda", dtype=dtype):
-                generated = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False)
+                generated = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
+                                           check_finite_logits=True)
             decoded_actions(codec, checked_tokens(generated.cpu().numpy(), 1), setup["embodiment"])
             print("BAR smoke: generated 48 tokens and decoded 20 commands", flush=True)
             del generated, inputs
