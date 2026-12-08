@@ -113,6 +113,9 @@ class ActionCodec(PreTrainedModel):
                 codebook_dim=config.z_dim,
                 quantizer_dropout=config.vq_quantizer_dropout,
                 commitment=config.vq_commitment_weight,
+                decay=config.vq_decay,
+                threshold_ema_dead=config.vq_threshold_ema_dead,
+                kmeans_init=config.vq_kmeans_init,
             )
         else:
             raise NotImplementedError(

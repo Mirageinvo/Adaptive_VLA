@@ -1,0 +1,166 @@
+#!/usr/bin/env python3
+"""Train a Can/PH ActionCodec from scratch using recorded commands only."""
+
+import argparse
+from pathlib import Path
+import sys
+
+import numpy as np
+
+from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions
+from robomimic_bar_fitcheck import BLOCKS, CODEC, TOKENS, VOCAB, checked_tokens, decoded_actions
+from robomimic_can_codec_eval import XYZ_DEV, codec_weight_hashes
+from robomimic_can_replay import CAN_SHA256, ROOT, SOURCE, checked_source, lock_output, sha256, source_splits, write_json
+
+
+def action_windows(demos, names, stride):
+    windows, masks = [], []
+    for name in names:
+        actions = codec_actions(demos[name]["actions"][:])
+        indices = np.arange(0, len(actions), stride)[:, None] + np.arange(HORIZON)
+        valid = indices < len(actions)
+        padded = np.zeros((*indices.shape, actions.shape[-1]), dtype=np.float32)
+        padded[valid] = actions[indices[valid]]
+        windows.append(padded)
+        masks.append(valid)
+    return np.concatenate(windows), np.concatenate(masks)
+
+
+def update(codec, optimizer, targets, valid):
+    import torch
+
+    optimizer.zero_grad(set_to_none=True)
+    latent = codec._encode(targets, padding_mask=valid)
+    quantized, _, _, commitment = codec._quantize(latent, return_perplexity=False)
+    prediction, _ = codec._decode(quantized)
+    error = (prediction - targets).square()
+    reconstruction = (error * valid[..., None]).sum() / (targets.shape[-1] * valid.sum())
+    loss = reconstruction + commitment
+    if not torch.isfinite(loss):
+        raise RuntimeError("Nonfinite ActionCodec loss")
+    loss.backward()
+    grad = torch.nn.utils.clip_grad_norm_(codec.parameters(), 1.0, error_if_nonfinite=True)
+    optimizer.step()
+    return reconstruction.detach(), commitment.detach(), grad
+
+
+def dev_metrics(codec, windows, masks, batch_size):
+    codec.eval()
+    errors, codes = [], []
+    for start in range(0, len(windows), batch_size):
+        actions = windows[start:start + batch_size]
+        valid = masks[start:start + batch_size]
+        labels = checked_tokens(codec.encode(actions, embodiment_ids=0, padding_mask=valid), len(actions))
+        reconstructed = decoded_actions(codec, labels, embodiment=0)
+        codes.append(labels.reshape(-1, BLOCKS, TOKENS // BLOCKS).transpose(1, 0, 2).reshape(BLOCKS, -1))
+        errors.append(reconstructed - actions)
+    error = np.concatenate(errors)
+    executed = error[:, :EXECUTE][masks[:, :EXECUTE]]
+    return dict(rmse_8=float(np.sqrt(np.square(executed).mean())),
+                rmse_20=float(np.sqrt(np.square(error[masks]).mean())),
+                rmse_xyz_8=float(np.sqrt(np.square(executed[:, :3]).mean())),
+                rmse_per_axis_8=np.sqrt(np.square(executed).mean(axis=0)).tolist(),
+                unique_tokens_by_stage=[len(np.unique(row)) for row in np.concatenate(codes, axis=1)])
+
+
+def train(args):
+    import torch
+
+    report_path = args.out / "train.json"
+    if report_path.exists():
+        raise SystemExit(f"{report_path}: use a fresh output directory for a new training run")
+    torch.manual_seed(args.seed)
+    device = torch.device(args.device)
+    if device.type == "cuda":
+        if not torch.cuda.is_available():
+            raise SystemExit("CUDA is unavailable in the robomimic environment")
+        torch.cuda.set_device(device)
+
+    with checked_source(args.source, args.source_sha256) as (source, _, digest):
+        split, split_source = source_splits(source, args.split_seed)
+        if not set(XYZ_DEV) <= set(split["train"]):
+            raise SystemExit("The eight dev scenes must belong to the source train split")
+        fit_names = [name for name in split["train"] if name not in XYZ_DEV]
+        if not fit_names:
+            raise SystemExit("No fitting scenes remain after excluding dev")
+        fit_windows, fit_masks = action_windows(source["data"], fit_names, stride=1)
+        dev_windows, dev_masks = action_windows(source["data"], XYZ_DEV, stride=EXECUTE)
+    fit_targets = torch.from_numpy(fit_windows).to(device)
+    fit_valid = torch.from_numpy(fit_masks).to(device)
+
+    sys.path.insert(0, str(CODEC))
+    from actioncodec import ActionCodec, ActionCodecConfig
+
+    config = ActionCodecConfig(
+        embodiment_config={"can_ph_20hz": dict(action_dim=7, freq=20, duration=1)},
+        n_tokens=TOKENS, n_quantizers=BLOCKS, vq_type="rvq", vq_codebook_size=VOCAB,
+        vq_quantizer_dropout=0, vq_threshold_ema_dead=0.1,
+    )
+    codec = ActionCodec(config).to(device).train()
+    optimizer = torch.optim.AdamW(codec.parameters(), lr=args.lr)
+    sampler = np.random.default_rng(args.seed)
+    # Use more latent vectors than codes so later RVQ stages see nonzero residuals.
+    init_count = min(len(fit_windows), 4 * VOCAB // (TOKENS // BLOCKS))
+    init_indices = torch.as_tensor(sampler.choice(len(fit_windows), init_count, replace=False), device=device)
+    with torch.no_grad():
+        latent = codec._encode(fit_targets[init_indices], padding_mask=fit_valid[init_indices])
+        codec._quantize(latent, return_perplexity=False)
+    report = dict(status="incomplete", source_sha256=digest, action_contract=CONTRACT, horizon=HORIZON,
+                  execute=EXECUTE, embodiment=0, seed=args.seed, split_seed=args.split_seed, split_source=split_source,
+                  fit=fit_names, dev=list(XYZ_DEV), validation=split["valid"], fit_windows=len(fit_windows),
+                  dev_windows=len(dev_windows), codebook_init_windows=init_count, device=str(device),
+                  batch_size=args.batch_size, steps=args.steps,
+                  lr=args.lr, selection_metric="dev_rmse_8", evaluations=[])
+    write_json(report_path, report)
+    print(f"Can codec: {len(fit_names)} train scenes, {len(XYZ_DEV)} dev scenes, {len(fit_windows)} train windows", flush=True)
+
+    best_score = float("inf")
+    for step in range(1, args.steps + 1):
+        indices = sampler.choice(len(fit_windows), args.batch_size, replace=len(fit_windows) < args.batch_size)
+        indices = torch.as_tensor(indices, device=device)
+        recon, commitment, grad = update(codec, optimizer, fit_targets[indices], fit_valid[indices])
+        if step == 1 or step % 100 == 0 or step == args.steps:
+            print(f"train {step}/{args.steps}: MSE={float(recon):.6f}, commitment={float(commitment):.6f}, "
+                  f"grad={float(grad):.4f}", flush=True)
+        if step % args.eval_every == 0 or step == args.steps:
+            metrics = dev_metrics(codec, dev_windows, dev_masks, args.batch_size)
+            report["evaluations"].append(dict(step=step, **metrics))
+            print(f"dev {step}: RMSE8={metrics['rmse_8']:.5f}, xyz={metrics['rmse_xyz_8']:.5f}, "
+                  f"tokens={metrics['unique_tokens_by_stage']}", flush=True)
+            if metrics["rmse_8"] < best_score:
+                best_score = metrics["rmse_8"]
+                checkpoint = args.out / f"step_{step:06d}"
+                codec.save_pretrained(checkpoint, safe_serialization=True)
+                report["best"] = dict(step=step, checkpoint=checkpoint.name, config_sha256=sha256(checkpoint / "config.json"),
+                                      weights_sha256=codec_weight_hashes(checkpoint), **metrics)
+            write_json(report_path, report)
+            codec.train()
+
+    if "best" not in report:
+        raise RuntimeError("No finite development checkpoint was produced")
+    report["status"] = "completed"
+    write_json(report_path, report)
+    print(f"Best checkpoint {args.out / report['best']['checkpoint']}. Saved {report_path}", flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--source", type=Path, default=SOURCE)
+    parser.add_argument("--source-sha256", default=CAN_SHA256)
+    parser.add_argument("--out", type=Path, default=ROOT / "codec_can_s0")
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--batch-size", type=int, default=128)
+    parser.add_argument("--steps", type=int, default=2000)
+    parser.add_argument("--eval-every", type=int, default=250)
+    parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--seed", type=int, default=0)
+    parser.add_argument("--split-seed", type=int, default=101)
+    args = parser.parse_args()
+    if min(args.steps, args.eval_every, args.batch_size) < 1 or not np.isfinite(args.lr) or args.lr <= 0:
+        parser.error("Expected positive steps, evaluation interval, batch size and learning rate")
+    with lock_output(args.out / "train.json"):
+        train(args)
+
+
+if __name__ == "__main__":
+    main()

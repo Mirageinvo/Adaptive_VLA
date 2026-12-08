@@ -135,17 +135,20 @@ class VectorQuantize(nn.Module):
 
         dead_mask = self.cluster_size < self.threshold_ema_dead  # (codebook_size)
         if dead_mask.any():
-            if dist.is_initialized() and dist.get_rank() == 0:
+            distributed = dist.is_initialized()
+            if not distributed or dist.get_rank() == 0:
                 samples = sample_vectors(encodings.float(), self.codebook_size)  # (codebook_size, D'), ensure fp32
-                print(f"Replace {dead_mask.sum().item()} dead codes")
             else:
                 samples = torch.zeros_like(self.codebook).float()  # Placeholder, ensure fp32
 
             # Broadcast samples
-            if dist.is_initialized():
+            if distributed:
                 dist.broadcast(samples, src=0)
 
-            self.codebook[dead_mask] = samples[: dead_mask.sum()].to(self.codebook.dtype)  # Update dead codes
+            replacements = samples[: dead_mask.sum()].to(self.codebook.dtype)
+            self.codebook[dead_mask] = replacements
+            self.cluster_size[dead_mask] = self.threshold_ema_dead
+            self.embed_avg[dead_mask] = replacements * self.threshold_ema_dead
 
     def init_codebook(self, encodings):
         # encodings: (B*T, D')
@@ -153,7 +156,8 @@ class VectorQuantize(nn.Module):
         if self.inited.item():
             return
 
-        if dist.is_initialized() and dist.get_rank() == 0:
+        distributed = dist.is_initialized()
+        if not distributed or dist.get_rank() == 0:
             embed, cluster_sizes = kmeans(
                 encodings.float(), self.codebook_size, self.kmeans_iters
             )  # (codebook_size, D'), (codebook_size), ensure fp32
@@ -162,12 +166,12 @@ class VectorQuantize(nn.Module):
             cluster_sizes = torch.zeros(self.codebook_size, device=encodings.device, dtype=torch.float32)  # ensure fp32
 
         # Broadcast results
-        if dist.is_initialized():
+        if distributed:
             dist.broadcast(embed, src=0)
             dist.broadcast(cluster_sizes, src=0)
 
         self.codebook.copy_(embed)  # (codebook_size, D')
-        self.embed_avg.copy_(embed.clone())  # (codebook_size, D')
+        self.embed_avg.copy_(embed * cluster_sizes[:, None])  # (codebook_size, D')
         self.cluster_size.copy_(cluster_sizes.float())  # (codebook_size)
         self.inited.fill_(True)
 

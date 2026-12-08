@@ -87,6 +87,29 @@ def load_codec_check(path, replay):
     return doc, codec_path
 
 
+def codec_weight_hashes(path):
+    return {p.name: sha256(p) for p in sorted(path.iterdir())
+            if p.is_file() and p.suffix in (".bin", ".safetensors")}
+
+
+def load_trained_codec(run, source_sha256):
+    path = run / "train.json"
+    doc = json.loads(path.read_text(encoding="utf-8"))
+    if (doc.get("status") != "completed" or doc.get("source_sha256") != source_sha256
+            or doc.get("action_contract") != CONTRACT or doc.get("horizon") != HORIZON
+            or doc.get("execute") != EXECUTE):
+        raise SystemExit(f"{path}: expected a completed codec run for this Can action contract and source")
+    best = doc["best"]
+    checkpoint = run / best["checkpoint"]
+    hashes = codec_weight_hashes(checkpoint)
+    if (not hashes or hashes != best["weights_sha256"]
+            or sha256(checkpoint / "config.json") != best["config_sha256"]):
+        raise SystemExit(f"{checkpoint}: codec files changed since training")
+    info = dict(snapshot=str(checkpoint.resolve()), config_sha256=best["config_sha256"], train_report_sha256=sha256(path))
+    return dict(codec=info, embodiment=doc["embodiment"], split_seed=doc["split_seed"],
+                train=doc["fit"], dev=doc["dev"], validation=doc["validation"]), checkpoint
+
+
 def summarize(rows, variant="decoded"):
     original = sum(r["raw"]["success"] for r in rows)
     decoded = sum(r[variant]["success"] for r in rows)
@@ -189,7 +212,10 @@ def run(args):
     import torch
 
     replay = require_passed_replay(args.replay_report, args.mini, source_sha256=args.source_sha256)
-    fit, path = load_codec_check(args.fitcheck, replay)
+    if args.codec_run is None:
+        fit, path = load_codec_check(args.fitcheck, replay)
+    else:
+        fit, path = load_trained_codec(args.codec_run, args.source_sha256)
     device = torch.device(args.device)
     if device.type == "cuda":
         if not torch.cuda.is_available():
@@ -198,22 +224,30 @@ def run(args):
     sys.path.insert(0, str(CODEC))
     from actioncodec import ActionCodec
 
-    weights_sha256 = {p.name: sha256(p) for p in sorted(path.iterdir())
-                      if p.is_file() and p.suffix in (".bin", ".safetensors")}
+    weights_sha256 = codec_weight_hashes(path)
     codec = ActionCodec.from_pretrained(str(path)).to(device=device, dtype=torch.float32).eval()
     rows = []
     with checked_source(args.source, args.source_sha256) as (source, env_meta, digest):
-        split, split_source = source_splits(source, args.seed)
-        report = dict(status="incomplete", source_sha256=digest, replay=replay, fitcheck_sha256=sha256(args.fitcheck),
+        split, split_source = source_splits(source, fit.get("split_seed", args.seed))
+        if args.codec_run is not None:
+            if (fit["dev"] != list(XYZ_DEV) or fit["validation"] != split["valid"]
+                    or set(fit["train"]) != set(split["train"]) - set(XYZ_DEV)):
+                raise SystemExit("The codec training split does not match this source")
+        report = dict(status="incomplete", source_sha256=digest, replay=replay,
                       codec=fit["codec"], weights_sha256=weights_sha256, device=str(device),
                       gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
                       embodiment=fit["embodiment"], horizon=HORIZON, execute=EXECUTE,
                       seed=args.seed, split_source=split_source)
+        if args.codec_run is None:
+            report["fitcheck_sha256"] = sha256(args.fitcheck)
         if args.calibrate_xyz:
             calibrate_xyz(codec, fit["embodiment"], source["data"], env_meta, split, report, args)
             return
-        indices = np.linspace(0, len(split["valid"]) - 1, min(args.count, len(split["valid"])), dtype=int)
-        names = [split["valid"][i] for i in indices]
+        bank = list(XYZ_DEV) if args.eval_split == "dev" else split["valid"]
+        if args.eval_split == "dev" and not set(bank) <= set(split["train"]):
+            raise SystemExit("The eight dev scenes must belong to the source train split")
+        indices = np.linspace(0, len(bank) - 1, min(args.count, len(bank)), dtype=int)
+        names = [bank[i] for i in indices]
         report.update(selection=names, episodes=rows)
         write_json(args.out, report)
         if args.arm_errors:
@@ -236,6 +270,8 @@ def run(args):
             write_json(args.out, report)
     summary = summarize(rows)
     report.update(status="completed", summary=summary)
+    if args.codec_run is not None and args.eval_split == "valid" and len(rows) == 20:
+        report["retained_at_least_16"] = summary["raw_successes"] == 20 and summary["retained_successes"] >= 16
     if args.hybrids:
         report["hybrids"] = {name: summarize(rows, name) for name in ("decoded_arm", "decoded_gripper")}
     write_json(args.out, report)
@@ -251,19 +287,24 @@ def main():
     parser.add_argument("--source-sha256", default=CAN_SHA256)
     parser.add_argument("--replay-report", type=Path, default=REPLAY_REPORT)
     parser.add_argument("--mini", type=Path, default=MINI)
-    parser.add_argument("--fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
+    source.add_argument("--codec-run", type=Path, help="Directory of a completed Can codec training run")
     parser.add_argument("--out", type=Path, help="Override the report path for the selected mode")
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--hybrids", action="store_true", help="Also decode the arm and gripper separately")
     mode.add_argument("--arm-errors", action="store_true", help="Measure arm reconstruction errors without rollouts")
     mode.add_argument("--calibrate-xyz", action="store_true", help="Fit three xyz gains on train and run paired replay")
+    parser.add_argument("--eval-split", choices=("dev", "valid"), default="valid")
     parser.add_argument("--count", type=int, default=20, help="Scene limit for replay, hybrids or arm errors")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--state-atol", type=float, default=1e-6)
     args = parser.parse_args()
     if args.out is None:
-        if args.calibrate_xyz:
+        if args.codec_run is not None:
+            parser.error("--codec-run requires a report path via --out")
+        elif args.calibrate_xyz:
             args.out = REPORTS / "codec_xyz_calibration.json"
         elif args.arm_errors:
             args.out = REPORTS / "codec_arm_errors.json"
@@ -273,8 +314,10 @@ def main():
             args.out = REPORTS / "codec_replay.json"
     if args.count < 1 or args.state_atol < 0:
         parser.error("Expected a positive count and a nonnegative state tolerance")
-    if any(args.out.resolve() == path.resolve()
-           for path in (args.source, args.mini, args.replay_report, args.fitcheck)):
+    inputs = [args.source, args.mini, args.replay_report, args.fitcheck]
+    if args.codec_run is not None:
+        inputs.append(args.codec_run / "train.json")
+    if any(args.out.resolve() == path.resolve() for path in inputs):
         parser.error("The codec report must be a separate file")
     with lock_output(args.out):
         run(args)
