@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Train a Can/PH ActionCodec from scratch using recorded commands only."""
+"""Train or warm-start a Can/PH ActionCodec using recorded commands only."""
 
 import argparse
 from pathlib import Path
@@ -9,7 +9,7 @@ import numpy as np
 
 from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions
 from robomimic_bar_fitcheck import BLOCKS, CODEC, TOKENS, VOCAB, checked_tokens, decoded_actions
-from robomimic_can_codec_eval import XYZ_DEV, codec_weight_hashes
+from robomimic_can_codec_eval import XYZ_DEV, codec_weight_hashes, load_trained_codec
 from robomimic_can_replay import CAN_SHA256, ROOT, SOURCE, checked_source, lock_output, sha256, source_splits, write_json
 
 
@@ -91,38 +91,60 @@ def train(args):
     sys.path.insert(0, str(CODEC))
     from actioncodec import ActionCodec, ActionCodecConfig
 
-    config = ActionCodecConfig(
-        embodiment_config={"can_ph_20hz": dict(action_dim=7, freq=20, duration=1)},
-        n_tokens=TOKENS, n_quantizers=BLOCKS, vq_type="rvq", vq_codebook_size=VOCAB,
-        vq_quantizer_dropout=0, vq_threshold_ema_dead_code=0.1,
-    )
-    codec = ActionCodec(config).to(device).train()
+    initial = None
+    initial_step = 0
+    init_count = 0
+    if args.init_from_run is None:
+        config = ActionCodecConfig(
+            embodiment_config={"can_ph_20hz": dict(action_dim=7, freq=20, duration=1)},
+            n_tokens=TOKENS, n_quantizers=BLOCKS, vq_type="rvq", vq_codebook_size=VOCAB,
+            vq_quantizer_dropout=0, vq_threshold_ema_dead_code=0.1,
+        )
+        codec = ActionCodec(config).to(device)
+        sampler = np.random.default_rng(args.seed)
+        # Use more latent vectors than codes so later RVQ stages see nonzero residuals.
+        init_count = min(len(fit_windows), 4 * VOCAB // (TOKENS // BLOCKS))
+        init_indices = torch.as_tensor(sampler.choice(len(fit_windows), init_count, replace=False), device=device)
+        with torch.no_grad():
+            latent = codec._encode(fit_targets[init_indices], padding_mask=fit_valid[init_indices])
+            codec._quantize(latent, return_perplexity=False)
+    else:
+        parent, checkpoint = load_trained_codec(args.init_from_run, digest)
+        if (parent["embodiment"] != 0 or parent["split_seed"] != args.split_seed
+                or parent["train"] != fit_names or parent["dev"] != list(XYZ_DEV)
+                or parent["validation"] != split["valid"]):
+            raise SystemExit("The initial codec must use the same Can scene split and embodiment")
+        codec = ActionCodec.from_pretrained(str(checkpoint)).to(device=device, dtype=torch.float32)
+        if not all(q.inited.item() for q in codec.vq.quantizers):
+            raise SystemExit("The initial codec has uninitialized RVQ codebooks")
+        initial = parent["codec"]
+        initial_step = initial["step"]
+        sampler = np.random.default_rng([args.seed, initial_step])
+        print(f"Warm start from {checkpoint} at step {initial_step}; optimizer initialized anew", flush=True)
+
+    codec.train()
     optimizer = torch.optim.AdamW(codec.parameters(), lr=args.lr)
-    sampler = np.random.default_rng(args.seed)
-    # Use more latent vectors than codes so later RVQ stages see nonzero residuals.
-    init_count = min(len(fit_windows), 4 * VOCAB // (TOKENS // BLOCKS))
-    init_indices = torch.as_tensor(sampler.choice(len(fit_windows), init_count, replace=False), device=device)
-    with torch.no_grad():
-        latent = codec._encode(fit_targets[init_indices], padding_mask=fit_valid[init_indices])
-        codec._quantize(latent, return_perplexity=False)
+    final_step = initial_step + args.steps
     report = dict(status="incomplete", source_sha256=digest, action_contract=CONTRACT, horizon=HORIZON,
                   execute=EXECUTE, embodiment=0, seed=args.seed, split_seed=args.split_seed, split_source=split_source,
                   fit=fit_names, dev=list(XYZ_DEV), validation=split["valid"], fit_windows=len(fit_windows),
                   dev_windows=len(dev_windows), codebook_init_windows=init_count, device=str(device),
-                  batch_size=args.batch_size, steps=args.steps,
+                  batch_size=args.batch_size, steps=args.steps, initial_step=initial_step, final_step=final_step,
+                  initial_checkpoint=initial,
                   lr=args.lr, selection_metric="dev_rmse_8", evaluations=[])
     write_json(report_path, report)
     print(f"Can codec: {len(fit_names)} train scenes, {len(XYZ_DEV)} dev scenes, {len(fit_windows)} train windows", flush=True)
 
     best_score = float("inf")
-    for step in range(1, args.steps + 1):
+    for update_number in range(1, args.steps + 1):
+        step = initial_step + update_number
         indices = sampler.choice(len(fit_windows), args.batch_size, replace=len(fit_windows) < args.batch_size)
         indices = torch.as_tensor(indices, device=device)
         recon, commitment, grad = update(codec, optimizer, fit_targets[indices], fit_valid[indices])
-        if step == 1 or step % 100 == 0 or step == args.steps:
-            print(f"train {step}/{args.steps}: MSE={float(recon):.6f}, commitment={float(commitment):.6f}, "
+        if update_number == 1 or update_number % 100 == 0 or step == final_step:
+            print(f"train {step}/{final_step}: MSE={float(recon):.6f}, commitment={float(commitment):.6f}, "
                   f"grad={float(grad):.4f}", flush=True)
-        if step % args.eval_every == 0 or step == args.steps:
+        if update_number % args.eval_every == 0 or step == final_step:
             metrics = dev_metrics(codec, dev_windows, dev_masks, args.batch_size)
             report["evaluations"].append(dict(step=step, **metrics))
             print(f"dev {step}: RMSE8={metrics['rmse_8']:.5f}, xyz={metrics['rmse_xyz_8']:.5f}, "
@@ -148,9 +170,10 @@ def main():
     parser.add_argument("--source", type=Path, default=SOURCE)
     parser.add_argument("--source-sha256", default=CAN_SHA256)
     parser.add_argument("--out", type=Path, default=ROOT / "codec_can_s0")
+    parser.add_argument("--init-from-run", type=Path, help="Warm-start from the best checkpoint of a completed codec run")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--batch-size", type=int, default=128)
-    parser.add_argument("--steps", type=int, default=2000)
+    parser.add_argument("--steps", type=int, default=2000, help="Number of optimizer updates in this run")
     parser.add_argument("--eval-every", type=int, default=250)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--seed", type=int, default=0)

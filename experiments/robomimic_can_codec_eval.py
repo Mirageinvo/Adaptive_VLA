@@ -105,7 +105,8 @@ def load_trained_codec(run, source_sha256):
     if (not hashes or hashes != best["weights_sha256"]
             or sha256(checkpoint / "config.json") != best["config_sha256"]):
         raise SystemExit(f"{checkpoint}: codec files changed since training")
-    info = dict(snapshot=str(checkpoint.resolve()), config_sha256=best["config_sha256"], train_report_sha256=sha256(path))
+    info = dict(snapshot=str(checkpoint.resolve()), step=best["step"], config_sha256=best["config_sha256"],
+                train_report_sha256=sha256(path))
     return dict(codec=info, embodiment=doc["embodiment"], split_seed=doc["split_seed"],
                 train=doc["fit"], dev=doc["dev"], validation=doc["validation"]), checkpoint
 
