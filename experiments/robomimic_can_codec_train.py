@@ -94,7 +94,7 @@ def train(args):
     config = ActionCodecConfig(
         embodiment_config={"can_ph_20hz": dict(action_dim=7, freq=20, duration=1)},
         n_tokens=TOKENS, n_quantizers=BLOCKS, vq_type="rvq", vq_codebook_size=VOCAB,
-        vq_quantizer_dropout=0, vq_threshold_ema_dead=0.1,
+        vq_quantizer_dropout=0, vq_threshold_ema_dead_code=0.1,
     )
     codec = ActionCodec(config).to(device).train()
     optimizer = torch.optim.AdamW(codec.parameters(), lr=args.lr)

@@ -104,6 +104,7 @@ class VectorQuantize(nn.Module):
         self.register_buffer("cluster_size", torch.zeros(codebook_size).float())  # (codebook_size), ensure fp32
         self.register_buffer("embed_avg", self.codebook.clone().float())  # (codebook_size, D'), ensure fp32
 
+    @torch.no_grad()
     def ema_update(self, encodings, embed_onehot):
         # encodings: (B*T, D'), embed_onehot: (B*T, codebook_size)
         """Update codebook using EMA"""
@@ -127,6 +128,7 @@ class VectorQuantize(nn.Module):
         cluster_size = cluster_size * self.cluster_size.sum()  # (codebook_size)
         self.codebook.copy_(self.embed_avg / cluster_size.unsqueeze(1))  # (codebook_size, D')
 
+    @torch.no_grad()
     def replace_dead_codes(self, encodings):
         # encodings: (B*T, D')
         """Replace dead codes with random samples from current batch"""
@@ -150,6 +152,7 @@ class VectorQuantize(nn.Module):
             self.cluster_size[dead_mask] = self.threshold_ema_dead
             self.embed_avg[dead_mask] = replacements * self.threshold_ema_dead
 
+    @torch.no_grad()
     def init_codebook(self, encodings):
         # encodings: (B*T, D')
         """Initialize codebook with k-means and update cluster_size"""

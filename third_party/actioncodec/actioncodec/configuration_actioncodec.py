@@ -18,7 +18,7 @@ class ActionCodecConfig(PretrainedConfig):
         vq_commitment_weight: float = 0.25,
         vq_decay: float = 0.99,
         vq_kmeans_init: bool = True,
-        vq_threshold_ema_dead_code: int = 2,
+        vq_threshold_ema_dead_code: float = 2,
         vq_quantizer_dropout: float = 0.25,
         encoder_dim: int = 256,
         encoder_n_layers: int = 6,
@@ -35,6 +35,8 @@ class ActionCodecConfig(PretrainedConfig):
         decoder_cls_size: int = 1,
         **kwargs,
     ):
+        # Earlier Can checkpoints could contain the alias alongside the canonical default.
+        vq_threshold_ema_dead_code = kwargs.pop("vq_threshold_ema_dead", vq_threshold_ema_dead_code)
         super().__init__(**kwargs)
 
         if embodiment_config is None:
