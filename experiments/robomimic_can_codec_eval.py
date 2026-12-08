@@ -8,8 +8,8 @@ import sys
 
 import numpy as np
 
-from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions
-from robomimic_bar_fitcheck import CODEC, checked_tokens, decoded_actions
+from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions, recorded_actions, simulator_actions
+from robomimic_bar_fitcheck import CODEC, checked_tokens, decode_unclipped_actions
 from robomimic_can_replay import (
     CAN_SHA256, MINI, REPLAY_REPORT, REPORTS, SOURCE, checked_source, episode, lock_output,
     raw_replay, require_passed_replay, sha256, source_splits, write_json,
@@ -17,9 +17,10 @@ from robomimic_can_replay import (
 
 
 ARM_AXES = ("x", "y", "z", "rx", "ry", "rz")
+XYZ_DEV = ("demo_18", "demo_109", "demo_123", "demo_129", "demo_135", "demo_147", "demo_196", "demo_197")
 
 
-def reconstruct(codec, actions, embodiment):
+def reconstruct(codec, actions, embodiment, *, clip=True):
     starting_steps = np.arange(0, len(actions), EXECUTE)
     indices = starting_steps[:, None] + np.arange(HORIZON)
     valid = indices < len(actions)
@@ -27,7 +28,8 @@ def reconstruct(codec, actions, embodiment):
     windows[valid] = codec_actions(actions)[indices[valid]]
     labels = checked_tokens(codec.encode(windows, embodiment_ids=embodiment, padding_mask=valid),
                             len(windows))
-    decoded = decoded_actions(codec, labels, embodiment)
+    decoded = decode_unclipped_actions(codec, labels, embodiment)
+    decoded = simulator_actions(decoded) if clip else recorded_actions(decoded)
     return decoded[:, :EXECUTE][valid[:, :EXECUTE]]
 
 
@@ -95,6 +97,92 @@ def summarize(rows, variant="decoded"):
                 delta_sr=(wins - losses) / len(rows))
 
 
+def calibrate_xyz_gain(raw, decoded):
+    raw_xyz = raw[:, :3].astype(np.float64)
+    decoded_xyz = decoded[:, :3].astype(np.float64)
+    energy = np.square(decoded_xyz).sum(axis=0)
+    if np.any(energy == 0):
+        raise ValueError("Cannot fit an xyz gain for a decoder channel with zero energy")
+    return np.maximum((raw_xyz * decoded_xyz).sum(axis=0) / energy, 0)
+
+
+def calibrated_commands(decoded, gain):
+    scaled = decoded.copy()
+    scaled[:, :3] *= gain
+    return simulator_actions(scaled)
+
+
+def calibration_rollouts(codec, embodiment, demos, env_meta, gain, report, phase, args):
+    bank = report[phase]
+    for i, name in enumerate(bank["selection"], 1):
+        actions, states, initial = episode(demos, name)
+        unclipped = reconstruct(codec, actions, embodiment, clip=False)
+        scaled = calibrated_commands(unclipped, gain)
+        variants = {"raw": actions}
+        if phase == "dev":
+            variants.update(xyz=actions.copy(), calibrated_xyz=actions.copy())
+            variants["xyz"][:, :3] = simulator_actions(unclipped)[:, :3]
+            variants["calibrated_xyz"][:, :3] = scaled[:, :3]
+        else:
+            variants["calibrated_full"] = scaled
+        outcomes = {key: raw_replay(env_meta, commands, states, initial, args.seed, args.state_atol)
+                    for key, commands in variants.items()}
+        bank["episodes"].append(dict(demo=name, **outcomes))
+        write_json(args.out, report)
+        status = ", ".join(f"{key}={int(row['success'])}" for key, row in outcomes.items())
+        print(f"{phase} {i}/{len(bank['selection'])} {name}: {status}", flush=True)
+
+
+def calibrate_xyz(codec, embodiment, demos, env_meta, split, report, args):
+    if not set(XYZ_DEV) <= set(split["train"]) or len(split["valid"]) != 20:
+        raise SystemExit("Expected the eight calibration dev scenes in train and 20 validation scenes")
+    train = [name for name in split["train"] if name not in XYZ_DEV]
+    if not train:
+        raise SystemExit("No training scenes remain to fit the xyz gains")
+    report.update(fit=dict(method="nonnegative_least_squares_no_intercept", selection=train),
+                  dev=dict(selection=list(XYZ_DEV), episodes=[]),
+                  validation=dict(selection=split["valid"], episodes=[]))
+    write_json(args.out, report)
+
+    recorded, decoded = [], []
+    for i, name in enumerate(train, 1):
+        actions = demos[name]["actions"][:]
+        recorded.append(actions)
+        decoded.append(reconstruct(codec, actions, embodiment, clip=False))
+        if i % 20 == 0 or i == len(train):
+            print(f"fit {i}/{len(train)} scenes", flush=True)
+    raw, reconstructed = np.concatenate(recorded), np.concatenate(decoded)
+    gain = calibrate_xyz_gain(raw, reconstructed)
+    before = arm_metrics(raw, simulator_actions(reconstructed))
+    after = arm_metrics(raw, calibrated_commands(reconstructed, gain))
+    report["fit"].update(steps=len(raw), gain=dict(zip(ARM_AXES[:3], gain.tolist())),
+                         rmse_before={axis: before[axis]["rmse"] for axis in ARM_AXES[:3]},
+                         rmse_after={axis: after[axis]["rmse"] for axis in ARM_AXES[:3]})
+    write_json(args.out, report)
+    print(f"xyz gains {report['fit']['gain']}", flush=True)
+
+    calibration_rollouts(codec, embodiment, demos, env_meta, gain, report, "dev", args)
+    dev_rows = report["dev"]["episodes"]
+    recovered = [row["demo"] for row in dev_rows if row["raw"]["success"]
+                 and not row["xyz"]["success"] and row["calibrated_xyz"]["success"]]
+    report["dev"].update(xyz=summarize(dev_rows, "xyz"), calibrated_xyz=summarize(dev_rows, "calibrated_xyz"),
+                         recovered=recovered)
+    report["validation"]["status"] = "pending" if recovered else "skipped_no_recoveries"
+    write_json(args.out, report)
+    print(f"dev recovered {len(recovered)}/{len(dev_rows)} scenes", flush=True)
+
+    if recovered:
+        calibration_rollouts(codec, embodiment, demos, env_meta, gain, report, "validation", args)
+        summary = summarize(report["validation"]["episodes"], "calibrated_full")
+        report["validation"].update(status="completed", summary=summary,
+                                    retained_at_least_16=(summary["raw_successes"] == 20
+                                                          and summary["retained_successes"] >= 16))
+        print(f"validation retained {summary['retained_successes']}/{summary['raw_successes']} raw successes", flush=True)
+    report["status"] = "completed"
+    write_json(args.out, report)
+    print(f"Saved {args.out}", flush=True)
+
+
 def run(args):
     write_json(args.out, {"status": "incomplete"})
 
@@ -116,13 +204,17 @@ def run(args):
     rows = []
     with checked_source(args.source, args.source_sha256) as (source, env_meta, digest):
         split, split_source = source_splits(source, args.seed)
-        indices = np.linspace(0, len(split["valid"]) - 1, min(args.count, len(split["valid"])), dtype=int)
-        names = [split["valid"][i] for i in indices]
         report = dict(status="incomplete", source_sha256=digest, replay=replay, fitcheck_sha256=sha256(args.fitcheck),
                       codec=fit["codec"], weights_sha256=weights_sha256, device=str(device),
                       gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
                       embodiment=fit["embodiment"], horizon=HORIZON, execute=EXECUTE,
-                      seed=args.seed, split_source=split_source, selection=names, episodes=rows)
+                      seed=args.seed, split_source=split_source)
+        if args.calibrate_xyz:
+            calibrate_xyz(codec, fit["embodiment"], source["data"], env_meta, split, report, args)
+            return
+        indices = np.linspace(0, len(split["valid"]) - 1, min(args.count, len(split["valid"])), dtype=int)
+        names = [split["valid"][i] for i in indices]
+        report.update(selection=names, episodes=rows)
         write_json(args.out, report)
         if args.arm_errors:
             analyze_arm(codec, fit["embodiment"], source["data"], names, report, args.out)
@@ -164,13 +256,16 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--hybrids", action="store_true", help="Also decode the arm and gripper separately")
     mode.add_argument("--arm-errors", action="store_true", help="Measure arm reconstruction errors without rollouts")
-    parser.add_argument("--count", type=int, default=20)
+    mode.add_argument("--calibrate-xyz", action="store_true", help="Fit three xyz gains on train and run paired replay")
+    parser.add_argument("--count", type=int, default=20, help="Scene limit for replay, hybrids or arm errors")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--state-atol", type=float, default=1e-6)
     args = parser.parse_args()
     if args.out is None:
-        if args.arm_errors:
+        if args.calibrate_xyz:
+            args.out = REPORTS / "codec_xyz_calibration.json"
+        elif args.arm_errors:
             args.out = REPORTS / "codec_arm_errors.json"
         elif args.hybrids:
             args.out = REPORTS / "codec_hybrids.json"

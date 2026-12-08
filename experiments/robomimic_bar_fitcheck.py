@@ -125,7 +125,7 @@ def label_cache(path, actions, labels, keys, contract):
     return cached
 
 
-def decoded_actions(codec, labels, embodiment):
+def decode_unclipped_actions(codec, labels, embodiment):
     actions, mask = codec.decode(labels.tolist(), embodiment_ids=embodiment)
     actions, mask = np.asarray(actions), np.asarray(mask)
     if (actions.ndim != 3 or actions.shape[0] != len(labels)
@@ -133,7 +133,11 @@ def decoded_actions(codec, labels, embodiment):
             or mask.ndim != 2 or mask.shape[0] != len(labels) or mask.shape[1] < HORIZON
             or not np.all(mask[:, :HORIZON])):
         raise ValueError(f"Codec returned invalid actions {actions.shape} or mask {mask.shape}")
-    return simulator_actions(actions[:, :HORIZON, :7])
+    return actions[:, :HORIZON, :7]
+
+
+def decoded_actions(codec, labels, embodiment):
+    return simulator_actions(decode_unclipped_actions(codec, labels, embodiment))
 
 
 def runtime(args, torch):
