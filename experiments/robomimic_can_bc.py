@@ -6,7 +6,13 @@ import json
 from pathlib import Path
 import re
 
-from robomimic_can_replay import CAMERAS, FULL, PROPRIO, REPORTS, sha256
+from robomimic_can_replay import CAMERAS, FULL, PROPRIO, REPORTS, as_text, lock_output, sha256, write_json
+
+
+GMM_NAME = "can_bc_rnn_gmm"
+RGB_KEYS = tuple(f"{camera}_image" for camera in CAMERAS)
+RGB_SIZE = 84
+RESIZE = "pillow_box"
 
 
 def verify_dataset(dataset, manifest):
@@ -27,19 +33,91 @@ def verify_dataset(dataset, manifest):
     return actual
 
 
-def training_config(args):
+def resize_rgb(frame):
+    import numpy as np
+    from PIL import Image
+
+    if frame.ndim != 3 or frame.shape[-1] != 3 or frame.dtype != np.uint8:
+        raise ValueError(f"Expected raw uint8 RGB, got {frame.shape} {frame.dtype}")
+    return np.asarray(Image.fromarray(frame).resize((RGB_SIZE, RGB_SIZE), Image.Resampling.BOX))
+
+
+def visual_dataset(source, digest):
+    import h5py
+    import numpy as np
+    from PIL import __version__ as pillow_version
+
+    path = source.with_name(f"{source.stem}_rgb{RGB_SIZE}.hdf5")
+    manifest = path.with_suffix(".json")
+    identity = dict(source_sha256=digest, image_size=RGB_SIZE, resize=RESIZE, pillow=pillow_version)
+    with lock_output(path):
+        if path.exists():
+            with h5py.File(path, "r") as f:
+                existing = json.loads(as_text(f.attrs.get("bc_rgb_conversion", "null")))
+            if existing != identity:
+                raise SystemExit(f"{path}: RGB dataset was made from a different source or resize recipe")
+            output_sha = sha256(path)
+            if manifest.exists():
+                report = json.loads(manifest.read_text(encoding="utf-8"))
+                if report["input"] != identity or report["dataset"]["sha256"] != output_sha:
+                    raise SystemExit(f"{path}: RGB dataset does not match its manifest")
+                return path, output_sha
+        else:
+            tmp = path.with_suffix(".hdf5.tmp")
+            print(f"Building {path} with both cameras at {RGB_SIZE} x {RGB_SIZE}", flush=True)
+            with h5py.File(source, "r") as original, h5py.File(tmp, "w") as reduced:
+                reduced.attrs.update(original.attrs)
+                reduced.attrs["bc_rgb_conversion"] = json.dumps(identity, sort_keys=True)
+                for key in original:
+                    if key != "data":
+                        original.copy(key, reduced)
+                data = reduced.create_group("data")
+                data.attrs.update(original["data"].attrs)
+                for name, episode in original["data"].items():
+                    demo = data.create_group(name)
+                    demo.attrs.update(episode.attrs)
+                    for key in episode:
+                        if key != "obs":
+                            episode.copy(key, demo)
+                    obs = demo.create_group("obs")
+                    obs.attrs.update(episode["obs"].attrs)
+                    for key, series in episode["obs"].items():
+                        if key in RGB_KEYS:
+                            frames = np.stack([resize_rgb(frame) for frame in series])
+                            out = obs.create_dataset(key, data=frames, chunks=(1, *frames.shape[1:]),
+                                                     compression="gzip", compression_opts=1)
+                            out.attrs.update(series.attrs)
+                        else:
+                            episode["obs"].copy(key, obs)
+            tmp.replace(path)
+            output_sha = sha256(path)
+        write_json(manifest, dict(status="completed", input=identity, dataset=dict(path=str(path.resolve()), sha256=output_sha)))
+    return path, output_sha
+
+
+def training_config(args, dataset):
     from robomimic.config import config_factory
 
     config = config_factory("bc")
+    gmm = args.preset == "visual-gmm"
+    if gmm:
+        from robomimic.scripts.generate_paper_configs import (
+            modify_bc_rnn_config_for_dataset, modify_config_for_default_image_exp,
+        )
+
+        modify_config_for_default_image_exp(config)
+        modify_bc_rnn_config_for_dataset(config, task_name="can", dataset_type="ph", hdf5_type="image")
     with config.values_unlocked():
-        config.train.data = str(args.dataset.resolve())
+        config.train.data = str(dataset.resolve())
         config.train.output_dir = str(args.output.resolve())
         config.train.seed = args.seed
-        config.train.num_data_workers = args.workers
-        config.train.batch_size = args.batch_size
-        config.train.num_epochs = 1 if args.smoke else 50
+        if args.workers is not None or not gmm:
+            config.train.num_data_workers = args.workers if args.workers is not None else 0
+        if args.batch_size is not None or not gmm:
+            config.train.batch_size = args.batch_size if args.batch_size is not None else 4
         config.train.seq_length = config.algo.rnn.horizon
-        config.train.pad_seq_length = False
+        if not gmm:
+            config.train.pad_seq_length = False
         config.train.hdf5_cache_mode = "low_dim"
         config.train.hdf5_load_next_obs = False
         config.train.hdf5_filter_key = "train"
@@ -47,17 +125,29 @@ def training_config(args):
 
         config.algo.rnn.enabled = True
         config.observation.modalities.obs.low_dim = list(PROPRIO)
-        config.observation.modalities.obs.rgb = [f"{camera}_image" for camera in CAMERAS]
-        config.experiment.name = "can_bc_rnn_smoke" if args.smoke else "can_bc_rnn"
+        config.observation.modalities.obs.rgb = list(RGB_KEYS)
+        config.experiment.name = GMM_NAME if gmm else "can_bc_rnn"
+        if args.smoke:
+            config.experiment.name += "_smoke"
         config.experiment.logging.terminal_output_to_txt = False
         config.experiment.validate = True
-        config.experiment.epoch_every_n_steps = 2 if args.smoke else 100
-        config.experiment.validation_epoch_every_n_steps = 1 if args.smoke else 20
         config.experiment.render_video = False
-        config.experiment.rollout.n = 1 if args.smoke else 20
-        config.experiment.rollout.rate = 1 if args.smoke else 10
-        config.experiment.rollout.horizon = 8 if args.smoke else 400
-        config.experiment.save.every_n_epochs = config.experiment.rollout.rate
+        if gmm:
+            # The fixed-bank evaluator resizes simulator frames before applying the checkpoint's crop.
+            config.experiment.rollout.enabled = False
+            if args.smoke:
+                config.train.num_epochs = 1
+                config.experiment.epoch_every_n_steps = 20
+                config.experiment.validation_epoch_every_n_steps = 2
+                config.experiment.save.every_n_epochs = 1
+        else:
+            config.train.num_epochs = 1 if args.smoke else 50
+            config.experiment.epoch_every_n_steps = 2 if args.smoke else 100
+            config.experiment.validation_epoch_every_n_steps = 1 if args.smoke else 20
+            config.experiment.rollout.n = 1 if args.smoke else 20
+            config.experiment.rollout.rate = 1 if args.smoke else 10
+            config.experiment.rollout.horizon = 8 if args.smoke else 400
+            config.experiment.save.every_n_epochs = config.experiment.rollout.rate
     config.lock()
     return config
 
@@ -67,13 +157,16 @@ def main():
     parser.add_argument("--dataset", type=Path, default=FULL)
     parser.add_argument("--manifest", type=Path, default=REPORTS / "full_dataset.json")
     parser.add_argument("--output", type=Path, default=FULL.parent / "bc_rnn")
+    parser.add_argument("--preset", choices=("pilot", "visual-gmm"), default="pilot",
+                        help="Use the 600 x 500 visual BC-RNN/GMM recipe with 84-pixel inputs")
     parser.add_argument("--device", default="cuda:0")
-    parser.add_argument("--batch-size", type=int, default=4)
-    parser.add_argument("--workers", type=int, default=0)
+    parser.add_argument("--batch-size", type=int)
+    parser.add_argument("--workers", type=int)
     parser.add_argument("--seed", type=int, default=1)
-    parser.add_argument("--smoke", action="store_true", help="Run two updates and one eight-step rollout")
+    parser.add_argument("--smoke", action="store_true",
+                        help="Run the legacy smoke or save a GMM checkpoint after 20 updates for rollout smoke")
     args = parser.parse_args()
-    if args.batch_size < 1 or args.workers < 0:
+    if (args.batch_size is not None and args.batch_size < 1) or (args.workers is not None and args.workers < 0):
         parser.error("--batch-size must be positive and --workers non-negative")
 
     import torch
@@ -88,7 +181,24 @@ def main():
 
     from robomimic.scripts.train import train
 
-    train(training_config(args), device)
+    dataset, dataset_sha = (visual_dataset(args.dataset, digest) if args.preset == "visual-gmm" else (args.dataset, digest))
+    config = training_config(args, dataset)
+    if args.preset == "visual-gmm":
+        report = args.output / f"{config.experiment.name}.json"
+        budget = config.train.num_epochs * config.experiment.epoch_every_n_steps
+        with lock_output(report):
+            if (args.output / config.experiment.name).exists():
+                raise SystemExit(f"{args.output}: use a fresh output directory for {config.experiment.name}")
+            run = dict(source_sha256=digest, dataset=str(dataset.resolve()), dataset_sha256=dataset_sha,
+                       device=str(device), gpu=torch.cuda.get_device_name(device), seed=args.seed, updates=budget,
+                       batch_size=config.train.batch_size, sequence_length=config.train.seq_length,
+                       epochs=config.train.num_epochs, updates_per_epoch=config.experiment.epoch_every_n_steps)
+            print(f"{config.experiment.name}: {budget} updates, batch {config.train.batch_size}", flush=True)
+            write_json(report, dict(run, status="incomplete"))
+            train(config, device)
+            write_json(report, dict(run, status="completed"))
+    else:
+        train(config, device)
 
 
 if __name__ == "__main__":

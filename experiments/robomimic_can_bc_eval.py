@@ -12,13 +12,39 @@ import time
 
 import numpy as np
 
+from robomimic_can_bc import GMM_NAME, RESIZE, RGB_KEYS, RGB_SIZE, resize_rgb
 from robomimic_can_replay import REPORTS, lock_output, robosuite_version, sha256, write_json
 
 
-def start_scene(checkpoint, seed):
+def start_scene(checkpoint, seed, raw_rgb=False):
     from robomimic.utils.file_utils import env_from_checkpoint
 
-    return seeded_scene(lambda: env_from_checkpoint(ckpt_dict=checkpoint)[0], seed)
+    def make_env():
+        env, _ = env_from_checkpoint(ckpt_dict=checkpoint)
+        if raw_rgb:
+            env.postprocess_visual_obs = False
+        return env
+
+    return seeded_scene(make_env, seed)
+
+
+class ResizedPolicy:
+    def __init__(self, policy):
+        self.policy = policy
+
+    def start_episode(self):
+        self.policy.start_episode()
+
+    def __call__(self, ob):
+        from robomimic.utils.obs_utils import process_obs
+
+        adapted = dict(ob)
+        for key in RGB_KEYS:
+            adapted[key] = process_obs(resize_rgb(ob[key]), obs_key=key)
+        action = self.policy(ob=adapted)
+        if action.shape != (7,) or not np.isfinite(action).all():
+            raise RuntimeError("Visual BC produced an invalid Can action")
+        return action
 
 
 @contextmanager
@@ -74,10 +100,19 @@ def evaluate(args):
     torch.set_num_threads(2)
 
     digest = sha256(args.checkpoint)
-    policy, checkpoint = policy_from_checkpoint(ckpt_path=str(args.checkpoint), device=device)
+    checkpoint = torch.load(args.checkpoint, map_location="cpu", weights_only=True)
     env_meta = checkpoint["env_metadata"]
     if env_meta["env_name"] != "PickPlaceCan" or checkpoint["algo_name"] != "bc":
         raise SystemExit("Expected a PickPlaceCan BC checkpoint")
+    name = json.loads(checkpoint["config"])["experiment"]["name"]
+    resized = name in (GMM_NAME, f"{GMM_NAME}_smoke")
+    if resized:
+        shapes = checkpoint["shape_metadata"]["all_shapes"]
+        if any(tuple(shapes[key]) != (3, RGB_SIZE, RGB_SIZE) for key in RGB_KEYS):
+            raise SystemExit("The GMM checkpoint must use 84 x 84 RGB inputs for both Can cameras")
+    policy, checkpoint = policy_from_checkpoint(ckpt_dict=checkpoint, device=device)
+    if resized:
+        policy = ResizedPolicy(policy)
     packages = {name: metadata.version(name) for name in ("robomimic", "robosuite", "mujoco", "torch")}
     if packages["robosuite"] != robosuite_version(env_meta):
         raise SystemExit("The installed robosuite version must match the checkpoint environment")
@@ -85,14 +120,16 @@ def evaluate(args):
     gpu = torch.cuda.get_device_name(device) if device.type == "cuda" else None
     plan = dict(checkpoint=str(args.checkpoint.resolve()), checkpoint_sha256=digest, seeds=seeds,
                 horizon=args.horizon, device=str(device), gpu=gpu, packages=packages)
+    if resized:
+        plan["rgb_resize"] = dict(size=RGB_SIZE, method=RESIZE, pillow=metadata.version("pillow"))
     report = read_report(args.out, plan)
     report["env_metadata"] = env_meta
     episodes = report["episodes"]
     signatures = {row["state_sha256"] for row in episodes}
     if not episodes:
-        with start_scene(checkpoint, seeds[0]) as (_, _, first_signature):
+        with start_scene(checkpoint, seeds[0], raw_rgb=resized) as (_, _, first_signature):
             pass
-        with start_scene(checkpoint, seeds[0]) as (_, _, repeat_signature):
+        with start_scene(checkpoint, seeds[0], raw_rgb=resized) as (_, _, repeat_signature):
             if repeat_signature != first_signature:
                 raise RuntimeError("The first seed produced different physics states in fresh environments")
         print(f"Seed {seeds[0]} matched in two fresh environments", flush=True)
@@ -103,9 +140,11 @@ def evaluate(args):
         for seed in seeds[len(episodes):]:
             started = time.monotonic()
             torch.manual_seed(seed)
-            with start_scene(checkpoint, seed) as (env, observation, signature):
+            with start_scene(checkpoint, seed, raw_rgb=resized) as (env, observation, signature):
                 if signature in signatures:
                     raise RuntimeError(f"Seed {seed} duplicated an earlier initial physics state")
+                if resized:
+                    torch.manual_seed(seed)
                 result = rollout(policy, env, observation, args.horizon)
             signatures.add(signature)
             successes += result["success"]
