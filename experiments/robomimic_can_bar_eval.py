@@ -139,47 +139,40 @@ def load_bar_models(args, train, weights):
     return model, processor, codec, device, dtype
 
 
-def evaluate(args):
-    import torch
+def evaluation_plan(bank, horizon, device, gpu, weights_sha, train_path, bc_sha, simulator_versions):
+    return dict(seeds=[row["seed"] for row in bank], horizon=horizon, device=str(device), gpu=gpu,
+                checkpoint_sha256=weights_sha, train_sha256=sha256(train_path), bc_report_sha256=bc_sha,
+                simulator_versions=simulator_versions)
+
+
+def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     from robomimic.utils import env_utils, obs_utils
-
-    train, weights = checked_bar_run(args.run)
-    bank, horizon, simulator_versions = reference_bank(args.bc_report, args.count, train["env_metadata"])
-    if args.max_steps is not None:
-        horizon = min(horizon, args.max_steps)
-
-    model, processor, codec, device, dtype = load_bar_models(args, train, weights)
-    policy = ChunkPolicy(model, processor, codec, train, device, dtype)
 
     obs_utils.initialize_obs_modality_mapping_from_dict({
         "low_dim": list(PROPRIO), "rgb": [f"{camera}_image" for camera in CAMERAS],
     })
 
     def make_env():
-        env = env_utils.create_env_from_metadata(env_meta=train["env_metadata"], render=False,
+        env = env_utils.create_env_from_metadata(env_meta=env_metadata, render=False,
                                                 render_offscreen=False, use_image_obs=True)
         env.postprocess_visual_obs = False
         return env
 
-    plan = dict(seeds=[row["seed"] for row in bank], horizon=horizon, device=str(device),
-                gpu=torch.cuda.get_device_name(device), checkpoint_sha256=sha256(weights),
-                train_sha256=sha256(args.run / "train.json"), bc_report_sha256=sha256(args.bc_report),
-                simulator_versions=simulator_versions)
-    report = read_report(args.out, plan)
+    report = read_report(out, plan)
     rows = report["episodes"]
     for previous, reference in zip(rows, bank):
         if previous["state_sha256"] != reference["state_sha256"]:
             raise SystemExit("An existing BAR replay starts from a different physical state")
-    write_json(args.out, report)
+    write_json(out, report)
     for reference in bank[len(rows):]:
         seed = reference["seed"]
         with seeded_scene(make_env, seed) as (env, obs, signature):
             if signature != reference["state_sha256"]:
                 raise RuntimeError(f"Seed {seed} does not reproduce the stored BC initial state")
-            result = rollout(policy, env, obs, horizon)
+            result = rollout(policy, env, obs, plan["horizon"])
         rows.append(dict(seed=seed, state_sha256=signature, bc_success=reference["success"],
                          chunk_ms=policy.chunk_ms, **result))
-        write_json(args.out, report)
+        write_json(out, report)
         print(f"{len(rows)}/{len(bank)} seed={seed} success={int(result['success'])} "
               f"steps={result['steps']} successes={sum(row['success'] for row in rows)}", flush=True)
 
@@ -187,12 +180,31 @@ def evaluate(args):
     latency = [ms for row in rows for ms in row["chunk_ms"]]
     report.update(status="completed", successes=successes, success_rate=successes / len(bank),
                   chunk_ms_p50=float(np.median(latency)), chunk_ms_p95=float(np.percentile(latency, 95)))
-    if args.max_steps is None:
+    if compare_bc:
         report.update(bc_successes=sum(row["bc_success"] for row in rows),
                       wins=sum(row["success"] and not row["bc_success"] for row in rows),
                       losses=sum(row["bc_success"] and not row["success"] for row in rows))
-    write_json(args.out, report)
-    print(f"BAR {successes}/{len(bank)}, SR {report['success_rate']:.1%}. Saved {args.out}", flush=True)
+    write_json(out, report)
+    print(f"BAR {successes}/{len(bank)}, SR {report['success_rate']:.1%}. Saved {out}", flush=True)
+    return report
+
+
+def evaluate(args):
+    import torch
+
+    train, weights = checked_bar_run(args.run)
+    if args.out.resolve() == weights.resolve():
+        raise SystemExit("Use a separate output path for the BAR evaluation report")
+    bank, horizon, simulator_versions = reference_bank(args.bc_report, args.count, train["env_metadata"])
+    if args.max_steps is not None:
+        horizon = min(horizon, args.max_steps)
+
+    model, processor, codec, device, dtype = load_bar_models(args, train, weights)
+    policy = ChunkPolicy(model, processor, codec, train, device, dtype)
+    plan = evaluation_plan(bank, horizon, device, torch.cuda.get_device_name(device),
+                           train["best"]["weights_sha256"], args.run / "train.json", sha256(args.bc_report),
+                           simulator_versions)
+    evaluate_policy(policy, train["env_metadata"], bank, plan, args.out, compare_bc=args.max_steps is None)
 
 
 def main():

@@ -2,8 +2,11 @@
 """Train a short Can/PH BAR pilot on tokens from the validated Can codec."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
+import random
+import shutil
 import sys
 
 import numpy as np
@@ -12,6 +15,9 @@ from robomimic_actions import EXECUTE, HORIZON, codec_actions
 from robomimic_bar_fitcheck import (
     BLOCKS, CODEC, POSITION_OFFSET, TOKENS, VOCAB, Windows, bar_inputs, bar_model,
     bar_processor, checked_tokens, decoded_actions, runtime, snapshot_file_hashes,
+)
+from robomimic_can_bar_eval import (
+    ChunkPolicy, checked_bar_run, evaluate_policy, evaluation_plan, reference_bank, restore_trainable,
 )
 from robomimic_can_codec_eval import codec_weight_hashes, load_trained_codec
 from robomimic_can_replay import FULL, REPORTS, ROOT, as_text, lock_output, sha256, write_json
@@ -91,7 +97,15 @@ def prepare(args):
     return windows, checkpoint, result
 
 
-def batch_loss(model, processor, windows, labels, split, index, device, dtype):
+def block_weighted_ce(logits, target, weights):
+    import torch.nn.functional as F
+
+    tokens = F.cross_entropy(logits.float().flatten(0, 1), target.flatten(), reduction="none")
+    blocks = tokens.view(len(target), BLOCKS, TOKENS // BLOCKS).mean(dim=(0, 2))
+    return (blocks * weights).sum() / weights.sum()
+
+
+def batch_loss(model, processor, windows, labels, split, index, device, dtype, block_weights=None):
     import torch
 
     _, prompts, images = windows.batch([windows.splits[split][index]])
@@ -99,9 +113,12 @@ def batch_loss(model, processor, windows, labels, split, index, device, dtype):
     target = torch.as_tensor(labels[split][index:index + 1], device=device)
     with torch.autocast("cuda", dtype=dtype):
         output = model(**inputs, labels=target, return_dict=True, random_position_offset=False)
-    if output.logits.shape != (1, TOKENS, VOCAB) or not torch.isfinite(output.loss):
+    if output.logits.shape != (1, TOKENS, VOCAB):
+        raise RuntimeError("BAR produced invalid logits")
+    loss = output.loss if block_weights is None else block_weighted_ce(output.logits, target, block_weights)
+    if not torch.isfinite(loss):
         raise RuntimeError("BAR produced invalid logits or a nonfinite loss")
-    return output.loss
+    return loss
 
 
 def save_trainable(model, path):
@@ -111,6 +128,36 @@ def save_trainable(model, path):
     tmp = path.with_suffix(".tmp")
     torch.save(state, tmp)
     tmp.replace(path)
+
+
+def continuation(parent_run, setup, dtype, backend):
+    parent, weights = checked_bar_run(parent_run)
+    fields = ("dataset_sha256", "episode_splits", "window_counts", "state_center", "state_scale", "image_size",
+              "env_metadata", "codec_weights_sha256", "embodiment")
+    if (any(parent[key] != setup[key] for key in fields)
+            or parent["vlm"]["files_sha256"] != setup["vlm"]["files_sha256"]
+            or parent["codec"]["config_sha256"] != setup["codec"]["config_sha256"]
+            or parent["backend"] != backend or parent["dtype"] != str(dtype)):
+        raise SystemExit("BAR continuation requires the same data, preprocessing, codec, VLM and precision")
+    cache = parent_run / "labels.npz"
+    if sha256(cache) != parent["labels_sha256"]:
+        raise SystemExit(f"{cache}: BAR label cache changed since the original training")
+    start = dict(step=parent["best"]["step"], checkpoint=str(weights.resolve()),
+                 weights_sha256=parent["best"]["weights_sha256"], train_sha256=sha256(parent_run / "train.json"),
+                 labels_sha256=parent["labels_sha256"])
+    return start, weights, cache
+
+
+def checkpoint_sr(policy, env_metadata, bank, plan, out):
+    import torch
+
+    python_rng, numpy_rng = random.getstate(), np.random.get_state()
+    try:
+        with torch.random.fork_rng(devices=[policy.device.index]):
+            return evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc=True)
+    finally:
+        random.setstate(python_rng)
+        np.random.set_state(numpy_rng)
 
 
 def train(args):
@@ -126,15 +173,45 @@ def train(args):
     torch.manual_seed(args.seed)
     device, dtype, backend = runtime(args, torch)
     windows, checkpoint, setup = prepare(args)
+    initial, initial_weights, parent_cache = None, None, None
+    if args.init_from_run is not None:
+        initial, initial_weights, parent_cache = continuation(args.init_from_run, setup, dtype, backend)
+        print(f"Warm start from {initial_weights} at step {initial['step']}; optimizer initialized anew", flush=True)
+    initial_step = initial["step"] if initial else 0
+    final_step = initial_step + args.steps
+    if args.checkpoint_sr_count:
+        bank, horizon, simulator_versions = reference_bank(args.bc_report, args.checkpoint_sr_count, setup["env_metadata"])
+        bc_sha = sha256(args.bc_report)
+    weights = np.asarray(args.block_loss_weights, dtype=np.float64)
+    block_weights = None if np.all(weights == weights[0]) else torch.as_tensor(weights / weights.max(),
+                                                                              dtype=torch.float32, device=device)
     report = dict(status="incomplete", **setup, device=str(device), gpu=torch.cuda.get_device_name(device),
                   dtype=str(dtype), backend=backend, seed=args.seed, steps=args.steps, lr=args.lr,
-                  accumulation=args.accumulate, evaluations=[])
+                  initial_step=initial_step, final_step=final_step, initial_checkpoint=initial,
+                  accumulation=args.accumulate, block_loss_weights=args.block_loss_weights, fp16_skipped_updates=0,
+                  evaluations=[])
+    if args.checkpoint_every:
+        report.update(checkpoint_every=args.checkpoint_every, checkpoint_sr_count=args.checkpoint_sr_count,
+                      checkpoints=[])
     write_json(report_path, report)
     codec = ActionCodec.from_pretrained(str(checkpoint)).to(device=device, dtype=torch.float32).eval()
-    labels = make_labels(codec, args.dataset, windows, setup["embodiment"], args.out / "labels.npz")
-    report["labels_sha256"] = sha256(args.out / "labels.npz")
+    cache = args.out / "labels.npz"
+    if parent_cache is None:
+        labels = make_labels(codec, args.dataset, windows, setup["embodiment"], cache)
+    else:
+        shutil.copyfile(parent_cache, cache)
+        if sha256(cache) != initial["labels_sha256"]:
+            raise SystemExit("The source BAR label cache changed while being copied")
+        with np.load(cache, allow_pickle=False) as saved:
+            labels = {split: checked_tokens(saved[split], len(keys)) for split, keys in windows.splits.items()}
+        print(f"Reused verified BAR labels from {parent_cache}", flush=True)
+    report["labels_sha256"] = sha256(cache)
     processor = bar_processor(setup["vlm"]["snapshot"])
     model = bar_model(setup["vlm"]["snapshot"], device, dtype, backend)
+    if initial_weights is not None:
+        restore_trainable(model, initial_weights)
+    if args.checkpoint_sr_count:
+        policy = ChunkPolicy(model, processor, codec, setup, device, dtype)
     params = [value for value in model.parameters() if value.requires_grad]
     optimizer = torch.optim.AdamW(params, lr=args.lr)
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=dtype == torch.float16)
@@ -145,13 +222,17 @@ def train(args):
     write_json(report_path, report)
 
     best = float("inf")
-    step, skipped = 0, 0
+    step, skipped = initial_step, 0
+    batches_sha = hashlib.sha256()
+    loss_name = "CE" if block_weights is None else "weighted CE"
     torch.cuda.reset_peak_memory_stats(device)
-    while step < args.steps:
+    while step < final_step:
         optimizer.zero_grad(set_to_none=True)
         losses = []
-        for index in rng.integers(train_count, size=args.accumulate):
-            loss = batch_loss(model, processor, windows, labels, "train", index, device, dtype)
+        if skipped == 0:
+            batch_indices = rng.integers(train_count, size=args.accumulate, dtype=np.int64)
+        for index in batch_indices:
+            loss = batch_loss(model, processor, windows, labels, "train", index, device, dtype, block_weights)
             scaler.scale(loss / args.accumulate).backward()
             losses.append(loss.detach())
         scaler.unscale_(optimizer)
@@ -161,18 +242,22 @@ def train(args):
                 raise RuntimeError("BAR gradients are nonfinite")
             scaler.update(new_scale=scaler.get_scale() / 2)
             skipped += 1
+            report["fp16_skipped_updates"] += 1
             print(f"Skipped FP16 update at step {step + 1}; scale={scaler.get_scale()}", flush=True)
             continue
         if not norm:
             raise RuntimeError("BAR received zero gradients")
         scaler.step(optimizer)
         scaler.update()
+        batches_sha.update(batch_indices.astype("<i8", copy=False).tobytes())
         skipped = 0
         step += 1
-        if step <= 4 or step % 20 == 0 or step == args.steps:
-            print(f"train {step}/{args.steps}: CE={float(torch.stack(losses).mean()):.5f}, grad={float(norm):.4f}", flush=True)
+        update = step - initial_step
+        if update <= 4 or update % 20 == 0 or step == final_step:
+            print(f"train {step}/{final_step}: {loss_name}={float(torch.stack(losses).mean()):.5f}, grad={float(norm):.4f}",
+                  flush=True)
 
-        if step == min(4, args.steps):
+        if update == min(4, args.steps):
             model.eval()
             _, prompts, images = windows.batch([windows.splits["valid"][val_indices[0]]])
             inputs = bar_inputs(processor, prompts, images, device, dtype)
@@ -185,23 +270,55 @@ def train(args):
             model.train()
             model.vlm.vision_model.eval()
 
-        if step % args.eval_every == 0 or step == args.steps:
+        milestone = args.checkpoint_every and (update % args.checkpoint_every == 0 or step == final_step)
+        if milestone or update % args.eval_every == 0 or step == final_step:
+            optimizer.zero_grad(set_to_none=True)
             model.eval()
             with torch.no_grad():
                 ce = [batch_loss(model, processor, windows, labels, "valid", i, device, dtype) for i in val_indices]
             score = float(torch.stack(ce).mean())
             report["evaluations"].append(dict(step=step, valid_ce=score))
             print(f"valid {step}: CE={score:.5f}", flush=True)
+            path = args.out / "bar_weights.pt"
+            if milestone:
+                checkpoint_dir = args.out / "checkpoints" / f"step_{step:06d}"
+                checkpoint_dir.mkdir(parents=True)
+                path = checkpoint_dir / path.name
+            if milestone or score < best:
+                save_trainable(model, path)
+                record = dict(step=step, valid_ce=score, weights=str(path.relative_to(args.out)),
+                              weights_sha256=sha256(path))
             if score < best:
                 best = score
-                path = args.out / "bar_weights.pt"
-                save_trainable(model, path)
-                report["best"] = dict(step=step, valid_ce=score, weights=path.name, weights_sha256=sha256(path))
+                report["best"] = record
+            if milestone:
+                snapshot_path = checkpoint_dir / "train.json"
+                shutil.copyfile(cache, checkpoint_dir / cache.name)
+                snapshot = dict(report, status="completed", final_step=step, steps=update,
+                                best=dict(record, weights=path.name), train_batches_sha256=batches_sha.hexdigest(),
+                                peak_allocated_gib=torch.cuda.max_memory_allocated(device) / 2**30)
+                snapshot.pop("checkpoints")
+                write_json(snapshot_path, snapshot)
+                checkpoint_row = dict(record, run=str(checkpoint_dir.relative_to(args.out)))
+                report["checkpoints"].append(checkpoint_row)
+                print(f"Saved checkpoint at step {step} to {checkpoint_dir}", flush=True)
             write_json(report_path, report)
+            if milestone and args.checkpoint_sr_count:
+                sr_path = checkpoint_dir / f"replay_bc{len(bank)}.json"
+                plan = evaluation_plan(bank, horizon, device, report["gpu"], record["weights_sha256"],
+                                       snapshot_path, bc_sha, simulator_versions)
+                with lock_output(sr_path):
+                    result = checkpoint_sr(policy, setup["env_metadata"], bank, plan, sr_path)
+                checkpoint_row.update(successes=result["successes"], scenes=len(bank), success_rate=result["success_rate"],
+                                      wins=result["wins"], losses=result["losses"], replay=str(sr_path.relative_to(args.out)))
+                write_json(report_path, report)
+                print(f"Checkpoint {step}: SR {result['success_rate']:.1%} ({result['successes']}/{len(bank)}), "
+                      f"W/L {result['wins']}/{result['losses']}", flush=True)
             model.train()
             model.vlm.vision_model.eval()
 
-    report.update(status="completed", peak_allocated_gib=torch.cuda.max_memory_allocated(device) / 2**30)
+    report.update(status="completed", train_batches_sha256=batches_sha.hexdigest(),
+                  peak_allocated_gib=torch.cuda.max_memory_allocated(device) / 2**30)
     write_json(report_path, report)
     print(f"Best BAR step {report['best']['step']}. Saved {report_path}", flush=True)
 
@@ -214,11 +331,19 @@ def main():
     parser.add_argument("--manifest", type=Path, default=REPORTS / "full_dataset.json")
     parser.add_argument("--base-fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
     parser.add_argument("--out", type=Path, default=ROOT / "bar_can_pilot")
+    parser.add_argument("--init-from-run", type=Path, help="Warm-start from the best checkpoint of a completed BAR run")
     parser.add_argument("--device", default="cuda:0")
-    parser.add_argument("--steps", type=int, default=400)
+    parser.add_argument("--steps", type=int, default=400, help="Number of optimizer updates in this run")
     parser.add_argument("--accumulate", type=int, default=4)
+    parser.add_argument("--block-loss-weights", nargs=BLOCKS, type=float, default=[1.0] * BLOCKS,
+                        help="Relative CE weights for the three token blocks during training")
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--val-windows", type=int, default=32)
+    parser.add_argument("--checkpoint-every", type=int, default=0,
+                        help="Save each interval and the final checkpoint, regardless of validation CE")
+    parser.add_argument("--checkpoint-sr-count", type=int, default=0,
+                        help="Evaluate each saved checkpoint on this many starts from the BC bank")
+    parser.add_argument("--bc-report", type=Path, default=REPORTS / "bc_rnn_epoch50_dev50.json")
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=101)
     args = parser.parse_args()
@@ -226,6 +351,10 @@ def main():
     if (not args.device.startswith("cuda:") or min(args.steps, args.accumulate, args.eval_every, args.val_windows) < 1
             or not np.isfinite(args.lr) or args.lr <= 0):
         parser.error("Expected an explicit CUDA device and positive training settings")
+    if any(not np.isfinite(weight) or weight <= 0 for weight in args.block_loss_weights):
+        parser.error("Block loss weights must be positive and finite")
+    if min(args.checkpoint_every, args.checkpoint_sr_count) < 0 or (args.checkpoint_sr_count and not args.checkpoint_every):
+        parser.error("Checkpoint settings must be nonnegative, and SR evaluation requires --checkpoint-every")
     if args.codec_replay is None:
         args.codec_replay = args.codec_run / "replay_valid.json"
     with lock_output(args.out / "train.json"):
