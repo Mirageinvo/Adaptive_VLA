@@ -100,13 +100,14 @@ def reference_bank(path, count, env_meta):
     return rows[:count], reference["plan"]["horizon"], reference_environment(reference, env_meta)
 
 
-def checked_bar_run(run):
+def checked_bar_run(run, *, vlm_snapshot=None, codec_snapshot=None):
     train_path = run / "train.json"
     train = json.loads(train_path.read_text(encoding="utf-8"))
     if train.get("status") != "completed":
         raise SystemExit(f"{train_path}: BAR training is incomplete")
     weights = run / train["best"]["weights"]
-    vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
+    vlm_path = vlm_snapshot if vlm_snapshot is not None else Path(train["vlm"]["snapshot"])
+    codec_path = codec_snapshot if codec_snapshot is not None else Path(train["codec"]["snapshot"])
     vlm_files = train["vlm"].get("files_sha256")
     if not vlm_files:
         raise SystemExit(f"{train_path}: vlm.files_sha256 was not recorded at training time. "

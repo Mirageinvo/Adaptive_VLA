@@ -8,6 +8,7 @@ from pathlib import Path
 import random
 import shutil
 import sys
+import time
 
 import numpy as np
 
@@ -86,12 +87,14 @@ def prepare(args):
         env_meta = json.loads(as_text(data["data"].attrs["env_args"]))
     previous = json.loads(args.base_fitcheck.read_text(encoding="utf-8"))
     vlm = previous["vlm"]
-    vlm_files = snapshot_file_hashes(Path(vlm["snapshot"]))
+    vlm_path = (args.vlm_snapshot or Path(vlm["snapshot"])).resolve()
+    vlm_files = snapshot_file_hashes(vlm_path)
     if previous.get("passed") is not True or vlm_files.get("config.json") != vlm["config_sha256"]:
         raise SystemExit("The VLM snapshot does not match the passed BAR fitcheck")
     result = dict(dataset_sha256=windows.digests["can"], env_metadata=env_meta, image_size=source["image_size"],
                   codec=fit["codec"], codec_weights_sha256=weights, embodiment=fit["embodiment"],
-                  codec_replay_sha256=sha256(args.codec_replay), vlm=dict(vlm, files_sha256=vlm_files),
+                  codec_replay_sha256=sha256(args.codec_replay),
+                  vlm=dict(vlm, snapshot=str(vlm_path), files_sha256=vlm_files),
                   state_center=windows.center.tolist(),
                   state_scale=windows.scale.tolist(), episode_splits=split, window_counts={k: len(v) for k, v in windows.splits.items()})
     return windows, checkpoint, result
@@ -131,7 +134,8 @@ def save_trainable(model, path):
 
 
 def continuation(parent_run, setup, dtype, backend):
-    parent, weights = checked_bar_run(parent_run)
+    parent, weights = checked_bar_run(parent_run, vlm_snapshot=Path(setup["vlm"]["snapshot"]),
+                                      codec_snapshot=Path(setup["codec"]["snapshot"]))
     fields = ("dataset_sha256", "episode_splits", "window_counts", "state_center", "state_scale", "image_size",
               "env_metadata", "codec_weights_sha256", "embodiment")
     if (any(parent[key] != setup[key] for key in fields)
@@ -226,6 +230,7 @@ def train(args):
     batches_sha = hashlib.sha256()
     loss_name = "CE" if block_weights is None else "weighted CE"
     torch.cuda.reset_peak_memory_stats(device)
+    training_started = time.monotonic()
     while step < final_step:
         optimizer.zero_grad(set_to_none=True)
         losses = []
@@ -256,6 +261,9 @@ def train(args):
         if update <= 4 or update % 20 == 0 or step == final_step:
             print(f"train {step}/{final_step}: {loss_name}={float(torch.stack(losses).mean()):.5f}, grad={float(norm):.4f}",
                   flush=True)
+        if update == 200:
+            print(f"BAR throughput: {update / (time.monotonic() - training_started):.3f} updates/s "
+                  f"over the first {update} updates", flush=True)
 
         if update == min(4, args.steps):
             model.eval()
@@ -317,9 +325,12 @@ def train(args):
             model.train()
             model.vlm.vision_model.eval()
 
-    report.update(status="completed", train_batches_sha256=batches_sha.hexdigest(),
+    training_seconds = time.monotonic() - training_started
+    report.update(status="completed", train_batches_sha256=batches_sha.hexdigest(), training_seconds=training_seconds,
+                  updates_per_second=args.steps / training_seconds,
                   peak_allocated_gib=torch.cuda.max_memory_allocated(device) / 2**30)
     write_json(report_path, report)
+    print(f"BAR throughput: {report['updates_per_second']:.3f} updates/s over {args.steps} updates", flush=True)
     print(f"Best BAR step {report['best']['step']}. Saved {report_path}", flush=True)
 
 
@@ -330,6 +341,7 @@ def main():
     parser.add_argument("--dataset", type=Path, default=FULL)
     parser.add_argument("--manifest", type=Path, default=REPORTS / "full_dataset.json")
     parser.add_argument("--base-fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
+    parser.add_argument("--vlm-snapshot", type=Path, help="Local copy of the VLM snapshot recorded by the fitcheck")
     parser.add_argument("--out", type=Path, default=ROOT / "bar_can_pilot")
     parser.add_argument("--init-from-run", type=Path, help="Warm-start from the best checkpoint of a completed BAR run")
     parser.add_argument("--device", default="cuda:0")
