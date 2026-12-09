@@ -18,13 +18,14 @@ from robomimic_bar_fitcheck import (
 )
 from robomimic_can_bc_eval import read_report, rollout, seeded_scene
 from robomimic_can_codec_eval import codec_weight_hashes
-from robomimic_can_replay import CAMERAS, PROPRIO, REPORTS, lock_output, sha256, write_json
+from robomimic_can_replay import CAMERAS, PROPRIO, REPORTS, lock_output, robosuite_version, sha256, write_json
 
 
 class ChunkPolicy:
     def __init__(self, model, processor, codec, train, device, dtype):
         self.model, self.processor, self.codec = model, processor, codec
         self.device, self.dtype = device, dtype
+        self.task = train.get("task", "can")
         self.embodiment = train["embodiment"]
         self.center = np.asarray(train["state_center"], dtype=np.float32)
         self.scale = np.asarray(train["state_scale"], dtype=np.float32)
@@ -44,7 +45,7 @@ class ChunkPolicy:
             frames = [np.asarray(ob[f"{key}_image"]) for key in CAMERAS]
             if any(frame.shape != (self.image_size, self.image_size, 3) or frame.dtype != np.uint8 for frame in frames):
                 raise ValueError("BAR expects raw RGB frames in the same format as the training HDF5")
-            prompts = [bar_prompt("can", state, self.center, self.scale)]
+            prompts = [bar_prompt(self.task, state, self.center, self.scale)]
             images = [[Image.fromarray(frame) for frame in frames]]
             inputs = bar_inputs(self.processor, prompts, images, self.device, self.dtype)
             with torch.no_grad(), torch.autocast("cuda", dtype=self.dtype):
@@ -98,6 +99,13 @@ def reference_bank(path, count, env_meta):
             or len({row["state_sha256"] for row in rows}) != len(rows) or count > len(rows)):
         raise SystemExit(f"{path}: expected a completed BC comparison bank with at least {count} scenes")
     return rows[:count], reference["plan"]["horizon"], reference_environment(reference, env_meta)
+
+
+def seeded_bank(seed_start, count, env_meta):
+    packages = {name: metadata.version(name) for name in ("robomimic", "robosuite", "mujoco")}
+    if packages["robosuite"] != robosuite_version(env_meta):
+        raise SystemExit("The installed robosuite version must match the checkpoint environment")
+    return [dict(seed=seed) for seed in range(seed_start, seed_start + count)], 400, packages
 
 
 def checked_bar_run(run, *, vlm_snapshot=None, codec_snapshot=None):
@@ -162,17 +170,23 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     report = read_report(out, plan)
     rows = report["episodes"]
     for previous, reference in zip(rows, bank):
-        if previous["state_sha256"] != reference["state_sha256"]:
+        if "state_sha256" in reference and previous["state_sha256"] != reference["state_sha256"]:
             raise SystemExit("An existing BAR replay starts from a different physical state")
+    signatures = {row["state_sha256"] for row in rows}
     write_json(out, report)
     for reference in bank[len(rows):]:
         seed = reference["seed"]
         with seeded_scene(make_env, seed) as (env, obs, signature):
-            if signature != reference["state_sha256"]:
+            if "state_sha256" in reference and signature != reference["state_sha256"]:
                 raise RuntimeError(f"Seed {seed} does not reproduce the stored BC initial state")
+            if signature in signatures:
+                raise RuntimeError(f"Seed {seed} duplicated an earlier initial physics state")
             result = rollout(policy, env, obs, plan["horizon"])
-        rows.append(dict(seed=seed, state_sha256=signature, bc_success=reference["success"],
-                         chunk_ms=policy.chunk_ms, **result))
+        signatures.add(signature)
+        episode = dict(seed=seed, state_sha256=signature, chunk_ms=policy.chunk_ms, **result)
+        if "success" in reference:
+            episode["bc_success"] = reference["success"]
+        rows.append(episode)
         write_json(out, report)
         print(f"{len(rows)}/{len(bank)} seed={seed} success={int(result['success'])} "
               f"steps={result['steps']} successes={sum(row['success'] for row in rows)}", flush=True)
@@ -196,22 +210,30 @@ def evaluate(args):
     train, weights = checked_bar_run(args.run)
     if args.out.resolve() == weights.resolve():
         raise SystemExit("Use a separate output path for the BAR evaluation report")
-    bank, horizon, simulator_versions = reference_bank(args.bc_report, args.count, train["env_metadata"])
+    if args.seed_start is None:
+        bank, horizon, simulator_versions = reference_bank(args.bc_report, args.count, train["env_metadata"])
+        bc_sha = sha256(args.bc_report)
+    else:
+        bank, horizon, simulator_versions = seeded_bank(args.seed_start, args.count, train["env_metadata"])
+        bc_sha = None
     if args.max_steps is not None:
         horizon = min(horizon, args.max_steps)
 
     model, processor, codec, device, dtype = load_bar_models(args, train, weights)
     policy = ChunkPolicy(model, processor, codec, train, device, dtype)
     plan = evaluation_plan(bank, horizon, device, torch.cuda.get_device_name(device),
-                           train["best"]["weights_sha256"], args.run / "train.json", sha256(args.bc_report),
+                           train["best"]["weights_sha256"], args.run / "train.json", bc_sha,
                            simulator_versions)
-    evaluate_policy(policy, train["env_metadata"], bank, plan, args.out, compare_bc=args.max_steps is None)
+    evaluate_policy(policy, train["env_metadata"], bank, plan, args.out,
+                    compare_bc=bc_sha is not None and args.max_steps is None)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--run", required=True, type=Path)
-    parser.add_argument("--bc-report", type=Path, default=REPORTS / "bc_rnn_epoch50_dev50.json")
+    bank = parser.add_mutually_exclusive_group()
+    bank.add_argument("--bc-report", type=Path, default=REPORTS / "bc_rnn_epoch50_dev50.json")
+    bank.add_argument("--seed-start", type=int, help="Evaluate fresh starts without a BC comparison report")
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--count", type=int, default=50)
@@ -220,6 +242,8 @@ def main():
     args.profile = "v100"
     if not args.device.startswith("cuda:") or args.count < 1 or (args.max_steps is not None and args.max_steps < 1):
         parser.error("Expected an explicit CUDA device and positive rollout settings")
+    if args.seed_start is not None and not 0 <= args.seed_start <= 2**32 - args.count:
+        parser.error("Rollout seeds must fit in the uint32 range")
     if args.out.resolve() in {args.bc_report.resolve(), (args.run / "train.json").resolve(),
                               (args.run / "bar_weights.pt").resolve(), (args.run / "labels.npz").resolve()}:
         parser.error("Use a separate output path for the BAR evaluation report")

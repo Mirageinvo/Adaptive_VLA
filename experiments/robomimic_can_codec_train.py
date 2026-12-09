@@ -9,8 +9,10 @@ import numpy as np
 
 from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions
 from robomimic_bar_fitcheck import BLOCKS, CODEC, TOKENS, VOCAB, checked_tokens, decoded_actions
-from robomimic_can_codec_eval import XYZ_DEV, codec_weight_hashes, load_trained_codec
-from robomimic_can_replay import CAN_SHA256, ROOT, SOURCE, checked_source, lock_output, sha256, source_splits, write_json
+from robomimic_can_codec_eval import codec_dev_scenes, codec_weight_hashes, load_trained_codec
+from robomimic_can_replay import (
+    CAN_SHA256, ROOT, SQUARE_ROOT, SQUARE_SHA256, TASK_ENVS, checked_source, lock_output, sha256, source_splits, write_json,
+)
 
 
 def action_windows(demos, names, stride):
@@ -76,15 +78,18 @@ def train(args):
             raise SystemExit("CUDA is unavailable in the robomimic environment")
         torch.cuda.set_device(device)
 
-    with checked_source(args.source, args.source_sha256) as (source, _, digest):
+    with checked_source(args.source, args.source_sha256, args.task) as (source, env_meta, digest):
+        if env_meta["env_kwargs"]["control_freq"] != 20:
+            raise SystemExit("Expected the 20 Hz action contract")
         split, split_source = source_splits(source, args.split_seed)
-        if not set(XYZ_DEV) <= set(split["train"]):
+        dev = codec_dev_scenes(args.task, split["train"], args.split_seed)
+        if not set(dev) <= set(split["train"]):
             raise SystemExit("The eight dev scenes must belong to the source train split")
-        fit_names = [name for name in split["train"] if name not in XYZ_DEV]
+        fit_names = [name for name in split["train"] if name not in dev]
         if not fit_names:
             raise SystemExit("No fitting scenes remain after excluding dev")
         fit_windows, fit_masks = action_windows(source["data"], fit_names, stride=1)
-        dev_windows, dev_masks = action_windows(source["data"], XYZ_DEV, stride=EXECUTE)
+        dev_windows, dev_masks = action_windows(source["data"], dev, stride=EXECUTE)
     fit_targets = torch.from_numpy(fit_windows).to(device)
     fit_valid = torch.from_numpy(fit_masks).to(device)
 
@@ -96,7 +101,7 @@ def train(args):
     init_count = 0
     if args.init_from_run is None:
         config = ActionCodecConfig(
-            embodiment_config={"can_ph_20hz": dict(action_dim=7, freq=20, duration=1)},
+            embodiment_config={f"{args.task}_ph_20hz": dict(action_dim=7, freq=20, duration=1)},
             n_tokens=TOKENS, n_quantizers=BLOCKS, vq_type="rvq", vq_codebook_size=VOCAB,
             vq_quantizer_dropout=0, vq_threshold_ema_dead_code=0.1,
         )
@@ -111,7 +116,7 @@ def train(args):
     else:
         parent, checkpoint = load_trained_codec(args.init_from_run, digest)
         if (parent["embodiment"] != 0 or parent["split_seed"] != args.split_seed
-                or parent["train"] != fit_names or parent["dev"] != list(XYZ_DEV)
+                or parent["train"] != fit_names or parent["dev"] != dev
                 or parent["validation"] != split["valid"]):
             raise SystemExit("The initial codec must use the same Can scene split and embodiment")
         codec = ActionCodec.from_pretrained(str(checkpoint)).to(device=device, dtype=torch.float32)
@@ -125,15 +130,15 @@ def train(args):
     codec.train()
     optimizer = torch.optim.AdamW(codec.parameters(), lr=args.lr)
     final_step = initial_step + args.steps
-    report = dict(status="incomplete", source_sha256=digest, action_contract=CONTRACT, horizon=HORIZON,
+    report = dict(status="incomplete", task=args.task, source_sha256=digest, action_contract=CONTRACT, horizon=HORIZON,
                   execute=EXECUTE, embodiment=0, seed=args.seed, split_seed=args.split_seed, split_source=split_source,
-                  fit=fit_names, dev=list(XYZ_DEV), validation=split["valid"], fit_windows=len(fit_windows),
+                  fit=fit_names, dev=dev, validation=split["valid"], fit_windows=len(fit_windows),
                   dev_windows=len(dev_windows), codebook_init_windows=init_count, device=str(device),
                   batch_size=args.batch_size, steps=args.steps, initial_step=initial_step, final_step=final_step,
                   initial_checkpoint=initial,
                   lr=args.lr, selection_metric="dev_rmse_8", evaluations=[])
     write_json(report_path, report)
-    print(f"Can codec: {len(fit_names)} train scenes, {len(XYZ_DEV)} dev scenes, {len(fit_windows)} train windows", flush=True)
+    print(f"{args.task} codec: {len(fit_names)} train scenes, {len(dev)} dev scenes, {len(fit_windows)} train windows", flush=True)
 
     best_score = float("inf")
     for update_number in range(1, args.steps + 1):
@@ -167,9 +172,10 @@ def train(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=SOURCE)
-    parser.add_argument("--source-sha256", default=CAN_SHA256)
-    parser.add_argument("--out", type=Path, default=ROOT / "codec_can_s0")
+    parser.add_argument("--task", choices=TASK_ENVS, default="can")
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--source-sha256")
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--init-from-run", type=Path, help="Warm-start from the best checkpoint of a completed codec run")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--batch-size", type=int, default=128)
@@ -179,6 +185,10 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--split-seed", type=int, default=101)
     args = parser.parse_args()
+    root = SQUARE_ROOT if args.task == "square" else ROOT
+    args.source = args.source or root / "source/demo_v15.hdf5"
+    args.source_sha256 = args.source_sha256 or (SQUARE_SHA256 if args.task == "square" else CAN_SHA256)
+    args.out = args.out or root / f"codec_{args.task}_s0"
     if min(args.steps, args.eval_every, args.batch_size) < 1 or not np.isfinite(args.lr) or args.lr <= 0:
         parser.error("Expected positive steps, evaluation interval, batch size and learning rate")
     with lock_output(args.out / "train.json"):

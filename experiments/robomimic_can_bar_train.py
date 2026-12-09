@@ -18,10 +18,10 @@ from robomimic_bar_fitcheck import (
     bar_processor, checked_tokens, decoded_actions, runtime, snapshot_file_hashes,
 )
 from robomimic_can_bar_eval import (
-    ChunkPolicy, checked_bar_run, evaluate_policy, evaluation_plan, reference_bank, restore_trainable,
+    ChunkPolicy, checked_bar_run, evaluate_policy, evaluation_plan, reference_bank, restore_trainable, seeded_bank,
 )
 from robomimic_can_codec_eval import codec_weight_hashes, load_trained_codec
-from robomimic_can_replay import FULL, REPORTS, ROOT, as_text, lock_output, sha256, write_json
+from robomimic_can_replay import REPORTS, ROOT, SQUARE_REPORTS, SQUARE_ROOT, TASK_ENVS, lock_output, sha256, source_metadata, write_json
 
 
 def approved_codec(run, replay_path, source_sha):
@@ -76,22 +76,22 @@ def prepare(args):
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     source = manifest["input"]
-    windows = Windows({"can": args.dataset}, source["seed"])
-    if manifest.get("status") != "completed" or manifest["dataset"]["sha256"] != windows.digests["can"]:
-        raise SystemExit("The visual HDF5 does not match a completed Can conversion")
+    windows = Windows({args.task: args.dataset}, source["seed"])
+    if manifest.get("status") != "completed" or manifest["dataset"]["sha256"] != windows.digests[args.task]:
+        raise SystemExit("The visual HDF5 does not match a completed conversion")
     fit, checkpoint, weights = approved_codec(args.codec_run, args.codec_replay, source["source_sha256"])
-    split = windows.episode_splits["can"]
+    split = windows.episode_splits[args.task]
     if (split["valid"] != fit["validation"] or set(split["train"]) != set(fit["train"]) | set(fit["dev"])):
         raise SystemExit("The visual HDF5 episode split differs from the codec source")
     with h5py.File(args.dataset, "r") as data:
-        env_meta = json.loads(as_text(data["data"].attrs["env_args"]))
+        env_meta = source_metadata(data, args.task)
     previous = json.loads(args.base_fitcheck.read_text(encoding="utf-8"))
     vlm = previous["vlm"]
     vlm_path = (args.vlm_snapshot or Path(vlm["snapshot"])).resolve()
     vlm_files = snapshot_file_hashes(vlm_path)
     if previous.get("passed") is not True or vlm_files.get("config.json") != vlm["config_sha256"]:
         raise SystemExit("The VLM snapshot does not match the passed BAR fitcheck")
-    result = dict(dataset_sha256=windows.digests["can"], env_metadata=env_meta, image_size=source["image_size"],
+    result = dict(task=args.task, dataset_sha256=windows.digests[args.task], env_metadata=env_meta, image_size=source["image_size"],
                   codec=fit["codec"], codec_weights_sha256=weights, embodiment=fit["embodiment"],
                   codec_replay_sha256=sha256(args.codec_replay),
                   vlm=dict(vlm, snapshot=str(vlm_path), files_sha256=vlm_files),
@@ -138,7 +138,8 @@ def continuation(parent_run, setup, dtype, backend):
                                       codec_snapshot=Path(setup["codec"]["snapshot"]))
     fields = ("dataset_sha256", "episode_splits", "window_counts", "state_center", "state_scale", "image_size",
               "env_metadata", "codec_weights_sha256", "embodiment")
-    if (any(parent[key] != setup[key] for key in fields)
+    if (parent.get("task", "can") != setup.get("task", "can")
+            or any(parent[key] != setup[key] for key in fields)
             or parent["vlm"]["files_sha256"] != setup["vlm"]["files_sha256"]
             or parent["codec"]["config_sha256"] != setup["codec"]["config_sha256"]
             or parent["backend"] != backend or parent["dtype"] != str(dtype)):
@@ -152,13 +153,13 @@ def continuation(parent_run, setup, dtype, backend):
     return start, weights, cache
 
 
-def checkpoint_sr(policy, env_metadata, bank, plan, out):
+def checkpoint_sr(policy, env_metadata, bank, plan, out, compare_bc):
     import torch
 
     python_rng, numpy_rng = random.getstate(), np.random.get_state()
     try:
         with torch.random.fork_rng(devices=[policy.device.index]):
-            return evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc=True)
+            return evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc=compare_bc)
     finally:
         random.setstate(python_rng)
         np.random.set_state(numpy_rng)
@@ -184,8 +185,12 @@ def train(args):
     initial_step = initial["step"] if initial else 0
     final_step = initial_step + args.steps
     if args.checkpoint_sr_count:
-        bank, horizon, simulator_versions = reference_bank(args.bc_report, args.checkpoint_sr_count, setup["env_metadata"])
-        bc_sha = sha256(args.bc_report)
+        if args.sr_seed_start is None:
+            bank, horizon, simulator_versions = reference_bank(args.bc_report, args.checkpoint_sr_count, setup["env_metadata"])
+            bc_sha = sha256(args.bc_report)
+        else:
+            bank, horizon, simulator_versions = seeded_bank(args.sr_seed_start, args.checkpoint_sr_count, setup["env_metadata"])
+            bc_sha = None
     weights = np.asarray(args.block_loss_weights, dtype=np.float64)
     block_weights = None if np.all(weights == weights[0]) else torch.as_tensor(weights / weights.max(),
                                                                               dtype=torch.float32, device=device)
@@ -197,6 +202,8 @@ def train(args):
     if args.checkpoint_every:
         report.update(checkpoint_every=args.checkpoint_every, checkpoint_sr_count=args.checkpoint_sr_count,
                       checkpoints=[])
+        if args.sr_seed_start is not None:
+            report["sr_seed_start"] = args.sr_seed_start
     write_json(report_path, report)
     codec = ActionCodec.from_pretrained(str(checkpoint)).to(device=device, dtype=torch.float32).eval()
     cache = args.out / "labels.npz"
@@ -312,16 +319,23 @@ def train(args):
                 print(f"Saved checkpoint at step {step} to {checkpoint_dir}", flush=True)
             write_json(report_path, report)
             if milestone and args.checkpoint_sr_count:
-                sr_path = checkpoint_dir / f"replay_bc{len(bank)}.json"
+                sr_name = f"replay_bc{len(bank)}.json" if bc_sha is not None else f"replay_dev{len(bank)}.json"
+                sr_path = checkpoint_dir / sr_name
                 plan = evaluation_plan(bank, horizon, device, report["gpu"], record["weights_sha256"],
                                        snapshot_path, bc_sha, simulator_versions)
                 with lock_output(sr_path):
-                    result = checkpoint_sr(policy, setup["env_metadata"], bank, plan, sr_path)
+                    result = checkpoint_sr(policy, setup["env_metadata"], bank, plan, sr_path, compare_bc=bc_sha is not None)
                 checkpoint_row.update(successes=result["successes"], scenes=len(bank), success_rate=result["success_rate"],
-                                      wins=result["wins"], losses=result["losses"], replay=str(sr_path.relative_to(args.out)))
+                                      replay=str(sr_path.relative_to(args.out)))
+                if bc_sha is None:
+                    for start, episode in zip(bank, result["episodes"]):
+                        start["state_sha256"] = episode["state_sha256"]
+                    pair = ""
+                else:
+                    checkpoint_row.update(wins=result["wins"], losses=result["losses"])
+                    pair = f", W/L {result['wins']}/{result['losses']}"
                 write_json(report_path, report)
-                print(f"Checkpoint {step}: SR {result['success_rate']:.1%} ({result['successes']}/{len(bank)}), "
-                      f"W/L {result['wins']}/{result['losses']}", flush=True)
+                print(f"Checkpoint {step}: SR {result['success_rate']:.1%} ({result['successes']}/{len(bank)}){pair}", flush=True)
             model.train()
             model.vlm.vision_model.eval()
 
@@ -336,13 +350,14 @@ def train(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--task", choices=TASK_ENVS, default="can")
     parser.add_argument("--codec-run", required=True, type=Path)
     parser.add_argument("--codec-replay", type=Path)
-    parser.add_argument("--dataset", type=Path, default=FULL)
-    parser.add_argument("--manifest", type=Path, default=REPORTS / "full_dataset.json")
+    parser.add_argument("--dataset", type=Path)
+    parser.add_argument("--manifest", type=Path)
     parser.add_argument("--base-fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
     parser.add_argument("--vlm-snapshot", type=Path, help="Local copy of the VLM snapshot recorded by the fitcheck")
-    parser.add_argument("--out", type=Path, default=ROOT / "bar_can_pilot")
+    parser.add_argument("--out", type=Path)
     parser.add_argument("--init-from-run", type=Path, help="Warm-start from the best checkpoint of a completed BAR run")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--steps", type=int, default=400, help="Number of optimizer updates in this run")
@@ -353,12 +368,17 @@ def main():
     parser.add_argument("--val-windows", type=int, default=32)
     parser.add_argument("--checkpoint-every", type=int, default=0,
                         help="Save each interval and the final checkpoint, regardless of validation CE")
-    parser.add_argument("--checkpoint-sr-count", type=int, default=0,
-                        help="Evaluate each saved checkpoint on this many starts from the BC bank")
-    parser.add_argument("--bc-report", type=Path, default=REPORTS / "bc_rnn_epoch50_dev50.json")
+    parser.add_argument("--checkpoint-sr-count", type=int, default=0, help="Number of starts per SR evaluation")
+    bank = parser.add_mutually_exclusive_group()
+    bank.add_argument("--bc-report", type=Path, default=REPORTS / "bc_rnn_epoch50_dev50.json")
+    bank.add_argument("--sr-seed-start", type=int, help="Evaluate fresh starts without a BC comparison report")
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=101)
     args = parser.parse_args()
+    root, reports = (SQUARE_ROOT, SQUARE_REPORTS) if args.task == "square" else (ROOT, REPORTS)
+    args.dataset = args.dataset or root / "full_image.hdf5"
+    args.manifest = args.manifest or reports / "full_dataset.json"
+    args.out = args.out or root / f"bar_{args.task}_pilot"
     args.profile = "v100"
     if (not args.device.startswith("cuda:") or min(args.steps, args.accumulate, args.eval_every, args.val_windows) < 1
             or not np.isfinite(args.lr) or args.lr <= 0):
@@ -367,6 +387,10 @@ def main():
         parser.error("Block loss weights must be positive and finite")
     if min(args.checkpoint_every, args.checkpoint_sr_count) < 0 or (args.checkpoint_sr_count and not args.checkpoint_every):
         parser.error("Checkpoint settings must be nonnegative, and SR evaluation requires --checkpoint-every")
+    if args.sr_seed_start is not None and (
+        not args.checkpoint_sr_count or not 0 <= args.sr_seed_start <= 2**32 - args.checkpoint_sr_count
+    ):
+        parser.error("--sr-seed-start requires a positive SR count and uint32 seeds")
     if args.codec_replay is None:
         args.codec_replay = args.codec_run / "replay_valid.json"
     with lock_output(args.out / "train.json"):

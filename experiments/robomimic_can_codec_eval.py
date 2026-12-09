@@ -2,6 +2,7 @@
 """Play recorded and ActionCodec-reconstructed Can/PH commands on paired starts."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -11,13 +12,22 @@ import numpy as np
 from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions, recorded_actions, simulator_actions
 from robomimic_bar_fitcheck import CODEC, checked_tokens, decode_unclipped_actions
 from robomimic_can_replay import (
-    CAN_SHA256, MINI, REPLAY_REPORT, REPORTS, SOURCE, checked_source, episode, lock_output,
+    CAN_SHA256, REPORTS, ROOT, SQUARE_REPORTS, SQUARE_ROOT, SQUARE_SHA256, TASK_ENVS, checked_source, episode, lock_output,
     raw_replay, require_passed_replay, sha256, source_splits, write_json,
 )
 
 
 ARM_AXES = ("x", "y", "z", "rx", "ry", "rz")
 XYZ_DEV = ("demo_18", "demo_109", "demo_123", "demo_129", "demo_135", "demo_147", "demo_196", "demo_197")
+
+
+def codec_dev_scenes(task, train_names, seed):
+    if task == "can":
+        return list(XYZ_DEV)
+    ranked = sorted(train_names, key=lambda name: hashlib.sha256(f"{task}|{seed}|{name}".encode()).digest())
+    if len(ranked) <= len(XYZ_DEV):
+        raise SystemExit("Square needs more than eight training demonstrations for the codec split")
+    return ranked[:len(XYZ_DEV)]
 
 
 def reconstruct(codec, actions, embodiment, *, clip=True):
@@ -228,12 +238,15 @@ def run(args):
     weights_sha256 = codec_weight_hashes(path)
     codec = ActionCodec.from_pretrained(str(path)).to(device=device, dtype=torch.float32).eval()
     rows = []
-    with checked_source(args.source, args.source_sha256) as (source, env_meta, digest):
+    with checked_source(args.source, args.source_sha256, args.task) as (source, env_meta, digest):
         split, split_source = source_splits(source, fit.get("split_seed", args.seed))
         if args.codec_run is not None:
-            if (fit["dev"] != list(XYZ_DEV) or fit["validation"] != split["valid"]
-                    or set(fit["train"]) != set(split["train"]) - set(XYZ_DEV)):
+            dev = codec_dev_scenes(args.task, split["train"], fit["split_seed"])
+            if (fit["dev"] != dev or fit["validation"] != split["valid"]
+                    or set(fit["train"]) != set(split["train"]) - set(dev)):
                 raise SystemExit("The codec training split does not match this source")
+        else:
+            dev = list(XYZ_DEV)
         report = dict(status="incomplete", source_sha256=digest, replay=replay,
                       codec=fit["codec"], weights_sha256=weights_sha256, device=str(device),
                       gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
@@ -244,7 +257,7 @@ def run(args):
         if args.calibrate_xyz:
             calibrate_xyz(codec, fit["embodiment"], source["data"], env_meta, split, report, args)
             return
-        bank = list(XYZ_DEV) if args.eval_split == "dev" else split["valid"]
+        bank = dev if args.eval_split == "dev" else split["valid"]
         if args.eval_split == "dev" and not set(bank) <= set(split["train"]):
             raise SystemExit("The eight dev scenes must belong to the source train split")
         indices = np.linspace(0, len(bank) - 1, min(args.count, len(bank)), dtype=int)
@@ -284,10 +297,11 @@ def run(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, default=SOURCE)
-    parser.add_argument("--source-sha256", default=CAN_SHA256)
-    parser.add_argument("--replay-report", type=Path, default=REPLAY_REPORT)
-    parser.add_argument("--mini", type=Path, default=MINI)
+    parser.add_argument("--task", choices=TASK_ENVS, default="can")
+    parser.add_argument("--source", type=Path)
+    parser.add_argument("--source-sha256")
+    parser.add_argument("--replay-report", type=Path)
+    parser.add_argument("--mini", type=Path)
     source = parser.add_mutually_exclusive_group()
     source.add_argument("--fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
     source.add_argument("--codec-run", type=Path, help="Directory of a completed Can codec training run")
@@ -302,6 +316,14 @@ def main():
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--state-atol", type=float, default=1e-6)
     args = parser.parse_args()
+    square = args.task == "square"
+    root, reports = (SQUARE_ROOT, SQUARE_REPORTS) if square else (ROOT, REPORTS)
+    args.source = args.source or root / "source/demo_v15.hdf5"
+    args.source_sha256 = args.source_sha256 or (SQUARE_SHA256 if square else CAN_SHA256)
+    args.replay_report = args.replay_report or reports / "replay.json"
+    args.mini = args.mini or root / "mini_image.hdf5"
+    if args.task == "square" and (args.codec_run is None or args.calibrate_xyz):
+        parser.error("Use a trained Square codec via --codec-run for Square replay")
     if args.out is None:
         if args.codec_run is not None:
             parser.error("--codec-run requires a report path via --out")

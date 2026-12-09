@@ -23,6 +23,10 @@ REPLAY_REPORT = REPORTS / "replay.json"
 MINI = ROOT / "mini_image.hdf5"
 FULL = ROOT / "full_image.hdf5"
 CAN_SHA256 = "86961df85af1b9c6b9d4182a3755a8a4db6d0660cd550e45cca1f7accdb6d73d"
+SQUARE_SHA256 = "3d9d6cadfa9395c5b368c029582dd73f1d4f699c1d82f78f0875e9bded61e596"
+TASK_ENVS = {"can": "PickPlaceCan", "square": "NutAssemblySquare"}
+SQUARE_ROOT = ROOT.with_name("square_ph_v15")
+SQUARE_REPORTS = REPORTS.with_name("square_ph_v15")
 CAMERAS = ("agentview", "robot0_eye_in_hand")
 PROPRIO = ("robot0_eef_pos", "robot0_eef_quat", "robot0_gripper_qpos")
 PREFIX = (0, 4, 8)
@@ -37,10 +41,10 @@ def as_text(value):
     return value.decode("utf-8") if isinstance(value, bytes) else str(value)
 
 
-def source_metadata(dataset):
+def source_metadata(dataset, task="can"):
     env = json.loads(as_text(dataset["data"].attrs["env_args"]))
-    if env["env_name"] != "PickPlaceCan":
-        raise SystemExit(f"Expected PickPlaceCan, got {env['env_name']}")
+    if env["env_name"] != TASK_ENVS[task]:
+        raise SystemExit(f"Expected {TASK_ENVS[task]}, got {env['env_name']}")
     return env
 
 
@@ -52,14 +56,14 @@ def robosuite_version(env):
 
 
 @contextmanager
-def checked_source(path, expected_sha256):
+def checked_source(path, expected_sha256, task="can"):
     import h5py
 
     digest = sha256(path)
     if digest != expected_sha256:
         raise SystemExit(f"{path}: SHA-256 mismatch ({digest})")
     with h5py.File(path, "r") as f:
-        env_meta = source_metadata(f)
+        env_meta = source_metadata(f, task)
         requested = robosuite_version(env_meta)
         installed = metadata.version("robosuite")
         if installed != requested:
@@ -320,7 +324,7 @@ def show_metadata(args):
     import h5py
 
     with h5py.File(args.source, "r") as f:
-        env_meta = source_metadata(f)
+        env_meta = source_metadata(f, args.task)
     if args.version_only:
         print(robosuite_version(env_meta))
     else:
@@ -333,7 +337,7 @@ def run(args):
 
     import numpy as np
 
-    with checked_source(args.source, args.source_sha256) as (f, env_meta, digest):
+    with checked_source(args.source, args.source_sha256, args.task) as (f, env_meta, digest):
         demos = sorted(f["data"], key=lambda name: int(name.rsplit("_", maxsplit=1)[1]))
         split, split_source = read_masks(f, demos, args.seed)
         if len(split["train"]) < args.mini_count - 1:
@@ -399,7 +403,7 @@ def convert(args):
     if len(outputs) != 2 or outputs & protected:
         raise SystemExit("The full dataset and its manifest need separate output files")
     with (lock_output(args.out), lock_output(report),
-          checked_source(args.source, args.source_sha256) as (f, env_meta, digest)):
+          checked_source(args.source, args.source_sha256, args.task) as (f, env_meta, digest)):
         split, split_source = source_splits(f, args.seed)
         identity = dict(source_sha256=digest, split=split, split_source=split_source,
                         image_size=args.image_size, cameras=list(CAMERAS), seed=args.seed,
@@ -422,7 +426,7 @@ def convert(args):
             print(f"{args.out}: verified existing full dataset", flush=True)
         else:
             write_json(report, dict(manifest, status="incomplete"))
-            print(f"Converting Can/PH: {len(split['train'])} train, {len(split['valid'])} valid", flush=True)
+            print(f"Converting {args.task}/PH: {len(split['train'])} train, {len(split['valid'])} valid", flush=True)
             steps = export_images(args.out, f, env_meta, split, args.seed, args.image_size, digest, identity)
             output_sha256 = sha256(args.out)
         manifest["dataset"]["sha256"] = output_sha256
@@ -434,7 +438,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     sub = parser.add_subparsers(required=True)
     inspect = sub.add_parser("metadata", help="Read env_args with only h5py installed")
-    inspect.add_argument("--source", type=Path, default=SOURCE)
+    inspect.add_argument("--source", type=Path)
     inspect.add_argument("--version-only", action="store_true")
     inspect.set_defaults(handler=show_metadata)
     begin = sub.add_parser("begin", help="Invalidate a prior replay before starting setup")
@@ -445,10 +449,10 @@ def main():
     check.add_argument("--dataset", type=Path, default=MINI)
     check.set_defaults(handler=verify)
     replay = sub.add_parser("run", help="Replay raw actions, compare fresh starts and convert a mini dataset")
-    replay.add_argument("--source", type=Path, default=SOURCE)
-    replay.add_argument("--source-sha256", default=CAN_SHA256)
-    replay.add_argument("--reports", type=Path, default=REPORTS)
-    replay.add_argument("--mini", type=Path, default=MINI)
+    replay.add_argument("--source", type=Path)
+    replay.add_argument("--source-sha256")
+    replay.add_argument("--reports", type=Path)
+    replay.add_argument("--mini", type=Path)
     replay.add_argument("--replay-count", type=int, default=10)
     replay.add_argument("--mini-count", type=int, choices=(2, 3), default=3)
     replay.add_argument("--image-size", type=int, default=224)
@@ -456,16 +460,29 @@ def main():
     replay.add_argument("--seed", type=int, default=101)
     replay.set_defaults(handler=run)
     full = sub.add_parser("convert", help="Export the full Can/PH image dataset after replay")
-    full.add_argument("--source", type=Path, default=SOURCE)
-    full.add_argument("--source-sha256", default=CAN_SHA256)
-    full.add_argument("--replay-report", type=Path, default=REPLAY_REPORT)
-    full.add_argument("--mini", type=Path, default=MINI)
-    full.add_argument("--out", type=Path, default=FULL)
-    full.add_argument("--reports", type=Path, default=REPORTS)
+    full.add_argument("--source", type=Path)
+    full.add_argument("--source-sha256")
+    full.add_argument("--replay-report", type=Path)
+    full.add_argument("--mini", type=Path)
+    full.add_argument("--out", type=Path)
+    full.add_argument("--reports", type=Path)
     full.add_argument("--image-size", type=int, default=224)
     full.add_argument("--seed", type=int, default=101)
     full.set_defaults(handler=convert)
+    for command in (inspect, replay, full):
+        command.add_argument("--task", choices=TASK_ENVS, default="can")
     args = parser.parse_args()
+    if args.handler in (run, convert, show_metadata):
+        square = args.task == "square"
+        root, reports = (SQUARE_ROOT, SQUARE_REPORTS) if square else (ROOT, REPORTS)
+        args.source = args.source or root / "source/demo_v15.hdf5"
+        if args.handler in (run, convert):
+            args.source_sha256 = args.source_sha256 or (SQUARE_SHA256 if square else CAN_SHA256)
+            args.reports = args.reports or reports
+            args.mini = args.mini or root / "mini_image.hdf5"
+        if args.handler is convert:
+            args.replay_report = args.replay_report or reports / "replay.json"
+            args.out = args.out or root / "full_image.hdf5"
     if args.handler is run and (args.replay_count < args.mini_count or args.image_size <= 0 or args.state_atol < 0):
         parser.error("Expected replay-count >= mini-count, positive image size and nonnegative state tolerance")
     if args.handler is convert and args.image_size <= 0:

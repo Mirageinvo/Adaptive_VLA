@@ -85,9 +85,10 @@ def diagnose(args):
     train, weights = checked_bar_run(args.run)
     if args.out.resolve() == weights.resolve():
         raise SystemExit("Use a separate output path for the BAR diagnostic report")
-    windows = Windows({"can": args.dataset}, train["seed"])
+    task = train.get("task", "can")
+    windows = Windows({task: args.dataset}, train["seed"])
     cache_path = args.run / "labels.npz"
-    if (windows.digests["can"] != train["dataset_sha256"] or windows.episode_splits["can"] != train["episode_splits"]
+    if (windows.digests[task] != train["dataset_sha256"] or windows.episode_splits[task] != train["episode_splits"]
             or sha256(cache_path) != train["labels_sha256"]):
         raise SystemExit("BAR diagnostics require the frozen HDF5, episode split and label cache from training")
     windows.center = np.asarray(train["state_center"], dtype=np.float32)
