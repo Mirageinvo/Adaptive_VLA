@@ -101,17 +101,26 @@ def mark_replay_started(report):
     write_json(report, {"passed": False, "status": "incomplete"})
 
 
-def require_passed_replay(report, dataset, *, source_sha256=None):
+def raw_success(row):
+    return row["success"] and row["executed_steps"] == row["recorded_steps"]
+
+
+def require_passed_replay(report, dataset, *, source_sha256=None, task="can"):
     """Bind the fitcheck input to a completed replay through its content hash."""
     try:
         payload = report.read_bytes()
         result = json.loads(payload)
     except (OSError, ValueError) as exc:
-        raise SystemExit(f"{report}: cannot read the Can replay report: {exc}") from exc
+        raise SystemExit(f"{report}: cannot read the replay report: {exc}") from exc
     if not isinstance(result, dict) or result.get("passed") is not True:
         raise SystemExit(f"{report}: current replay has not passed")
     if source_sha256 is not None and result.get("source_sha256") != source_sha256:
         raise SystemExit(f"{report}: replay belongs to a different raw dataset")
+    if task == "square" or result.get("source_sha256") == SQUARE_SHA256:
+        validation = result.get("validation_raw", {})
+        if (result.get("fresh_prefix_bitwise") is not True or len(validation) != 20
+                or not all(raw_success(row) for row in validation.values())):
+            raise SystemExit(f"{report}: Square needs all 20 raw validation successes and a matching fresh prefix")
     mini = result.get("mini")
     expected = mini.get("sha256") if isinstance(mini, dict) else None
     if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
@@ -122,8 +131,10 @@ def require_passed_replay(report, dataset, *, source_sha256=None):
         raise SystemExit(f"{dataset}: cannot read the replay mini dataset: {exc}") from exc
     if actual != expected:
         raise SystemExit(f"{dataset}: SHA-256 does not match the passed replay in {report}")
-    return dict(report=str(report.resolve()), report_sha256=hashlib.sha256(payload).hexdigest(),
-                mini_sha256=expected)
+    evidence = dict(report=str(report.resolve()), report_sha256=hashlib.sha256(payload).hexdigest(), mini_sha256=expected)
+    if task == "square" or result.get("source_sha256") == SQUARE_SHA256:
+        evidence["validation"] = list(validation)
+    return evidence
 
 
 def read_masks(dataset, demos, seed):
@@ -359,10 +370,19 @@ def run(args):
             split_source=split_source, split=split, mini_split=chosen))
         replay = dict(raw={}, prefix={}, passed=False, status="incomplete",
                       source_sha256=digest, state_atol=args.state_atol)
-        for name in selected:
+        validation = split["valid"] if args.task == "square" else []
+        if args.task == "square":
+            if len(validation) != 20:
+                raise SystemExit("Square needs 20 validation demonstrations for the replay check")
+            replay["validation_raw"] = {}
+        selected_set = set(selected)
+        for name in dict.fromkeys([*selected, *validation]):
             actions, states, initial = episode(f["data"], name)
             row = raw_replay(env_meta, actions, states, initial, args.seed, args.state_atol)
-            replay["raw"][name] = row
+            if name in selected_set:
+                replay["raw"][name] = row
+            if name in validation:
+                replay["validation_raw"][name] = row
             write_json(report, replay)
             print(f"raw {name}: {row['executed_steps']}/{row['recorded_steps']}, success={row['success']}, "
                   f"first_success_step={row['first_success_step']}", flush=True)
@@ -373,10 +393,15 @@ def run(args):
         replay["prefix"][name] = prefix_audit(env_meta, actions, initial, args.seed, args.image_size)
         fresh = replay["prefix"][name]["fresh_fresh"]
         fresh_ok = all(v["bitwise"] for step in fresh.values() for v in step.values())
-        raw_ok = all(row["success"] and row["executed_steps"] == row["recorded_steps"]
-                     for row in replay["raw"].values())
         replay.update(raw_successes=sum(r["success"] for r in replay["raw"].values()),
                       fresh_prefix_bitwise=fresh_ok)
+        if args.task == "square":
+            required = replay["validation_raw"]
+            replay["validation_raw_successes"] = sum(map(raw_success, required.values()))
+            print(f"Square validation raw replay: {replay['validation_raw_successes']}/20", flush=True)
+        else:
+            required = replay["raw"]
+        raw_ok = all(map(raw_success, required.values()))
         write_json(report, replay)
         export_images(args.mini, f, env_meta, chosen, args.seed, args.image_size, digest)
         replay.update(mini={"path": str(args.mini.resolve()), "sha256": sha256(args.mini)},
@@ -389,14 +414,14 @@ def run(args):
 
 
 def verify(args):
-    evidence = require_passed_replay(args.report, args.dataset)
+    evidence = require_passed_replay(args.report, args.dataset, task=args.task)
     print(f"{args.dataset}: SHA-256 {evidence['mini_sha256']} matches the passed replay")
 
 
 def convert(args):
     import h5py
 
-    auth = require_passed_replay(args.replay_report, args.mini, source_sha256=args.source_sha256)
+    auth = require_passed_replay(args.replay_report, args.mini, source_sha256=args.source_sha256, task=args.task)
     report = args.reports / "full_dataset.json"
     protected = {p.resolve() for p in (args.source, args.mini, args.replay_report)}
     outputs = {args.out.resolve(), report.resolve()}
@@ -405,6 +430,8 @@ def convert(args):
     with (lock_output(args.out), lock_output(report),
           checked_source(args.source, args.source_sha256, args.task) as (f, env_meta, digest)):
         split, split_source = source_splits(f, args.seed)
+        if args.task == "square" and set(auth["validation"]) != set(split["valid"]):
+            raise SystemExit("Square replay did not cover the conversion validation split")
         identity = dict(source_sha256=digest, split=split, split_source=split_source,
                         image_size=args.image_size, cameras=list(CAMERAS), seed=args.seed,
                         robosuite=robosuite_version(env_meta), mujoco=metadata.version("mujoco"))
@@ -447,6 +474,7 @@ def main():
     check = sub.add_parser("verify", help="Verify that a mini dataset came from a passed replay")
     check.add_argument("--report", type=Path, default=REPLAY_REPORT)
     check.add_argument("--dataset", type=Path, default=MINI)
+    check.add_argument("--task", choices=TASK_ENVS, default="can")
     check.set_defaults(handler=verify)
     replay = sub.add_parser("run", help="Replay raw actions, compare fresh starts and convert a mini dataset")
     replay.add_argument("--source", type=Path)

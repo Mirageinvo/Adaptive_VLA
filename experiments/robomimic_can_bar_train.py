@@ -38,7 +38,7 @@ def approved_codec(run, replay_path, source_sha):
             or result.get("embodiment") != fit["embodiment"] or result.get("horizon") != HORIZON
             or result.get("execute") != EXECUTE or summary.get("raw_successes") != 20
             or summary.get("retained_successes", 0) < 16):
-        raise SystemExit(f"{replay_path}: expected the selected Can codec to retain at least 16 of 20 raw successes")
+        raise SystemExit(f"{replay_path}: expected the selected codec to retain at least 16 of 20 raw successes")
     return fit, checkpoint, weights
 
 
@@ -71,6 +71,24 @@ def make_labels(codec, path, windows, embodiment, out):
     return labels
 
 
+def verified_vlm(fitcheck, snapshot, reference):
+    previous = json.loads(fitcheck.read_text(encoding="utf-8"))
+    vlm = previous["vlm"]
+    vlm_path = (snapshot or Path(vlm["snapshot"])).resolve()
+    vlm_files = snapshot_file_hashes(vlm_path)
+    if previous.get("passed") is not True or vlm_files.get("config.json") != vlm["config_sha256"]:
+        raise SystemExit("The VLM snapshot does not match the passed BAR fitcheck")
+    info = dict(vlm, snapshot=str(vlm_path), files_sha256=vlm_files)
+    if reference is not None:
+        payload = reference.read_bytes()
+        source = json.loads(payload)
+        if (source.get("status") != "completed" or source.get("task", "can") != "can"
+                or source.get("vlm", {}).get("files_sha256") != vlm_files):
+            raise SystemExit(f"{reference}: the VLM weights, processor and tokenizer must match the completed Can run")
+        info["reference_train_sha256"] = hashlib.sha256(payload).hexdigest()
+    return info
+
+
 def prepare(args):
     import h5py
 
@@ -85,16 +103,10 @@ def prepare(args):
         raise SystemExit("The visual HDF5 episode split differs from the codec source")
     with h5py.File(args.dataset, "r") as data:
         env_meta = source_metadata(data, args.task)
-    previous = json.loads(args.base_fitcheck.read_text(encoding="utf-8"))
-    vlm = previous["vlm"]
-    vlm_path = (args.vlm_snapshot or Path(vlm["snapshot"])).resolve()
-    vlm_files = snapshot_file_hashes(vlm_path)
-    if previous.get("passed") is not True or vlm_files.get("config.json") != vlm["config_sha256"]:
-        raise SystemExit("The VLM snapshot does not match the passed BAR fitcheck")
     result = dict(task=args.task, dataset_sha256=windows.digests[args.task], env_metadata=env_meta, image_size=source["image_size"],
                   codec=fit["codec"], codec_weights_sha256=weights, embodiment=fit["embodiment"],
                   codec_replay_sha256=sha256(args.codec_replay),
-                  vlm=dict(vlm, snapshot=str(vlm_path), files_sha256=vlm_files),
+                  vlm=verified_vlm(args.base_fitcheck, args.vlm_snapshot, args.vlm_reference),
                   state_center=windows.center.tolist(),
                   state_scale=windows.scale.tolist(), episode_splits=split, window_counts={k: len(v) for k, v in windows.splits.items()})
     return windows, checkpoint, result
@@ -191,6 +203,18 @@ def train(args):
         else:
             bank, horizon, simulator_versions = seeded_bank(args.sr_seed_start, args.checkpoint_sr_count, setup["env_metadata"])
             bc_sha = None
+            if args.init_from_run is not None:
+                prior_sr = args.init_from_run / f"replay_dev{len(bank)}.json"
+                if prior_sr.is_file():
+                    previous = json.loads(prior_sr.read_text(encoding="utf-8"))
+                    plan = previous["plan"]
+                    if previous["status"] == "completed" and plan["seeds"] == [row["seed"] for row in bank]:
+                        if (plan["checkpoint_sha256"] != initial["weights_sha256"]
+                                or plan["horizon"] != horizon or plan["simulator_versions"] != simulator_versions
+                                or [row["seed"] for row in previous["episodes"]] != plan["seeds"]):
+                            raise SystemExit(f"{prior_sr}: cannot reuse the parent checkpoint's rollout starts")
+                        for reference, row in zip(bank, previous["episodes"]):
+                            reference["state_sha256"] = row["state_sha256"]
     weights = np.asarray(args.block_loss_weights, dtype=np.float64)
     block_weights = None if np.all(weights == weights[0]) else torch.as_tensor(weights / weights.max(),
                                                                               dtype=torch.float32, device=device)
@@ -357,6 +381,7 @@ def main():
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--base-fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
     parser.add_argument("--vlm-snapshot", type=Path, help="Local copy of the VLM snapshot recorded by the fitcheck")
+    parser.add_argument("--vlm-reference", type=Path, help="Can train.json with SHA-256 for every frozen VLM file")
     parser.add_argument("--out", type=Path)
     parser.add_argument("--init-from-run", type=Path, help="Warm-start from the best checkpoint of a completed BAR run")
     parser.add_argument("--device", default="cuda:0")
@@ -380,6 +405,8 @@ def main():
     args.manifest = args.manifest or reports / "full_dataset.json"
     args.out = args.out or root / f"bar_{args.task}_pilot"
     args.profile = "v100"
+    if args.task == "square" and args.vlm_reference is None:
+        parser.error("Square requires --vlm-reference with the verified Can VLM hashes")
     if (not args.device.startswith("cuda:") or min(args.steps, args.accumulate, args.eval_every, args.val_windows) < 1
             or not np.isfinite(args.lr) or args.lr <= 0):
         parser.error("Expected an explicit CUDA device and positive training settings")

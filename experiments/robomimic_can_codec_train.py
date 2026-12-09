@@ -1,17 +1,19 @@
 #!/usr/bin/env python3
-"""Train or warm-start a Can/PH ActionCodec using recorded commands only."""
+"""Train or warm-start a robomimic ActionCodec using recorded commands."""
 
 import argparse
 from pathlib import Path
+import random
 import sys
 
 import numpy as np
 
 from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions
 from robomimic_bar_fitcheck import BLOCKS, CODEC, TOKENS, VOCAB, checked_tokens, decoded_actions
-from robomimic_can_codec_eval import codec_dev_scenes, codec_weight_hashes, load_trained_codec
+from robomimic_can_codec_eval import codec_dev_scenes, codec_weight_hashes, load_trained_codec, reconstruct, summarize
 from robomimic_can_replay import (
-    CAN_SHA256, ROOT, SQUARE_ROOT, SQUARE_SHA256, TASK_ENVS, checked_source, lock_output, sha256, source_splits, write_json,
+    CAN_SHA256, ROOT, SQUARE_ROOT, SQUARE_SHA256, TASK_ENVS, checked_source, episode, lock_output, raw_replay,
+    sha256, source_splits, write_json,
 )
 
 
@@ -65,6 +67,28 @@ def dev_metrics(codec, windows, masks, batch_size):
                 unique_tokens_by_stage=[len(np.unique(row)) for row in np.concatenate(codes, axis=1)])
 
 
+def dev_replay(codec, env_meta, scenes, raw, seed, device):
+    import torch
+
+    python_rng, numpy_rng = random.getstate(), np.random.get_state()
+    try:
+        with torch.random.fork_rng(devices=[device.index] if device.type == "cuda" else []), torch.no_grad():
+            rows = []
+            for name, (actions, states, initial) in scenes.items():
+                if name not in raw:
+                    raw[name] = raw_replay(env_meta, actions, states, initial, seed, 1e-6)
+                decoded = reconstruct(codec, actions, embodiment=0)
+                outcome = raw_replay(env_meta, decoded, states, initial, seed, 1e-6)
+                rows.append(dict(demo=name, raw=raw[name], decoded=outcome))
+    finally:
+        random.setstate(python_rng)
+        np.random.set_state(numpy_rng)
+    summary = summarize(rows)
+    if not summary["raw_successes"]:
+        raise RuntimeError("No raw development demonstrations succeeded in replay")
+    return dict(summary=summary, episodes=rows)
+
+
 def train(args):
     import torch
 
@@ -90,6 +114,8 @@ def train(args):
             raise SystemExit("No fitting scenes remain after excluding dev")
         fit_windows, fit_masks = action_windows(source["data"], fit_names, stride=1)
         dev_windows, dev_masks = action_windows(source["data"], dev, stride=EXECUTE)
+        if args.replay_every:
+            dev_scenes = {name: episode(source["data"], name) for name in dev}
     fit_targets = torch.from_numpy(fit_windows).to(device)
     fit_valid = torch.from_numpy(fit_masks).to(device)
 
@@ -118,7 +144,7 @@ def train(args):
         if (parent["embodiment"] != 0 or parent["split_seed"] != args.split_seed
                 or parent["train"] != fit_names or parent["dev"] != dev
                 or parent["validation"] != split["valid"]):
-            raise SystemExit("The initial codec must use the same Can scene split and embodiment")
+            raise SystemExit("The initial codec must use the same scene split and embodiment")
         codec = ActionCodec.from_pretrained(str(checkpoint)).to(device=device, dtype=torch.float32)
         if not all(q.inited.item() for q in codec.vq.quantizers):
             raise SystemExit("The initial codec has uninitialized RVQ codebooks")
@@ -130,17 +156,21 @@ def train(args):
     codec.train()
     optimizer = torch.optim.AdamW(codec.parameters(), lr=args.lr)
     final_step = initial_step + args.steps
+    metric = "dev_retained_successes_then_rmse_xyz_8" if args.replay_every else "dev_rmse_8"
     report = dict(status="incomplete", task=args.task, source_sha256=digest, action_contract=CONTRACT, horizon=HORIZON,
                   execute=EXECUTE, embodiment=0, seed=args.seed, split_seed=args.split_seed, split_source=split_source,
                   fit=fit_names, dev=dev, validation=split["valid"], fit_windows=len(fit_windows),
                   dev_windows=len(dev_windows), codebook_init_windows=init_count, device=str(device),
                   batch_size=args.batch_size, steps=args.steps, initial_step=initial_step, final_step=final_step,
                   initial_checkpoint=initial,
-                  lr=args.lr, selection_metric="dev_rmse_8", evaluations=[])
+                  lr=args.lr, selection_metric=metric, evaluations=[])
+    if args.replay_every:
+        report.update(replay_every=args.replay_every, replay_seed=args.replay_seed)
     write_json(report_path, report)
     print(f"{args.task} codec: {len(fit_names)} train scenes, {len(dev)} dev scenes, {len(fit_windows)} train windows", flush=True)
 
-    best_score = float("inf")
+    best_score = None
+    raw = {}
     for update_number in range(1, args.steps + 1):
         step = initial_step + update_number
         indices = sampler.choice(len(fit_windows), args.batch_size, replace=len(fit_windows) < args.batch_size)
@@ -149,17 +179,32 @@ def train(args):
         if update_number == 1 or update_number % 100 == 0 or step == final_step:
             print(f"train {step}/{final_step}: MSE={float(recon):.6f}, commitment={float(commitment):.6f}, "
                   f"grad={float(grad):.4f}", flush=True)
-        if update_number % args.eval_every == 0 or step == final_step:
+        candidate = args.replay_every and (update_number % args.replay_every == 0 or step == final_step)
+        if candidate or update_number % args.eval_every == 0 or step == final_step:
             metrics = dev_metrics(codec, dev_windows, dev_masks, args.batch_size)
-            report["evaluations"].append(dict(step=step, **metrics))
+            record = dict(step=step, **metrics)
+            report["evaluations"].append(record)
             print(f"dev {step}: RMSE8={metrics['rmse_8']:.5f}, xyz={metrics['rmse_xyz_8']:.5f}, "
                   f"tokens={metrics['unique_tokens_by_stage']}", flush=True)
-            if metrics["rmse_8"] < best_score:
-                best_score = metrics["rmse_8"]
+            if candidate:
+                replay = dev_replay(codec, env_meta, dev_scenes, raw, args.replay_seed, device)
+                summary = replay["summary"]
+                record["dev_replay"] = replay
+                score = (-summary["retained_successes"], metrics["rmse_xyz_8"])
+                print(f"dev replay {step}: retained {summary['retained_successes']}/{summary['raw_successes']} "
+                      f"raw successes on {summary['count']} scenes", flush=True)
+            else:
+                score = (metrics["rmse_8"],)
+            eligible = candidate or not args.replay_every
+            is_best = eligible and (best_score is None or score < best_score)
+            if candidate or is_best:
                 checkpoint = args.out / f"step_{step:06d}"
                 codec.save_pretrained(checkpoint, safe_serialization=True)
-                report["best"] = dict(step=step, checkpoint=checkpoint.name, config_sha256=sha256(checkpoint / "config.json"),
-                                      weights_sha256=codec_weight_hashes(checkpoint), **metrics)
+                record.update(checkpoint=checkpoint.name, config_sha256=sha256(checkpoint / "config.json"),
+                              weights_sha256=codec_weight_hashes(checkpoint))
+            if is_best:
+                best_score = score
+                report["best"] = record
             write_json(report_path, report)
             codec.train()
 
@@ -181,6 +226,9 @@ def main():
     parser.add_argument("--batch-size", type=int, default=128)
     parser.add_argument("--steps", type=int, default=2000, help="Number of optimizer updates in this run")
     parser.add_argument("--eval-every", type=int, default=250)
+    parser.add_argument("--replay-every", type=int, default=0,
+                        help="Save periodic candidates and select by dev replay, including the final step")
+    parser.add_argument("--replay-seed", type=int, default=101)
     parser.add_argument("--lr", type=float, default=3e-4)
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--split-seed", type=int, default=101)
@@ -191,6 +239,8 @@ def main():
     args.out = args.out or root / f"codec_{args.task}_s0"
     if min(args.steps, args.eval_every, args.batch_size) < 1 or not np.isfinite(args.lr) or args.lr <= 0:
         parser.error("Expected positive steps, evaluation interval, batch size and learning rate")
+    if args.replay_every < 0 or not 0 <= args.replay_seed < 2**32:
+        parser.error("Expected a nonnegative replay interval and a uint32 seed")
     with lock_output(args.out / "train.json"):
         train(args)
 

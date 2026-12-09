@@ -222,7 +222,7 @@ def run(args):
 
     import torch
 
-    replay = require_passed_replay(args.replay_report, args.mini, source_sha256=args.source_sha256)
+    replay = require_passed_replay(args.replay_report, args.mini, source_sha256=args.source_sha256, task=args.task)
     if args.codec_run is None:
         fit, path = load_codec_check(args.fitcheck, replay)
     else:
@@ -240,6 +240,8 @@ def run(args):
     rows = []
     with checked_source(args.source, args.source_sha256, args.task) as (source, env_meta, digest):
         split, split_source = source_splits(source, fit.get("split_seed", args.seed))
+        if args.task == "square" and set(replay["validation"]) != set(split["valid"]):
+            raise SystemExit("Square replay did not cover the codec validation split")
         if args.codec_run is not None:
             dev = codec_dev_scenes(args.task, split["train"], fit["split_seed"])
             if (fit["dev"] != dev or fit["validation"] != split["valid"]
