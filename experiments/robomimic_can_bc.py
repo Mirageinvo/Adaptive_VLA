@@ -51,47 +51,49 @@ def visual_dataset(source, digest):
     manifest = path.with_suffix(".json")
     identity = dict(source_sha256=digest, image_size=RGB_SIZE, resize=RESIZE, pillow=pillow_version)
     with lock_output(path):
-        if path.exists():
-            with h5py.File(path, "r") as f:
-                existing = json.loads(as_text(f.attrs.get("bc_rgb_conversion", "null")))
-            if existing != identity:
-                raise SystemExit(f"{path}: RGB dataset was made from a different source or resize recipe")
-            output_sha = sha256(path)
-            if manifest.exists():
-                report = json.loads(manifest.read_text(encoding="utf-8"))
-                if report["input"] != identity or report["dataset"]["sha256"] != output_sha:
-                    raise SystemExit(f"{path}: RGB dataset does not match its manifest")
+        if path.exists() and manifest.exists():
+            report = json.loads(manifest.read_text(encoding="utf-8"))
+            if report.get("input") != identity:
+                raise SystemExit(f"{path}: RGB manifest was made from a different source or resize recipe")
+            if report.get("status") != "incomplete":
+                output_sha = verify_dataset(path, manifest)
+                with h5py.File(path, "r") as f:
+                    existing = json.loads(as_text(f.attrs.get("bc_rgb_conversion", "null")))
+                if existing != identity:
+                    raise SystemExit(f"{path}: RGB dataset was made from a different source or resize recipe")
                 return path, output_sha
-        else:
-            tmp = path.with_suffix(".hdf5.tmp")
-            print(f"Building {path} with both cameras at {RGB_SIZE} x {RGB_SIZE}", flush=True)
-            with h5py.File(source, "r") as original, h5py.File(tmp, "w") as reduced:
-                reduced.attrs.update(original.attrs)
-                reduced.attrs["bc_rgb_conversion"] = json.dumps(identity, sort_keys=True)
-                for key in original:
-                    if key != "data":
-                        original.copy(key, reduced)
-                data = reduced.create_group("data")
-                data.attrs.update(original["data"].attrs)
-                for name, episode in original["data"].items():
-                    demo = data.create_group(name)
-                    demo.attrs.update(episode.attrs)
-                    for key in episode:
-                        if key != "obs":
-                            episode.copy(key, demo)
-                    obs = demo.create_group("obs")
-                    obs.attrs.update(episode["obs"].attrs)
-                    for key, series in episode["obs"].items():
-                        if key in RGB_KEYS:
-                            frames = np.stack([resize_rgb(frame) for frame in series])
-                            out = obs.create_dataset(key, data=frames, chunks=(1, *frames.shape[1:]),
-                                                     compression="gzip", compression_opts=1)
-                            out.attrs.update(series.attrs)
-                        else:
-                            episode["obs"].copy(key, obs)
-            tmp.replace(path)
-            output_sha = sha256(path)
-        write_json(manifest, dict(status="completed", input=identity, dataset=dict(path=str(path.resolve()), sha256=output_sha)))
+
+        dataset = dict(path=str(path.resolve()))
+        write_json(manifest, dict(status="incomplete", input=identity, dataset=dataset))
+        tmp = path.with_suffix(".hdf5.tmp")
+        print(f"Building {path} with both cameras at {RGB_SIZE} x {RGB_SIZE}", flush=True)
+        with h5py.File(source, "r") as original, h5py.File(tmp, "w") as reduced:
+            reduced.attrs.update(original.attrs)
+            reduced.attrs["bc_rgb_conversion"] = json.dumps(identity, sort_keys=True)
+            for key in original:
+                if key != "data":
+                    original.copy(key, reduced)
+            data = reduced.create_group("data")
+            data.attrs.update(original["data"].attrs)
+            for name, episode in original["data"].items():
+                demo = data.create_group(name)
+                demo.attrs.update(episode.attrs)
+                for key in episode:
+                    if key != "obs":
+                        episode.copy(key, demo)
+                obs = demo.create_group("obs")
+                obs.attrs.update(episode["obs"].attrs)
+                for key, series in episode["obs"].items():
+                    if key in RGB_KEYS:
+                        frames = np.stack([resize_rgb(frame) for frame in series])
+                        out = obs.create_dataset(key, data=frames, chunks=(1, *frames.shape[1:]),
+                                                 compression="gzip", compression_opts=1)
+                        out.attrs.update(series.attrs)
+                    else:
+                        episode["obs"].copy(key, obs)
+        output_sha = sha256(tmp)
+        tmp.replace(path)
+        write_json(manifest, dict(status="completed", input=identity, dataset=dict(dataset, sha256=output_sha)))
     return path, output_sha
 
 
