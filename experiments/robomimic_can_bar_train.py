@@ -24,12 +24,13 @@ from robomimic_can_codec_eval import codec_weight_hashes, load_trained_codec
 from robomimic_can_replay import REPORTS, ROOT, SQUARE_REPORTS, SQUARE_ROOT, TASK_ENVS, lock_output, sha256, source_metadata, write_json
 
 
-def approved_codec(run, replay_path, source_sha):
+def approved_codec(run, replay_path, source_sha, min_retained=16):
     fit, checkpoint = load_trained_codec(run, source_sha)
     weights = codec_weight_hashes(checkpoint)
     result = json.loads(replay_path.read_text(encoding="utf-8"))
     summary = result.get("summary", {})
     replay_codec = result.get("codec", {})
+    retained = summary.get("retained_successes")
     if (result.get("status") != "completed" or result.get("source_sha256") != source_sha
             or result.get("selection") != fit["validation"] or len(fit["validation"]) != 20
             or replay_codec.get("train_report_sha256") != fit["codec"]["train_report_sha256"]
@@ -37,9 +38,12 @@ def approved_codec(run, replay_path, source_sha):
             or result.get("weights_sha256") != weights
             or result.get("embodiment") != fit["embodiment"] or result.get("horizon") != HORIZON
             or result.get("execute") != EXECUTE or summary.get("raw_successes") != 20
-            or summary.get("retained_successes", 0) < 16):
-        raise SystemExit(f"{replay_path}: expected the selected codec to retain at least 16 of 20 raw successes")
-    return fit, checkpoint, weights
+            or type(retained) is not int or not 0 <= retained <= 20):
+        raise SystemExit(f"{replay_path}: expected a completed replay for the selected codec and its 20 validation scenes")
+    if retained < min_retained:
+        raise SystemExit(f"{replay_path}: selected codec retained {retained}/20 successes, requires {min_retained}/20")
+    validation = dict(raw_successes=20, retained_successes=retained, minimum_retained_successes=min_retained)
+    return fit, checkpoint, weights, validation
 
 
 def make_labels(codec, path, windows, embodiment, out):
@@ -97,7 +101,9 @@ def prepare(args):
     windows = Windows({args.task: args.dataset}, source["seed"])
     if manifest.get("status") != "completed" or manifest["dataset"]["sha256"] != windows.digests[args.task]:
         raise SystemExit("The visual HDF5 does not match a completed conversion")
-    fit, checkpoint, weights = approved_codec(args.codec_run, args.codec_replay, source["source_sha256"])
+    fit, checkpoint, weights, validation = approved_codec(
+        args.codec_run, args.codec_replay, source["source_sha256"], args.min_codec_retained_successes,
+    )
     split = windows.episode_splits[args.task]
     if (split["valid"] != fit["validation"] or set(split["train"]) != set(fit["train"]) | set(fit["dev"])):
         raise SystemExit("The visual HDF5 episode split differs from the codec source")
@@ -105,7 +111,7 @@ def prepare(args):
         env_meta = source_metadata(data, args.task)
     result = dict(task=args.task, dataset_sha256=windows.digests[args.task], env_metadata=env_meta, image_size=source["image_size"],
                   codec=fit["codec"], codec_weights_sha256=weights, embodiment=fit["embodiment"],
-                  codec_replay_sha256=sha256(args.codec_replay),
+                  codec_replay_sha256=sha256(args.codec_replay), codec_replay_validation=validation,
                   vlm=verified_vlm(args.base_fitcheck, args.vlm_snapshot, args.vlm_reference),
                   state_center=windows.center.tolist(),
                   state_scale=windows.scale.tolist(), episode_splits=split, window_counts={k: len(v) for k, v in windows.splits.items()})
@@ -377,6 +383,8 @@ def main():
     parser.add_argument("--task", choices=TASK_ENVS, default="can")
     parser.add_argument("--codec-run", required=True, type=Path)
     parser.add_argument("--codec-replay", type=Path)
+    parser.add_argument("--min-codec-retained-successes", type=int, default=16,
+                        help="Required retained successes out of 20; Square pilots can override the default of 16")
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--base-fitcheck", type=Path, default=REPORTS / "bar_fitcheck/fitcheck.json")
@@ -407,6 +415,10 @@ def main():
     args.profile = "v100"
     if args.task == "square" and args.vlm_reference is None:
         parser.error("Square requires --vlm-reference with the verified Can VLM hashes")
+    if not 0 <= args.min_codec_retained_successes <= 20:
+        parser.error("Expected 0 to 20 retained codec successes")
+    if args.task != "square" and args.min_codec_retained_successes != 16:
+        parser.error("Only Square supports overriding the minimum retained codec successes")
     if (not args.device.startswith("cuda:") or min(args.steps, args.accumulate, args.eval_every, args.val_windows) < 1
             or not np.isfinite(args.lr) or args.lr <= 0):
         parser.error("Expected an explicit CUDA device and positive training settings")
