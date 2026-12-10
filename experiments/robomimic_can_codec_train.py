@@ -30,25 +30,42 @@ def action_windows(demos, names, stride):
     return np.concatenate(windows), np.concatenate(masks)
 
 
-def update(codec, optimizer, targets, valid):
+def prefix_arm_mse(residual, valid):
+    """Measure drift in normalized OSC commands over the executed prefix."""
+    prefix_valid = valid[:, :EXECUTE]
+    arm_error = residual[:, :EXECUTE, :6]
+    accumulated = (arm_error * prefix_valid[..., None]).cumsum(dim=1)
+    steps = prefix_valid.cumsum(dim=1).clamp_min(1)
+    # Divide squared error by prefix length so uncorrelated errors do not grow in scale.
+    squared = accumulated.square() / steps[..., None]
+    return (squared * prefix_valid[..., None]).sum() / (arm_error.shape[-1] * prefix_valid.sum())
+
+
+def update(codec, optimizer, targets, valid, prefix_arm_loss_weight=0.0):
     import torch
 
     optimizer.zero_grad(set_to_none=True)
     latent = codec._encode(targets, padding_mask=valid)
     quantized, _, _, commitment = codec._quantize(latent, return_perplexity=False)
     prediction, _ = codec._decode(quantized)
-    error = (prediction - targets).square()
-    reconstruction = (error * valid[..., None]).sum() / (targets.shape[-1] * valid.sum())
+    residual = prediction - targets
+    reconstruction = (residual.square() * valid[..., None]).sum() / (targets.shape[-1] * valid.sum())
     loss = reconstruction + commitment
+    prefix_loss = None
+    if prefix_arm_loss_weight:
+        prefix_loss = prefix_arm_mse(residual, valid)
+        loss = loss + prefix_arm_loss_weight * prefix_loss
     if not torch.isfinite(loss):
         raise RuntimeError("Nonfinite ActionCodec loss")
     loss.backward()
     grad = torch.nn.utils.clip_grad_norm_(codec.parameters(), 1.0, error_if_nonfinite=True)
     optimizer.step()
-    return reconstruction.detach(), commitment.detach(), grad
+    return reconstruction.detach(), commitment.detach(), grad, None if prefix_loss is None else prefix_loss.detach()
 
 
 def dev_metrics(codec, windows, masks, batch_size):
+    import torch
+
     codec.eval()
     errors, codes = [], []
     for start in range(0, len(windows), batch_size):
@@ -64,6 +81,7 @@ def dev_metrics(codec, windows, masks, batch_size):
                 rmse_20=float(np.sqrt(np.square(error[masks]).mean())),
                 rmse_xyz_8=float(np.sqrt(np.square(executed[:, :3]).mean())),
                 rmse_per_axis_8=np.sqrt(np.square(executed).mean(axis=0)).tolist(),
+                prefix_arm_rmse_8=float(prefix_arm_mse(torch.from_numpy(error), torch.from_numpy(masks)).sqrt()),
                 unique_tokens_by_stage=[len(np.unique(row)) for row in np.concatenate(codes, axis=1)])
 
 
@@ -163,7 +181,7 @@ def train(args):
                   dev_windows=len(dev_windows), codebook_init_windows=init_count, device=str(device),
                   batch_size=args.batch_size, steps=args.steps, initial_step=initial_step, final_step=final_step,
                   initial_checkpoint=initial,
-                  lr=args.lr, selection_metric=metric, evaluations=[])
+                  lr=args.lr, prefix_arm_loss_weight=args.prefix_arm_loss_weight, selection_metric=metric, evaluations=[])
     if args.replay_every:
         report.update(replay_every=args.replay_every, replay_seed=args.replay_seed)
     write_json(report_path, report)
@@ -175,16 +193,20 @@ def train(args):
         step = initial_step + update_number
         indices = sampler.choice(len(fit_windows), args.batch_size, replace=len(fit_windows) < args.batch_size)
         indices = torch.as_tensor(indices, device=device)
-        recon, commitment, grad = update(codec, optimizer, fit_targets[indices], fit_valid[indices])
+        recon, commitment, grad, prefix_loss = update(
+            codec, optimizer, fit_targets[indices], fit_valid[indices], args.prefix_arm_loss_weight,
+        )
         if update_number == 1 or update_number % 100 == 0 or step == final_step:
+            prefix_log = f", prefix_arm_MSE={float(prefix_loss):.6f}" if prefix_loss is not None else ""
             print(f"train {step}/{final_step}: MSE={float(recon):.6f}, commitment={float(commitment):.6f}, "
-                  f"grad={float(grad):.4f}", flush=True)
+                  f"grad={float(grad):.4f}{prefix_log}", flush=True)
         candidate = args.replay_every and (update_number % args.replay_every == 0 or step == final_step)
         if candidate or update_number % args.eval_every == 0 or step == final_step:
             metrics = dev_metrics(codec, dev_windows, dev_masks, args.batch_size)
             record = dict(step=step, **metrics)
             report["evaluations"].append(record)
             print(f"dev {step}: RMSE8={metrics['rmse_8']:.5f}, xyz={metrics['rmse_xyz_8']:.5f}, "
+                  f"prefix_arm={metrics['prefix_arm_rmse_8']:.5f}, "
                   f"tokens={metrics['unique_tokens_by_stage']}", flush=True)
             if candidate:
                 replay = dev_replay(codec, env_meta, dev_scenes, raw, args.replay_seed, device)
@@ -230,6 +252,8 @@ def main():
                         help="Save periodic candidates and select by dev replay, including the final step")
     parser.add_argument("--replay-seed", type=int, default=101)
     parser.add_argument("--lr", type=float, default=3e-4)
+    parser.add_argument("--prefix-arm-loss-weight", type=float, default=0.0,
+                        help="Weight of accumulated translation and rotation error in the executed prefix")
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--split-seed", type=int, default=101)
     args = parser.parse_args()
@@ -239,6 +263,8 @@ def main():
     args.out = args.out or root / f"codec_{args.task}_s0"
     if min(args.steps, args.eval_every, args.batch_size) < 1 or not np.isfinite(args.lr) or args.lr <= 0:
         parser.error("Expected positive steps, evaluation interval, batch size and learning rate")
+    if not np.isfinite(args.prefix_arm_loss_weight) or args.prefix_arm_loss_weight < 0:
+        parser.error("Expected a finite nonnegative prefix arm loss weight")
     if args.replay_every < 0 or not 0 <= args.replay_seed < 2**32:
         parser.error("Expected a nonnegative replay interval and a uint32 seed")
     with lock_output(args.out / "train.json"):
