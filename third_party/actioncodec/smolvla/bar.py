@@ -1136,6 +1136,7 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
         bos_len: int,
         action_input_ids: torch.LongTensor,
         position_ids: Optional[torch.LongTensor] = None,
+        return_features: bool = False,
     ) -> torch.Tensor:
         """
         Execute one forward pass for the action sequence.
@@ -1149,6 +1150,7 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
             bos_len: Number of BOS tokens to prepend (typically = block_size)
             action_input_ids: Action token IDs for the sequence, shape (batch, L)
             position_ids: Optional position IDs
+            return_features: Return the normalized action states before the vocabulary projection
 
         Returns:
             Action logits for all positions (including BOS), shape (batch, bos_len+L, vocab_size)
@@ -1245,7 +1247,37 @@ class SmolVLABlockwiseAR(SmolVLMPreTrainedModel, GenerationMixin):
             )
 
         action_hidden_states = self.action_expert.norm(action_hidden_states)
+        if return_features:
+            return action_hidden_states
         return self.action_lm_head(action_hidden_states)  # (b, L, action_vocab_size)
+
+    def first_block_features(
+        self,
+        *,
+        input_ids: torch.LongTensor,
+        attention_mask: Optional[torch.Tensor] = None,
+        pixel_values: Optional[torch.FloatTensor] = None,
+        pixel_attention_mask: Optional[torch.Tensor] = None,
+        position_offset: int = 0,
+    ) -> torch.Tensor:
+        """Return the action states used to predict block 1 from observations alone."""
+        batch, vlm_len, embeds, _ = self._build_vlm_inputs_embeds(
+            input_ids=input_ids, inputs_embeds=None, pixel_values=pixel_values,
+            pixel_attention_mask=pixel_attention_mask, image_hidden_states=None,
+        )
+        device = embeds.device
+        action_pos = self._build_action_pos_ids_strided(
+            batch_size=batch, base_pos=vlm_len, action_seq_len=self.block_size,
+            device=device, position_offset=position_offset,
+        )
+        position_ids = self._build_joint_position_ids(
+            batch_size=batch, vlm_seq_len=vlm_len, action_pos_ids=action_pos, device=device,
+        )
+        return self._run_action_sequence(
+            vlm_inputs_embeds=embeds, attention_mask=attention_mask, bos_len=self.block_size,
+            action_input_ids=torch.empty((batch, 0), device=device, dtype=torch.long),
+            position_ids=position_ids, return_features=True,
+        )
 
     def _predict_next_block_logits(
         self,

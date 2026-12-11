@@ -48,13 +48,19 @@ class ChunkPolicy:
             prompts = [bar_prompt(self.task, state, self.center, self.scale)]
             images = [[Image.fromarray(frame) for frame in frames]]
             inputs = bar_inputs(self.processor, prompts, images, self.device, self.dtype)
-            with torch.no_grad(), torch.autocast("cuda", dtype=self.dtype):
-                tokens = self.model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
-                                             check_finite_logits=True)
-            labels = checked_tokens(tokens.cpu().numpy(), 1)
-            self.pending.extend(decoded_actions(self.codec, labels, self.embodiment)[0, :EXECUTE])
+            with torch.no_grad():
+                self.pending.extend(self.predict_chunk(inputs))
             self.chunk_ms.append((time.perf_counter() - start) * 1000)
         return self.pending.popleft()
+
+    def predict_chunk(self, inputs):
+        import torch
+
+        with torch.autocast("cuda", dtype=self.dtype):
+            tokens = self.model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
+                                         check_finite_logits=True)
+        labels = checked_tokens(tokens.cpu().numpy(), 1)
+        return decoded_actions(self.codec, labels, self.embodiment)[0, :EXECUTE]
 
 
 def restore_trainable(model, checkpoint):
