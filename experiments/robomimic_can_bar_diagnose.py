@@ -8,7 +8,10 @@ from pathlib import Path
 import numpy as np
 
 from robomimic_actions import EXECUTE, HORIZON
-from robomimic_bar_fitcheck import BLOCKS, POSITION_OFFSET, TOKENS, VOCAB, Windows, bar_inputs, checked_tokens, decoded_actions
+from robomimic_bar_fitcheck import (
+    BLOCKS, DEFAULT_ORIENTATION_ENCODING, POSITION_OFFSET, TOKENS, VOCAB,
+    Windows, bar_inputs, checked_tokens, decoded_actions,
+)
 from robomimic_can_bar_eval import checked_bar_run, load_bar_models
 from robomimic_can_codec_eval import ARM_AXES
 from robomimic_can_replay import FULL, lock_output, sha256, write_json
@@ -86,7 +89,8 @@ def diagnose(args):
     if args.out.resolve() == weights.resolve():
         raise SystemExit("Use a separate output path for the BAR diagnostic report")
     task = train.get("task", "can")
-    windows = Windows({task: args.dataset}, train["seed"])
+    windows = Windows({task: args.dataset}, train["seed"],
+                      orientation_encoding=train.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING))
     cache_path = args.run / "labels.npz"
     if (windows.digests[task] != train["dataset_sha256"] or windows.episode_splits[task] != train["episode_splits"]
             or sha256(cache_path) != train["labels_sha256"]):

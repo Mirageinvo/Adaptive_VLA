@@ -13,7 +13,7 @@ import numpy as np
 
 from robomimic_actions import EXECUTE, HORIZON
 from robomimic_bar_fitcheck import (
-    CODEC, POSITION_OFFSET, bar_inputs, bar_model, bar_processor, bar_prompt, checked_tokens,
+    CODEC, DEFAULT_ORIENTATION_ENCODING, POSITION_OFFSET, bar_inputs, bar_model, bar_processor, bar_prompt, checked_tokens,
     decoded_actions, proprioception, runtime, snapshot_file_hashes,
 )
 from robomimic_can_bc_eval import read_report, rollout, seeded_scene
@@ -31,6 +31,7 @@ class ChunkPolicy:
         self.temporal_ensemble = temporal_ensemble
         self.task = train.get("task", "can")
         self.embodiment = train["embodiment"]
+        self.orientation_encoding = train.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING)
         self.center = np.asarray(train["state_center"], dtype=np.float32)
         self.scale = np.asarray(train["state_scale"], dtype=np.float32)
         self.image_size = train["image_size"]
@@ -47,7 +48,7 @@ class ChunkPolicy:
             from PIL import Image
 
             start = time.perf_counter()
-            state = proprioception(*(ob[key] for key in PROPRIO))
+            state = proprioception(*(ob[key] for key in PROPRIO), orientation_encoding=self.orientation_encoding)
             frames = [np.asarray(ob[f"{key}_image"]) for key in CAMERAS]
             if any(frame.shape != (self.image_size, self.image_size, 3) or frame.dtype != np.uint8 for frame in frames):
                 raise ValueError("BAR expects raw RGB frames in the same format as the training HDF5")
@@ -172,7 +173,8 @@ def load_bar_models(args, train, weights):
 
     vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
     processor = bar_processor(vlm_path)
-    model = bar_model(vlm_path, device, dtype, backend, action_hidden_size=train.get("action_hidden_size"))
+    model = bar_model(vlm_path, device, dtype, backend, action_hidden_size=train.get("action_hidden_size"),
+                      train_vision_projector=train.get("train_vision_projector", False))
     restore_trainable(model, weights)
     model.eval()
     codec = ActionCodec.from_pretrained(str(codec_path)).to(device=device, dtype=torch.float32).eval()

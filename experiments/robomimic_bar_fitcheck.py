@@ -20,16 +20,19 @@ INSTRUCTIONS = {"can": "Pick up the can and place it in the target bin",
                 "square": "Put the square nut on the peg"}
 TOKENS, VOCAB, BLOCKS = 48, 2048, 3
 POSITION_OFFSET = 0
+DEFAULT_ORIENTATION_ENCODING = "scipy_rotvec"
+ORIENTATION_ENCODINGS = (DEFAULT_ORIENTATION_ENCODING, "robosuite_axisangle")
 REPORTS = Path("reports/robomimic/can_ph_v15/bar_fitcheck")
 
 
 class Windows:
     """Split whole episodes before constructing windows. Read images on demand."""
 
-    def __init__(self, sources, seed):
+    def __init__(self, sources, seed, *, orientation_encoding=DEFAULT_ORIENTATION_ENCODING):
         import h5py
 
         self.sources = sources
+        self.orientation_encoding = orientation_encoding
         self.splits = {name: [] for name in ("train", "valid")}
         self.digests, self.episode_splits = {}, {}
         train_states = []
@@ -48,7 +51,10 @@ class Windows:
                                 raise ValueError(f"{task}/{demo}: observations and actions are unaligned")
                         self.splits[name].extend((task, demo, t) for t in range(max(0, n - HORIZON + 1)))
                         if name == "train":
-                            train_states.append(proprioception(*(ep[f"obs/{key}"][:] for key in PROPRIO)))
+                            train_states.append(proprioception(
+                                *(ep[f"obs/{key}"][:] for key in PROPRIO),
+                                orientation_encoding=self.orientation_encoding,
+                            ))
         if len(set(self.digests.values())) != len(self.digests) or not all(self.splits.values()):
             raise ValueError("BAR needs distinct datasets with complete train and validation windows")
         low, high = np.percentile(np.concatenate(train_states), (1, 99), axis=0)
@@ -63,21 +69,31 @@ class Windows:
         for task, demo, t in keys:
             with h5py.File(self.sources[task], "r") as f:
                 ep = f["data"][demo]
-                state = proprioception(*(ep[f"obs/{key}"][t] for key in PROPRIO))
+                state = proprioception(
+                    *(ep[f"obs/{key}"][t] for key in PROPRIO), orientation_encoding=self.orientation_encoding,
+                )
                 prompts.append(bar_prompt(task, state, self.center, self.scale))
                 images.append([Image.fromarray(ep[f"obs/{camera}_image"][t]) for camera in CAMERAS])
                 actions.append(codec_actions(ep["actions"][t:t + HORIZON]))
         return np.stack(actions), prompts, images
 
 
-def proprioception(pos, quat, fingers):
-    from scipy.spatial.transform import Rotation
-
+def proprioception(pos, quat, fingers, *, orientation_encoding=DEFAULT_ORIENTATION_ENCODING):
     pos, quat, fingers = map(np.asarray, (pos, quat, fingers))
     if pos.shape[-1:] != (3,) or quat.shape[-1:] != (4,) or fingers.shape[-1:] != (2,):
         raise ValueError("Expected xyz, xyzw quaternion and two gripper positions")
-    rotvec = Rotation.from_quat(quat.reshape(-1, 4)).as_rotvec().reshape(*pos.shape)
-    return np.concatenate((pos, rotvec, fingers), axis=-1).astype(np.float32)
+    if orientation_encoding == DEFAULT_ORIENTATION_ENCODING:
+        from scipy.spatial.transform import Rotation
+
+        rotvec = Rotation.from_quat(quat.reshape(-1, 4)).as_rotvec()
+    elif orientation_encoding == "robosuite_axisangle":
+        from robosuite.utils.transform_utils import quat2axisangle
+
+        # quat2axisangle may clamp w in place. Preserve the recorded quaternion.
+        rotvec = np.stack([quat2axisangle(q) for q in quat.reshape(-1, 4).copy()])
+    else:
+        raise ValueError(f"Unknown orientation encoding: {orientation_encoding}")
+    return np.concatenate((pos, rotvec.reshape(pos.shape), fingers), axis=-1).astype(np.float32)
 
 
 def bar_prompt(task, state, center, scale):
@@ -105,7 +121,7 @@ def bar_processor(path):
     return processor
 
 
-def bar_model(path, device, dtype, backend, *, action_hidden_size=None):
+def bar_model(path, device, dtype, backend, *, action_hidden_size=None, train_vision_projector=False):
     import torch
     from peft import LoraConfig, get_peft_model
     from smolvla.bar import SmolVLABlockwiseAR
@@ -116,6 +132,8 @@ def bar_model(path, device, dtype, backend, *, action_hidden_size=None):
     model.vlm.requires_grad_(False)
     model.vlm.text_model = get_peft_model(model.vlm.text_model, LoraConfig(
         r=16, lora_alpha=32, target_modules=["q_proj", "k_proj", "v_proj", "o_proj"]))
+    if train_vision_projector:
+        model.vlm.connector.requires_grad_(True)
     model.action_expert.requires_grad_(True)
     model.action_token_embedding.requires_grad_(True)
     model.action_lm_head.requires_grad_(True)
