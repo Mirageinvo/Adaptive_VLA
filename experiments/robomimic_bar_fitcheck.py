@@ -105,13 +105,14 @@ def bar_processor(path):
     return processor
 
 
-def bar_model(path, device, dtype, backend):
+def bar_model(path, device, dtype, backend, *, action_hidden_size=None):
     import torch
     from peft import LoraConfig, get_peft_model
     from smolvla.bar import SmolVLABlockwiseAR
 
     model = SmolVLABlockwiseAR.from_pretrained(str(path), torch_dtype=dtype, _attn_implementation=backend,
-                                               token_budget=TOKENS, num_blocks=BLOCKS, action_vocab_size=VOCAB)
+                                               token_budget=TOKENS, num_blocks=BLOCKS, action_vocab_size=VOCAB,
+                                               action_hidden_size=action_hidden_size)
     model.vlm.requires_grad_(False)
     model.vlm.text_model = get_peft_model(model.vlm.text_model, LoraConfig(
         r=16, lora_alpha=32, target_modules=["q_proj", "k_proj", "v_proj", "o_proj"]))

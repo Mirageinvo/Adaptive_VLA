@@ -151,7 +151,9 @@ def save_trainable(model, path):
     tmp.replace(path)
 
 
-def continuation(parent_run, setup, dtype, backend):
+def continuation(parent_run, setup, dtype, backend, action_hidden_size):
+    import torch
+
     parent, weights = checked_bar_run(parent_run, vlm_snapshot=Path(setup["vlm"]["snapshot"]),
                                       codec_snapshot=Path(setup["codec"]["snapshot"]))
     fields = ("dataset_sha256", "episode_splits", "window_counts", "state_center", "state_scale", "image_size",
@@ -162,13 +164,19 @@ def continuation(parent_run, setup, dtype, backend):
             or parent["codec"]["config_sha256"] != setup["codec"]["config_sha256"]
             or parent["backend"] != backend or parent["dtype"] != str(dtype)):
         raise SystemExit("BAR continuation requires the same data, preprocessing, codec, VLM and precision")
+    parent_width = parent.get("action_hidden_size")
+    if parent_width is None and action_hidden_size is not None:
+        legacy_weights = torch.load(weights, map_location="meta", weights_only=True, mmap=True)
+        parent_width = legacy_weights["bos_embedding"].shape[-1]
+    if action_hidden_size is not None and action_hidden_size != parent_width:
+        raise SystemExit("BAR continuation requires the same action expert width as the parent checkpoint")
     cache = parent_run / "labels.npz"
     if sha256(cache) != parent["labels_sha256"]:
         raise SystemExit(f"{cache}: BAR label cache changed since the original training")
     start = dict(step=parent["best"]["step"], checkpoint=str(weights.resolve()),
                  weights_sha256=parent["best"]["weights_sha256"], train_sha256=sha256(parent_run / "train.json"),
                  labels_sha256=parent["labels_sha256"])
-    return start, weights, cache
+    return start, weights, cache, parent_width
 
 
 def checkpoint_sr(policy, env_metadata, bank, plan, out, compare_bc):
@@ -197,8 +205,11 @@ def train(args):
     device, dtype, backend = runtime(args, torch)
     windows, checkpoint, setup = prepare(args)
     initial, initial_weights, parent_cache = None, None, None
+    action_hidden_size = args.action_hidden_size
     if args.init_from_run is not None:
-        initial, initial_weights, parent_cache = continuation(args.init_from_run, setup, dtype, backend)
+        initial, initial_weights, parent_cache, action_hidden_size = continuation(
+            args.init_from_run, setup, dtype, backend, action_hidden_size,
+        )
         print(f"Warm start from {initial_weights} at step {initial['step']}; optimizer initialized anew", flush=True)
     initial_step = initial["step"] if initial else 0
     final_step = initial_step + args.steps
@@ -248,12 +259,16 @@ def train(args):
         print(f"Reused verified BAR labels from {parent_cache}", flush=True)
     report["labels_sha256"] = sha256(cache)
     processor = bar_processor(setup["vlm"]["snapshot"])
-    model = bar_model(setup["vlm"]["snapshot"], device, dtype, backend)
+    model = bar_model(setup["vlm"]["snapshot"], device, dtype, backend, action_hidden_size=action_hidden_size)
     if initial_weights is not None:
         restore_trainable(model, initial_weights)
     if args.checkpoint_sr_count:
         policy = ChunkPolicy(model, processor, codec, setup, device, dtype)
     params = [value for value in model.parameters() if value.requires_grad]
+    report["action_hidden_size"] = model.action_expert.config.hidden_size
+    report["trainable_parameters"] = sum(value.numel() for value in params)
+    print(f"BAR action expert width {report['action_hidden_size']}, "
+          f"{report['trainable_parameters']:,} trainable parameters", flush=True)
     optimizer = torch.optim.AdamW(params, lr=args.lr)
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=dtype == torch.float16)
     rng = np.random.default_rng(args.seed)
@@ -394,6 +409,8 @@ def main():
     parser.add_argument("--init-from-run", type=Path, help="Warm-start from the best checkpoint of a completed BAR run")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--steps", type=int, default=400, help="Number of optimizer updates in this run")
+    parser.add_argument("--action-hidden-size", type=int,
+                        help="Action expert width. Defaults to the parent width or half the VLM text width.")
     parser.add_argument("--accumulate", type=int, default=4)
     parser.add_argument("--block-loss-weights", nargs=BLOCKS, type=float, default=[1.0] * BLOCKS,
                         help="Relative CE weights for the three token blocks during training")
@@ -422,6 +439,8 @@ def main():
     if (not args.device.startswith("cuda:") or min(args.steps, args.accumulate, args.eval_every, args.val_windows) < 1
             or not np.isfinite(args.lr) or args.lr <= 0):
         parser.error("Expected an explicit CUDA device and positive training settings")
+    if args.action_hidden_size is not None and args.action_hidden_size < 1:
+        parser.error("--action-hidden-size must be positive")
     if any(not np.isfinite(weight) or weight <= 0 for weight in args.block_loss_weights):
         parser.error("Block loss weights must be positive and finite")
     if min(args.checkpoint_every, args.checkpoint_sr_count) < 0 or (args.checkpoint_sr_count and not args.checkpoint_every):

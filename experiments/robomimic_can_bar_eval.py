@@ -172,7 +172,7 @@ def load_bar_models(args, train, weights):
 
     vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
     processor = bar_processor(vlm_path)
-    model = bar_model(vlm_path, device, dtype, backend)
+    model = bar_model(vlm_path, device, dtype, backend, action_hidden_size=train.get("action_hidden_size"))
     restore_trainable(model, weights)
     model.eval()
     codec = ActionCodec.from_pretrained(str(codec_path)).to(device=device, dtype=torch.float32).eval()
