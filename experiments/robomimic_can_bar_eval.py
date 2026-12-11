@@ -22,12 +22,13 @@ from robomimic_can_replay import CAMERAS, PROPRIO, REPORTS, lock_output, robosui
 
 
 class ChunkPolicy:
-    def __init__(self, model, processor, codec, train, device, dtype, *, execute=EXECUTE):
+    def __init__(self, model, processor, codec, train, device, dtype, *, execute=EXECUTE, temporal_ensemble=False):
         if not 1 <= execute <= HORIZON:
             raise ValueError(f"Expected between 1 and {HORIZON} executed actions per prediction")
         self.model, self.processor, self.codec = model, processor, codec
         self.device, self.dtype = device, dtype
         self.execute = execute
+        self.temporal_ensemble = temporal_ensemble
         self.task = train.get("task", "can")
         self.embodiment = train["embodiment"]
         self.center = np.asarray(train["state_center"], dtype=np.float32)
@@ -37,6 +38,8 @@ class ChunkPolicy:
     def start_episode(self):
         self.pending = deque()
         self.chunk_ms = []
+        self.previous_plans = deque()
+        self.step = 0
 
     def __call__(self, ob):
         if not self.pending:
@@ -55,9 +58,25 @@ class ChunkPolicy:
                 actions = self.predict_chunk(inputs)
             if len(actions) < self.execute:
                 raise RuntimeError("The policy returned fewer actions than the execution length")
-            self.pending.extend(actions[:self.execute])
+            self.pending.extend(self.ensemble_prefix(actions) if self.temporal_ensemble else actions[:self.execute])
             self.chunk_ms.append((time.perf_counter() - start) * 1000)
+        self.step += 1
         return self.pending.popleft()
+
+    def ensemble_prefix(self, actions):
+        """Average arm commands from plans covering the same step; use the newest gripper command."""
+        while self.previous_plans and self.previous_plans[0][0] + len(self.previous_plans[0][1]) <= self.step:
+            self.previous_plans.popleft()
+        prefix = actions[:self.execute].copy()
+        counts = np.ones(self.execute, dtype=prefix.dtype)
+        for start, plan in self.previous_plans:
+            offset = self.step - start
+            overlap = min(self.execute, len(plan) - offset)
+            prefix[:overlap, :6] += plan[offset:offset + overlap, :6]
+            counts[:overlap] += 1
+        prefix[:, :6] /= counts[:, None]
+        self.previous_plans.append((self.step, actions))
+        return prefix
 
     def predict_chunk(self, inputs):
         import torch
@@ -179,8 +198,8 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
         env.postprocess_visual_obs = False
         return env
 
-    plan = dict(plan, execute=policy.execute)
-    report = read_report(out, plan, default_plan_fields={"execute": EXECUTE})
+    plan = dict(plan, execute=policy.execute, temporal_ensemble=policy.temporal_ensemble)
+    report = read_report(out, plan, default_plan_fields={"execute": EXECUTE, "temporal_ensemble": False})
     rows = report["episodes"]
     for previous, reference in zip(rows, bank):
         if "state_sha256" in reference and previous["state_sha256"] != reference["state_sha256"]:
@@ -236,7 +255,8 @@ def evaluate(args):
         horizon = min(horizon, args.max_steps)
 
     model, processor, codec, device, dtype = load_bar_models(args, train, weights)
-    policy = ChunkPolicy(model, processor, codec, train, device, dtype, execute=args.execute)
+    policy = ChunkPolicy(model, processor, codec, train, device, dtype, execute=args.execute,
+                         temporal_ensemble=args.temporal_ensemble)
     plan = evaluation_plan(bank, horizon, device, torch.cuda.get_device_name(device),
                            train["best"]["weights_sha256"], args.run / "train.json", bc_sha,
                            simulator_versions)
@@ -255,6 +275,8 @@ def main():
     parser.add_argument("--count", type=int, default=50)
     parser.add_argument("--execute", type=int, default=EXECUTE,
                         help="Commands to execute before replanning from a new observation")
+    parser.add_argument("--temporal-ensemble", action="store_true",
+                        help="Average overlapping arm predictions while keeping the newest gripper commands")
     parser.add_argument("--max-steps", type=int, help="Limit episode length for a rollout smoke")
     args = parser.parse_args()
     args.profile = "v100"
