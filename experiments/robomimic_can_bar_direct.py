@@ -48,7 +48,7 @@ def extract(model, processor, windows, keys, device, dtype, split):
     return torch.stack(features).to(device), torch.stack(targets).to(device)
 
 
-def fit_head(args, setup, model, processor, head, device, dtype, head_path, report):
+def fit_head(args, setup, model, processor, head, device, dtype, head_path, report, baseline):
     windows = Windows({"can": args.dataset}, setup["seed"])
     if (windows.digests["can"] != setup["dataset_sha256"]
             or windows.episode_splits["can"] != setup["episode_splits"]):
@@ -57,11 +57,8 @@ def fit_head(args, setup, model, processor, head, device, dtype, head_path, repo
     windows.scale = np.asarray(setup["state_scale"], dtype=np.float32)
     keys = {split: [windows.splits[split][i] for i in validation_windows(windows.splits[split], count)]
             for split, count in (("train", 16), ("valid", 8))}
-    baseline = json.loads(args.bar_diagnostics.read_text(encoding="utf-8"))
     valid_selection = [dict(demo=demo, step=t) for _, demo, t in keys["valid"]]
-    if (baseline.get("status") != "completed" or baseline.get("selection") != valid_selection
-            or baseline.get("checkpoint_sha256") != setup["best"]["weights_sha256"]
-            or baseline.get("dataset_sha256") != setup["dataset_sha256"]):
+    if baseline.get("selection") != valid_selection:
         raise SystemExit("The token BAR diagnostic must use the same checkpoint and validation windows")
     report.update(status="incomplete", selections=keys, evaluations=[],
                   token_bar_validation=baseline["aggregate"]["commands"]["greedy"])
@@ -105,12 +102,21 @@ def run(args):
     bank, horizon, versions = reference_bank(args.bc_report, args.count, setup["env_metadata"])
     reference = json.loads(args.bar_replay.read_text(encoding="utf-8"))
     parent_sha = setup["best"]["weights_sha256"]
+    parent_train_sha = sha256(args.bar_run / "train.json")
     starts = [(row["seed"], row["state_sha256"]) for row in bank]
     if (reference.get("status") != "completed" or reference["plan"]["horizon"] != horizon
             or reference["plan"]["simulator_versions"] != versions
             or reference["plan"]["checkpoint_sha256"] != parent_sha
+            or reference["plan"].get("train_sha256") != parent_train_sha
+            or reference["plan"].get("execute", EXECUTE) != EXECUTE
             or [(row["seed"], row["state_sha256"]) for row in reference["episodes"]][:len(bank)] != starts):
-        raise SystemExit("The token BAR replay must use the parent checkpoint and the same starts")
+        raise SystemExit("The token BAR replay must use the parent checkpoint, training manifest and starts")
+    baseline = json.loads(args.bar_diagnostics.read_text(encoding="utf-8"))
+    diagnostic_train_sha = baseline.get("train_sha256", baseline.get("train_report_sha256"))
+    if (baseline.get("status") != "completed" or diagnostic_train_sha != parent_train_sha
+            or baseline.get("checkpoint_sha256") != parent_sha
+            or baseline.get("dataset_sha256") != setup["dataset_sha256"]):
+        raise SystemExit("The token BAR diagnostic must use the parent checkpoint and training manifest")
 
     torch.manual_seed(args.seed)
     model, processor, _, device, dtype = load_bar_models(args, setup, weights)
@@ -120,7 +126,7 @@ def run(args):
                          nn.Linear(128, EXECUTE * DIM), nn.Unflatten(1, (EXECUTE, DIM))).to(device)
     head_path = args.out / "direct_head.pt"
     report_path = args.out / "train.json"
-    settings = dict(parent_train_sha256=sha256(args.bar_run / "train.json"), parent_weights_sha256=parent_sha,
+    settings = dict(parent_train_sha256=parent_train_sha, parent_weights_sha256=parent_sha,
                     dataset_sha256=setup["dataset_sha256"], steps=args.steps, seed=args.seed, execute=EXECUTE,
                     baseline_diagnostics_sha256=sha256(args.bar_diagnostics))
     report = json.loads(report_path.read_text(encoding="utf-8")) if report_path.exists() else dict(settings=settings)
@@ -128,7 +134,7 @@ def run(args):
         raise SystemExit(f"{report_path}: settings differ from the existing direct action run")
     if report.get("status") != "completed":
         report = dict(settings=settings)
-        fit_head(args, setup, model, processor, head, device, dtype, head_path, report)
+        fit_head(args, setup, model, processor, head, device, dtype, head_path, report, baseline)
     head_sha = sha256(head_path)
     if head_sha != report["best"]["head_sha256"]:
         raise SystemExit("The direct head checkpoint failed SHA-256 verification")

@@ -75,10 +75,12 @@ def rollout(policy, env, observation, horizon):
     return dict(success=success, steps=step, total_reward=reward_sum)
 
 
-def read_report(path, plan):
+def read_report(path, plan, *, default_plan_fields=None):
     if not path.exists():
         return dict(status="incomplete", plan=plan, episodes=[])
     report = json.loads(path.read_text(encoding="utf-8"))
+    if default_plan_fields is not None:
+        report["plan"] = {**default_plan_fields, **report["plan"]}
     seeds = [row["seed"] for row in report["episodes"]]
     signatures = {row["state_sha256"] for row in report["episodes"]}
     if report["plan"] != plan or seeds != plan["seeds"][:len(seeds)] or len(signatures) != len(seeds):

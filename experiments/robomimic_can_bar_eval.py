@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from robomimic_actions import EXECUTE
+from robomimic_actions import EXECUTE, HORIZON
 from robomimic_bar_fitcheck import (
     CODEC, POSITION_OFFSET, bar_inputs, bar_model, bar_processor, bar_prompt, checked_tokens,
     decoded_actions, proprioception, runtime, snapshot_file_hashes,
@@ -22,9 +22,12 @@ from robomimic_can_replay import CAMERAS, PROPRIO, REPORTS, lock_output, robosui
 
 
 class ChunkPolicy:
-    def __init__(self, model, processor, codec, train, device, dtype):
+    def __init__(self, model, processor, codec, train, device, dtype, *, execute=EXECUTE):
+        if not 1 <= execute <= HORIZON:
+            raise ValueError(f"Expected between 1 and {HORIZON} executed actions per prediction")
         self.model, self.processor, self.codec = model, processor, codec
         self.device, self.dtype = device, dtype
+        self.execute = execute
         self.task = train.get("task", "can")
         self.embodiment = train["embodiment"]
         self.center = np.asarray(train["state_center"], dtype=np.float32)
@@ -49,7 +52,10 @@ class ChunkPolicy:
             images = [[Image.fromarray(frame) for frame in frames]]
             inputs = bar_inputs(self.processor, prompts, images, self.device, self.dtype)
             with torch.no_grad():
-                self.pending.extend(self.predict_chunk(inputs))
+                actions = self.predict_chunk(inputs)
+            if len(actions) < self.execute:
+                raise RuntimeError("The policy returned fewer actions than the execution length")
+            self.pending.extend(actions[:self.execute])
             self.chunk_ms.append((time.perf_counter() - start) * 1000)
         return self.pending.popleft()
 
@@ -60,7 +66,7 @@ class ChunkPolicy:
             tokens = self.model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
                                          check_finite_logits=True)
         labels = checked_tokens(tokens.cpu().numpy(), 1)
-        return decoded_actions(self.codec, labels, self.embodiment)[0, :EXECUTE]
+        return decoded_actions(self.codec, labels, self.embodiment)[0]
 
 
 def restore_trainable(model, checkpoint):
@@ -173,7 +179,8 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
         env.postprocess_visual_obs = False
         return env
 
-    report = read_report(out, plan)
+    plan = dict(plan, execute=policy.execute)
+    report = read_report(out, plan, default_plan_fields={"execute": EXECUTE})
     rows = report["episodes"]
     for previous, reference in zip(rows, bank):
         if "state_sha256" in reference and previous["state_sha256"] != reference["state_sha256"]:
@@ -182,6 +189,7 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     write_json(out, report)
     for reference in bank[len(rows):]:
         seed = reference["seed"]
+        episode_started = time.perf_counter()
         with seeded_scene(make_env, seed) as (env, obs, signature):
             if "state_sha256" in reference and signature != reference["state_sha256"]:
                 raise RuntimeError(f"Seed {seed} does not reproduce the stored BC initial state")
@@ -189,7 +197,8 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
                 raise RuntimeError(f"Seed {seed} duplicated an earlier initial physics state")
             result = rollout(policy, env, obs, plan["horizon"])
         signatures.add(signature)
-        episode = dict(seed=seed, state_sha256=signature, chunk_ms=policy.chunk_ms, **result)
+        episode = dict(seed=seed, state_sha256=signature, chunk_ms=policy.chunk_ms,
+                       seconds=time.perf_counter() - episode_started, **result)
         if "success" in reference:
             episode["bc_success"] = reference["success"]
         rows.append(episode)
@@ -200,6 +209,7 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     successes = sum(row["success"] for row in rows)
     latency = [ms for row in rows for ms in row["chunk_ms"]]
     report.update(status="completed", successes=successes, success_rate=successes / len(bank),
+                  model_calls=len(latency),
                   chunk_ms_p50=float(np.median(latency)), chunk_ms_p95=float(np.percentile(latency, 95)))
     if compare_bc:
         report.update(bc_successes=sum(row["bc_success"] for row in rows),
@@ -226,7 +236,7 @@ def evaluate(args):
         horizon = min(horizon, args.max_steps)
 
     model, processor, codec, device, dtype = load_bar_models(args, train, weights)
-    policy = ChunkPolicy(model, processor, codec, train, device, dtype)
+    policy = ChunkPolicy(model, processor, codec, train, device, dtype, execute=args.execute)
     plan = evaluation_plan(bank, horizon, device, torch.cuda.get_device_name(device),
                            train["best"]["weights_sha256"], args.run / "train.json", bc_sha,
                            simulator_versions)
@@ -243,11 +253,15 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--count", type=int, default=50)
+    parser.add_argument("--execute", type=int, default=EXECUTE,
+                        help="Commands to execute before replanning from a new observation")
     parser.add_argument("--max-steps", type=int, help="Limit episode length for a rollout smoke")
     args = parser.parse_args()
     args.profile = "v100"
     if not args.device.startswith("cuda:") or args.count < 1 or (args.max_steps is not None and args.max_steps < 1):
         parser.error("Expected an explicit CUDA device and positive rollout settings")
+    if not 1 <= args.execute <= HORIZON:
+        parser.error(f"--execute must be between 1 and {HORIZON}")
     if args.seed_start is not None and not 0 <= args.seed_start <= 2**32 - args.count:
         parser.error("Rollout seeds must fit in the uint32 range")
     if args.out.resolve() in {args.bc_report.resolve(), (args.run / "train.json").resolve(),
