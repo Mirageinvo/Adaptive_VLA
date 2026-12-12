@@ -8,8 +8,10 @@ import sys
 
 import numpy as np
 
-from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions
-from robomimic_bar_fitcheck import BLOCKS, CODEC, TOKENS, VOCAB, checked_tokens, decoded_actions
+from robomimic_actions import (
+    CODEC_SPECS, CONTRACT, DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, action_spec, padded_action_windows,
+)
+from robomimic_bar_fitcheck import CODEC, checked_tokens, decoded_actions
 from robomimic_can_codec_eval import codec_dev_scenes, codec_weight_hashes, load_trained_codec, reconstruct, summarize
 from robomimic_can_replay import (
     CAN_SHA256, ROOT, SQUARE_ROOT, SQUARE_SHA256, TASK_ENVS, checked_source, episode, lock_output, raw_replay,
@@ -17,14 +19,10 @@ from robomimic_can_replay import (
 )
 
 
-def action_windows(demos, names, stride):
+def action_windows(demos, names, stride, horizon=HORIZON):
     windows, masks = [], []
     for name in names:
-        actions = codec_actions(demos[name]["actions"][:])
-        indices = np.arange(0, len(actions), stride)[:, None] + np.arange(HORIZON)
-        valid = indices < len(actions)
-        padded = np.zeros((*indices.shape, actions.shape[-1]), dtype=np.float32)
-        padded[valid] = actions[indices[valid]]
+        padded, valid = padded_action_windows(demos[name]["actions"][:], horizon, stride)
         windows.append(padded)
         masks.append(valid)
     return np.concatenate(windows), np.concatenate(masks)
@@ -63,29 +61,33 @@ def update(codec, optimizer, targets, valid, prefix_arm_loss_weight=0.0):
     return reconstruction.detach(), commitment.detach(), grad, None if prefix_loss is None else prefix_loss.detach()
 
 
-def dev_metrics(codec, windows, masks, batch_size):
+def dev_metrics(codec, windows, masks, batch_size, spec=DEFAULT_ACTION_SPEC):
     import torch
 
     codec.eval()
-    errors, codes = [], []
+    errors, codes, signs = [], [], []
     for start in range(0, len(windows), batch_size):
         actions = windows[start:start + batch_size]
         valid = masks[start:start + batch_size]
-        labels = checked_tokens(codec.encode(actions, embodiment_ids=0, padding_mask=valid), len(actions))
-        reconstructed = decoded_actions(codec, labels, embodiment=0)
-        codes.append(labels.reshape(-1, BLOCKS, TOKENS // BLOCKS).transpose(1, 0, 2).reshape(BLOCKS, -1))
+        labels = checked_tokens(codec.encode(actions, embodiment_ids=0, padding_mask=valid), len(actions), spec)
+        reconstructed = decoded_actions(codec, labels, embodiment=0, spec=spec)
+        codes.append(labels.reshape(-1, spec.blocks, spec.block_size).transpose(1, 0, 2).reshape(spec.blocks, -1))
+        signs.append((np.sign(reconstructed[:, :EXECUTE, 6]) == np.sign(actions[:, :EXECUTE, 6]))[valid[:, :EXECUTE]])
         errors.append(reconstructed - actions)
     error = np.concatenate(errors)
     executed = error[:, :EXECUTE][masks[:, :EXECUTE]]
-    return dict(rmse_8=float(np.sqrt(np.square(executed).mean())),
-                rmse_20=float(np.sqrt(np.square(error[masks]).mean())),
-                rmse_xyz_8=float(np.sqrt(np.square(executed[:, :3]).mean())),
-                rmse_per_axis_8=np.sqrt(np.square(executed).mean(axis=0)).tolist(),
-                prefix_arm_rmse_8=float(prefix_arm_mse(torch.from_numpy(error), torch.from_numpy(masks)).sqrt()),
-                unique_tokens_by_stage=[len(np.unique(row)) for row in np.concatenate(codes, axis=1)])
+    metrics = dict(rmse_8=float(np.sqrt(np.square(executed).mean())),
+                   rmse_xyz_8=float(np.sqrt(np.square(executed[:, :3]).mean())),
+                   rmse_per_axis_8=np.sqrt(np.square(executed).mean(axis=0)).tolist(),
+                   prefix_arm_rmse_8=float(prefix_arm_mse(torch.from_numpy(error), torch.from_numpy(masks)).sqrt()),
+                   unique_tokens_by_stage=[len(np.unique(row)) for row in np.concatenate(codes, axis=1)],
+                   gripper_sign_accuracy_8=float(np.concatenate(signs).mean()))
+    if spec.horizon != EXECUTE:
+        metrics[f"rmse_{spec.horizon}"] = float(np.sqrt(np.square(error[masks]).mean()))
+    return metrics
 
 
-def dev_replay(codec, env_meta, scenes, raw, seed, device):
+def dev_replay(codec, env_meta, scenes, raw, seed, device, spec=DEFAULT_ACTION_SPEC):
     import torch
 
     python_rng, numpy_rng = random.getstate(), np.random.get_state()
@@ -95,7 +97,7 @@ def dev_replay(codec, env_meta, scenes, raw, seed, device):
             for name, (actions, states, initial) in scenes.items():
                 if name not in raw:
                     raw[name] = raw_replay(env_meta, actions, states, initial, seed, 1e-6)
-                decoded = reconstruct(codec, actions, embodiment=0)
+                decoded = reconstruct(codec, actions, embodiment=0, spec=spec)
                 outcome = raw_replay(env_meta, decoded, states, initial, seed, 1e-6)
                 rows.append(dict(demo=name, raw=raw[name], decoded=outcome))
     finally:
@@ -120,6 +122,8 @@ def train(args):
             raise SystemExit("CUDA is unavailable in the robomimic environment")
         torch.cuda.set_device(device)
 
+    spec = CODEC_SPECS[args.codec_profile or "rvq20"]
+    parent = None
     with checked_source(args.source, args.source_sha256, args.task) as (source, env_meta, digest):
         if env_meta["env_kwargs"]["control_freq"] != 20:
             raise SystemExit("Expected the 20 Hz action contract")
@@ -130,8 +134,14 @@ def train(args):
         fit_names = [name for name in split["train"] if name not in dev]
         if not fit_names:
             raise SystemExit("No fitting scenes remain after excluding dev")
-        fit_windows, fit_masks = action_windows(source["data"], fit_names, stride=1)
-        dev_windows, dev_masks = action_windows(source["data"], dev, stride=EXECUTE)
+        if args.init_from_run is not None:
+            parent, checkpoint = load_trained_codec(args.init_from_run, digest)
+            parent_spec = action_spec(parent)
+            if args.codec_profile is not None and parent_spec != spec:
+                raise SystemExit("Codec continuation requires the same action spec")
+            spec = parent_spec
+        fit_windows, fit_masks = action_windows(source["data"], fit_names, stride=1, horizon=spec.horizon)
+        dev_windows, dev_masks = action_windows(source["data"], dev, stride=EXECUTE, horizon=spec.horizon)
         if args.replay_every:
             dev_scenes = {name: episode(source["data"], name) for name in dev}
     fit_targets = torch.from_numpy(fit_windows).to(device)
@@ -143,29 +153,30 @@ def train(args):
     initial = None
     initial_step = 0
     init_count = 0
-    if args.init_from_run is None:
+    if parent is None:
         config = ActionCodecConfig(
-            embodiment_config={f"{args.task}_ph_20hz": dict(action_dim=7, freq=20, duration=1)},
-            n_tokens=TOKENS, n_quantizers=BLOCKS, vq_type="rvq", vq_codebook_size=VOCAB,
+            embodiment_config={f"{args.task}_ph_20hz": dict(action_dim=7, freq=20, duration=spec.horizon / 20)},
+            n_tokens=spec.tokens, n_quantizers=spec.blocks, vq_type="vq" if spec.blocks == 1 else "rvq",
+            vq_codebook_size=spec.vocab,
             vq_quantizer_dropout=0, vq_threshold_ema_dead_code=0.1,
         )
         codec = ActionCodec(config).to(device)
         sampler = np.random.default_rng(args.seed)
-        # Use more latent vectors than codes so later RVQ stages see nonzero residuals.
-        init_count = min(len(fit_windows), 4 * VOCAB // (TOKENS // BLOCKS))
+        # Initialize with more latent vectors than entries in a codebook.
+        init_count = min(len(fit_windows), 4 * spec.vocab // spec.block_size)
         init_indices = torch.as_tensor(sampler.choice(len(fit_windows), init_count, replace=False), device=device)
         with torch.no_grad():
             latent = codec._encode(fit_targets[init_indices], padding_mask=fit_valid[init_indices])
             codec._quantize(latent, return_perplexity=False)
     else:
-        parent, checkpoint = load_trained_codec(args.init_from_run, digest)
         if (parent["embodiment"] != 0 or parent["split_seed"] != args.split_seed
                 or parent["train"] != fit_names or parent["dev"] != dev
                 or parent["validation"] != split["valid"]):
             raise SystemExit("The initial codec must use the same scene split and embodiment")
         codec = ActionCodec.from_pretrained(str(checkpoint)).to(device=device, dtype=torch.float32)
-        if not all(q.inited.item() for q in codec.vq.quantizers):
-            raise SystemExit("The initial codec has uninitialized RVQ codebooks")
+        quantizers = (codec.vq,) if spec.blocks == 1 else codec.vq.quantizers
+        if not all(q.inited.item() for q in quantizers):
+            raise SystemExit("The initial codec has uninitialized codebooks")
         initial = parent["codec"]
         initial_step = initial["step"]
         sampler = np.random.default_rng([args.seed, initial_step])
@@ -175,8 +186,9 @@ def train(args):
     optimizer = torch.optim.AdamW(codec.parameters(), lr=args.lr)
     final_step = initial_step + args.steps
     metric = "dev_retained_successes_then_rmse_xyz_8" if args.replay_every else "dev_rmse_8"
-    report = dict(status="incomplete", task=args.task, source_sha256=digest, action_contract=CONTRACT, horizon=HORIZON,
-                  execute=EXECUTE, embodiment=0, seed=args.seed, split_seed=args.split_seed, split_source=split_source,
+    report = dict(status="incomplete", task=args.task, source_sha256=digest, action_contract=CONTRACT,
+                  action_spec=spec.as_dict(), horizon=spec.horizon, execute=spec.execute,
+                  embodiment=0, seed=args.seed, split_seed=args.split_seed, split_source=split_source,
                   fit=fit_names, dev=dev, validation=split["valid"], fit_windows=len(fit_windows),
                   dev_windows=len(dev_windows), codebook_init_windows=init_count, device=str(device),
                   batch_size=args.batch_size, steps=args.steps, initial_step=initial_step, final_step=final_step,
@@ -202,14 +214,14 @@ def train(args):
                   f"grad={float(grad):.4f}{prefix_log}", flush=True)
         candidate = args.replay_every and (update_number % args.replay_every == 0 or step == final_step)
         if candidate or update_number % args.eval_every == 0 or step == final_step:
-            metrics = dev_metrics(codec, dev_windows, dev_masks, args.batch_size)
+            metrics = dev_metrics(codec, dev_windows, dev_masks, args.batch_size, spec)
             record = dict(step=step, **metrics)
             report["evaluations"].append(record)
             print(f"dev {step}: RMSE8={metrics['rmse_8']:.5f}, xyz={metrics['rmse_xyz_8']:.5f}, "
                   f"prefix_arm={metrics['prefix_arm_rmse_8']:.5f}, "
                   f"tokens={metrics['unique_tokens_by_stage']}", flush=True)
             if candidate:
-                replay = dev_replay(codec, env_meta, dev_scenes, raw, args.replay_seed, device)
+                replay = dev_replay(codec, env_meta, dev_scenes, raw, args.replay_seed, device, spec)
                 summary = replay["summary"]
                 record["dev_replay"] = replay
                 score = (-summary["retained_successes"], metrics["rmse_xyz_8"])
@@ -243,6 +255,8 @@ def main():
     parser.add_argument("--source", type=Path)
     parser.add_argument("--source-sha256")
     parser.add_argument("--out", type=Path)
+    parser.add_argument("--codec-profile", choices=CODEC_SPECS,
+                        help="Action codec shape. Defaults to the parent or rvq20.")
     parser.add_argument("--init-from-run", type=Path, help="Warm-start from the best checkpoint of a completed codec run")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--batch-size", type=int, default=128)
@@ -260,7 +274,7 @@ def main():
     root = SQUARE_ROOT if args.task == "square" else ROOT
     args.source = args.source or root / "source/demo_v15.hdf5"
     args.source_sha256 = args.source_sha256 or (SQUARE_SHA256 if args.task == "square" else CAN_SHA256)
-    args.out = args.out or root / f"codec_{args.task}_s0"
+    args.out = args.out or root / (f"codec_{args.task}_vq8_s0" if args.codec_profile == "vq8" else f"codec_{args.task}_s0")
     if min(args.steps, args.eval_every, args.batch_size) < 1 or not np.isfinite(args.lr) or args.lr <= 0:
         parser.error("Expected positive steps, evaluation interval, batch size and learning rate")
     if not np.isfinite(args.prefix_arm_loss_weight) or args.prefix_arm_loss_weight < 0:

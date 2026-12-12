@@ -12,10 +12,10 @@ import time
 
 import numpy as np
 
-from robomimic_actions import EXECUTE, HORIZON, codec_actions
+from robomimic_actions import HORIZON, action_spec, codec_actions
 from robomimic_bar_fitcheck import (
-    BLOCKS, CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT,
-    ORIENTATION_ENCODINGS, POSITION_OFFSET, STATE_PROMPT_FORMATS, TOKENS, VOCAB, Windows, bar_inputs, bar_model,
+    CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT,
+    ORIENTATION_ENCODINGS, POSITION_OFFSET, STATE_PROMPT_FORMATS, Windows, bar_inputs, bar_model,
     bar_processor, checked_tokens, decoded_actions, runtime, snapshot_file_hashes,
 )
 from robomimic_can_bar_eval import (
@@ -27,6 +27,7 @@ from robomimic_can_replay import REPORTS, ROOT, SQUARE_REPORTS, SQUARE_ROOT, TAS
 
 def approved_codec(run, replay_path, source_sha, min_retained=16):
     fit, checkpoint = load_trained_codec(run, source_sha)
+    spec = action_spec(fit)
     weights = codec_weight_hashes(checkpoint)
     result = json.loads(replay_path.read_text(encoding="utf-8"))
     summary = result.get("summary", {})
@@ -37,8 +38,9 @@ def approved_codec(run, replay_path, source_sha, min_retained=16):
             or replay_codec.get("train_report_sha256") != fit["codec"]["train_report_sha256"]
             or replay_codec.get("config_sha256") != fit["codec"]["config_sha256"]
             or result.get("weights_sha256") != weights
-            or result.get("embodiment") != fit["embodiment"] or result.get("horizon") != HORIZON
-            or result.get("execute") != EXECUTE or summary.get("raw_successes") != 20
+            or result.get("embodiment") != fit["embodiment"] or action_spec(result) != spec
+            or result.get("horizon") != spec.horizon or result.get("execute") != spec.execute
+            or summary.get("raw_successes") != 20
             or type(retained) is not int or not 0 <= retained <= 20):
         raise SystemExit(f"{replay_path}: expected a completed replay for the selected codec and its 20 validation scenes")
     if retained < min_retained:
@@ -50,8 +52,10 @@ def approved_codec(run, replay_path, source_sha, min_retained=16):
 def make_labels(codec, path, windows, embodiment, out):
     import h5py
 
+    spec = windows.spec
+
     def actions(demos, keys):
-        return np.stack([codec_actions(demos[demo]["actions"][step:step + HORIZON]) for _, demo, step in keys])
+        return np.stack([codec_actions(demos[demo]["actions"][step:step + spec.horizon]) for _, demo, step in keys])
 
     labels = {}
     with h5py.File(path, "r") as data:
@@ -60,17 +64,17 @@ def make_labels(codec, path, windows, embodiment, out):
             rows = []
             for start in range(0, len(keys), 128):
                 values = actions(demos, keys[start:start + 128])
-                rows.append(checked_tokens(codec.encode(values, embodiment_ids=embodiment), len(values)))
+                rows.append(checked_tokens(codec.encode(values, embodiment_ids=embodiment), len(values), spec))
             labels[split] = np.concatenate(rows).astype(np.uint16)
             print(f"Cached {split}: {len(labels[split])} windows", flush=True)
         np.savez_compressed(out, **labels)
         with np.load(out, allow_pickle=False) as cache:
             for split, keys in windows.splits.items():
-                labels[split] = checked_tokens(cache[split], len(keys))
+                labels[split] = checked_tokens(cache[split], len(keys), spec)
                 sample = np.unique(np.linspace(0, len(keys) - 1, min(8, len(keys)), dtype=int))
                 for index in sample:
                     values = actions(demos, [keys[index]])
-                    online = checked_tokens(codec.encode(values, embodiment_ids=embodiment), 1)
+                    online = checked_tokens(codec.encode(values, embodiment_ids=embodiment), 1, spec)
                     if not np.array_equal(labels[split][index], online[0]):
                         raise RuntimeError(f"Online and offline codec labels differ for {keys[index]}")
     return labels
@@ -99,19 +103,21 @@ def prepare(args):
 
     manifest = json.loads(args.manifest.read_text(encoding="utf-8"))
     source = manifest["input"]
+    fit, checkpoint, weights, validation = approved_codec(
+        args.codec_run, args.codec_replay, source["source_sha256"], args.min_codec_retained_successes,
+    )
+    spec = action_spec(fit)
     parent = {}
     if args.init_from_run is not None:
         parent = json.loads((args.init_from_run / "train.json").read_text(encoding="utf-8"))
     orientation_encoding = args.orientation_encoding or parent.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING)
     state_prompt_format = args.state_prompt_format or parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT)
     train_vision_projector = args.train_vision_projector or parent.get("train_vision_projector", False)
+    window_horizon = args.window_horizon or parent.get("window_horizon", spec.horizon)
     windows = Windows({args.task: args.dataset}, source["seed"], orientation_encoding=orientation_encoding,
-                      state_prompt_format=state_prompt_format)
+                      state_prompt_format=state_prompt_format, spec=spec, window_horizon=window_horizon)
     if manifest.get("status") != "completed" or manifest["dataset"]["sha256"] != windows.digests[args.task]:
         raise SystemExit("The visual HDF5 does not match a completed conversion")
-    fit, checkpoint, weights, validation = approved_codec(
-        args.codec_run, args.codec_replay, source["source_sha256"], args.min_codec_retained_successes,
-    )
     split = windows.episode_splits[args.task]
     if (split["valid"] != fit["validation"] or set(split["train"]) != set(fit["train"]) | set(fit["dev"])):
         raise SystemExit("The visual HDF5 episode split differs from the codec source")
@@ -122,7 +128,7 @@ def prepare(args):
                   codec_replay_sha256=sha256(args.codec_replay), codec_replay_validation=validation,
                   vlm=verified_vlm(args.base_fitcheck, args.vlm_snapshot, args.vlm_reference),
                   orientation_encoding=orientation_encoding, train_vision_projector=train_vision_projector,
-                  state_prompt_format=state_prompt_format,
+                  state_prompt_format=state_prompt_format, action_spec=spec.as_dict(), window_horizon=window_horizon,
                   state_center=windows.center.tolist(),
                   state_scale=windows.scale.tolist(), episode_splits=split, window_counts={k: len(v) for k, v in windows.splits.items()})
     return windows, checkpoint, result
@@ -132,7 +138,7 @@ def block_weighted_ce(logits, target, weights):
     import torch.nn.functional as F
 
     tokens = F.cross_entropy(logits.float().flatten(0, 1), target.flatten(), reduction="none")
-    blocks = tokens.view(len(target), BLOCKS, TOKENS // BLOCKS).mean(dim=(0, 2))
+    blocks = tokens.view(len(target), len(weights), -1).mean(dim=(0, 2))
     return (blocks * weights).sum() / weights.sum()
 
 
@@ -144,7 +150,7 @@ def batch_loss(model, processor, windows, labels, split, index, device, dtype, b
     target = torch.as_tensor(labels[split][index:index + 1], device=device)
     with torch.autocast("cuda", dtype=dtype):
         output = model(**inputs, labels=target, return_dict=True, random_position_offset=False)
-    if output.logits.shape != (1, TOKENS, VOCAB):
+    if output.logits.shape != (1, windows.spec.tokens, windows.spec.vocab):
         raise RuntimeError("BAR produced invalid logits")
     loss = output.loss if block_weights is None else block_weighted_ce(output.logits, target, block_weights)
     if not torch.isfinite(loss):
@@ -166,6 +172,9 @@ def continuation(parent_run, setup, dtype, backend, action_hidden_size):
 
     parent, weights = checked_bar_run(parent_run, vlm_snapshot=Path(setup["vlm"]["snapshot"]),
                                       codec_snapshot=Path(setup["codec"]["snapshot"]))
+    parent_spec = action_spec(parent)
+    if parent_spec != action_spec(setup) or parent.get("window_horizon", parent_spec.horizon) != setup["window_horizon"]:
+        raise SystemExit("BAR continuation requires the same action spec and observation window horizon")
     if (parent.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING) != setup["orientation_encoding"]
             or parent.get("train_vision_projector", False) != setup["train_vision_projector"]):
         raise SystemExit("BAR continuation requires the same orientation encoding and projector training setting")
@@ -219,6 +228,7 @@ def train(args):
     torch.manual_seed(args.seed)
     device, dtype, backend = runtime(args, torch)
     windows, checkpoint, setup = prepare(args)
+    spec = windows.spec
     initial, initial_weights, parent_cache = None, None, None
     action_hidden_size = args.action_hidden_size
     if args.init_from_run is not None:
@@ -247,13 +257,16 @@ def train(args):
                             raise SystemExit(f"{prior_sr}: cannot reuse the parent checkpoint's rollout starts")
                         for reference, row in zip(bank, previous["episodes"]):
                             reference["state_sha256"] = row["state_sha256"]
-    weights = np.asarray(args.block_loss_weights, dtype=np.float64)
+    block_loss_weights = args.block_loss_weights or [1.0] * spec.blocks
+    if len(block_loss_weights) != spec.blocks:
+        raise SystemExit(f"Expected {spec.blocks} block loss weights for the selected codec")
+    weights = np.asarray(block_loss_weights, dtype=np.float64)
     block_weights = None if np.all(weights == weights[0]) else torch.as_tensor(weights / weights.max(),
                                                                               dtype=torch.float32, device=device)
     report = dict(status="incomplete", **setup, device=str(device), gpu=torch.cuda.get_device_name(device),
                   dtype=str(dtype), backend=backend, seed=args.seed, steps=args.steps, lr=args.lr,
                   initial_step=initial_step, final_step=final_step, initial_checkpoint=initial,
-                  accumulation=args.accumulate, block_loss_weights=args.block_loss_weights, fp16_skipped_updates=0,
+                  accumulation=args.accumulate, block_loss_weights=block_loss_weights, fp16_skipped_updates=0,
                   evaluations=[])
     if args.checkpoint_every:
         report.update(checkpoint_every=args.checkpoint_every, checkpoint_sr_count=args.checkpoint_sr_count,
@@ -270,12 +283,12 @@ def train(args):
         if sha256(cache) != initial["labels_sha256"]:
             raise SystemExit("The source BAR label cache changed while being copied")
         with np.load(cache, allow_pickle=False) as saved:
-            labels = {split: checked_tokens(saved[split], len(keys)) for split, keys in windows.splits.items()}
+            labels = {split: checked_tokens(saved[split], len(keys), spec) for split, keys in windows.splits.items()}
         print(f"Reused verified BAR labels from {parent_cache}", flush=True)
     report["labels_sha256"] = sha256(cache)
     processor = bar_processor(setup["vlm"]["snapshot"])
     model = bar_model(setup["vlm"]["snapshot"], device, dtype, backend, action_hidden_size=action_hidden_size,
-                      train_vision_projector=setup["train_vision_projector"])
+                      train_vision_projector=setup["train_vision_projector"], spec=spec)
     if initial_weights is not None:
         restore_trainable(model, initial_weights)
     if args.checkpoint_sr_count:
@@ -340,8 +353,8 @@ def train(args):
             with torch.no_grad(), torch.autocast("cuda", dtype=dtype):
                 generated = model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
                                            check_finite_logits=True)
-            decoded_actions(codec, checked_tokens(generated.cpu().numpy(), 1), setup["embodiment"])
-            print("BAR smoke: generated 48 tokens and decoded 20 commands", flush=True)
+            decoded_actions(codec, checked_tokens(generated.cpu().numpy(), 1, spec), setup["embodiment"], spec)
+            print(f"BAR smoke: generated {spec.tokens} tokens and decoded {spec.horizon} commands", flush=True)
             del generated, inputs
             model.train()
             model.vlm.vision_model.eval()
@@ -434,8 +447,9 @@ def main():
     parser.add_argument("--train-vision-projector", action="store_true",
                         help="Train the VLM image-to-text projector alongside the BAR. Inherited on warm start.")
     parser.add_argument("--accumulate", type=int, default=4)
-    parser.add_argument("--block-loss-weights", nargs=BLOCKS, type=float, default=[1.0] * BLOCKS,
-                        help="Relative CE weights for the three token blocks during training")
+    parser.add_argument("--block-loss-weights", nargs="+", type=float, help="One CE weight per token block")
+    parser.add_argument("--window-horizon", type=int, choices=(8, HORIZON),
+                        help="Minimum actions remaining for a frame. Use 20 to match the RVQ baseline.")
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--val-windows", type=int, default=32)
     parser.add_argument("--checkpoint-every", type=int, default=0,
@@ -463,7 +477,7 @@ def main():
         parser.error("Expected an explicit CUDA device and positive training settings")
     if args.action_hidden_size is not None and args.action_hidden_size < 1:
         parser.error("--action-hidden-size must be positive")
-    if any(not np.isfinite(weight) or weight <= 0 for weight in args.block_loss_weights):
+    if any(not np.isfinite(weight) or weight <= 0 for weight in (args.block_loss_weights or [])):
         parser.error("Block loss weights must be positive and finite")
     if min(args.checkpoint_every, args.checkpoint_sr_count) < 0 or (args.checkpoint_sr_count and not args.checkpoint_every):
         parser.error("Checkpoint settings must be nonnegative, and SR evaluation requires --checkpoint-every")

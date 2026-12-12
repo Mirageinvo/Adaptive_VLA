@@ -9,7 +9,7 @@ import numpy as np
 import torch
 from torch import nn
 
-from robomimic_actions import DIM, EXECUTE, simulator_actions
+from robomimic_actions import DIM, EXECUTE, action_spec, simulator_actions
 from robomimic_bar_fitcheck import DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, Windows, bar_inputs
 from robomimic_can_bar_diagnose import action_metrics, validation_windows
 from robomimic_can_bar_eval import (
@@ -49,9 +49,11 @@ def extract(model, processor, windows, keys, device, dtype, split):
 
 
 def fit_head(args, setup, model, processor, head, device, dtype, head_path, report, baseline):
+    spec = action_spec(setup)
     windows = Windows({"can": args.dataset}, setup["seed"],
                       orientation_encoding=setup.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING),
-                      state_prompt_format=setup.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT))
+                      state_prompt_format=setup.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT),
+                      spec=spec, window_horizon=setup.get("window_horizon", spec.horizon))
     if (windows.digests["can"] != setup["dataset_sha256"]
             or windows.episode_splits["can"] != setup["episode_splits"]):
         raise SystemExit("The direct head requires the parent BAR dataset and episode split")

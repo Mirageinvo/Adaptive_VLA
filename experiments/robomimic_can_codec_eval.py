@@ -9,7 +9,10 @@ import sys
 
 import numpy as np
 
-from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions, recorded_actions, simulator_actions
+from robomimic_actions import (
+    CONTRACT, DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, action_spec, check_codec_spec,
+    padded_action_windows, recorded_actions, simulator_actions,
+)
 from robomimic_bar_fitcheck import CODEC, checked_tokens, decode_unclipped_actions
 from robomimic_can_replay import (
     CAN_SHA256, REPORTS, ROOT, SQUARE_REPORTS, SQUARE_ROOT, SQUARE_SHA256, TASK_ENVS, checked_source, episode, lock_output,
@@ -30,17 +33,13 @@ def codec_dev_scenes(task, train_names, seed):
     return ranked[:len(XYZ_DEV)]
 
 
-def reconstruct(codec, actions, embodiment, *, clip=True):
-    starting_steps = np.arange(0, len(actions), EXECUTE)
-    indices = starting_steps[:, None] + np.arange(HORIZON)
-    valid = indices < len(actions)
-    windows = np.zeros((len(indices), HORIZON, actions.shape[-1]), dtype=np.float32)
-    windows[valid] = codec_actions(actions)[indices[valid]]
+def reconstruct(codec, actions, embodiment, *, clip=True, spec=DEFAULT_ACTION_SPEC):
+    windows, valid = padded_action_windows(actions, spec.horizon, spec.execute)
     labels = checked_tokens(codec.encode(windows, embodiment_ids=embodiment, padding_mask=valid),
-                            len(windows))
-    decoded = decode_unclipped_actions(codec, labels, embodiment)
+                            len(windows), spec)
+    decoded = decode_unclipped_actions(codec, labels, embodiment, spec)
     decoded = simulator_actions(decoded) if clip else recorded_actions(decoded)
-    return decoded[:, :EXECUTE][valid[:, :EXECUTE]]
+    return decoded[:, :spec.execute][valid[:, :spec.execute]]
 
 
 def hybrid_commands(recorded, decoded):
@@ -66,9 +65,10 @@ def arm_metrics(recorded, decoded):
 
 def analyze_arm(codec, embodiment, demos, names, report, path):
     recorded_chunks, decoded_chunks = [], []
+    spec = action_spec(report)
     for index, name in enumerate(names, 1):
         actions = demos[name]["actions"][:]
-        reconstructed = reconstruct(codec, actions, embodiment)
+        reconstructed = reconstruct(codec, actions, embodiment, spec=spec)
         recorded_chunks.append(actions[:, :6])
         decoded_chunks.append(reconstructed[:, :6])
         report["episodes"].append(dict(demo=name, steps=len(actions), axes=arm_metrics(actions, reconstructed)))
@@ -105,9 +105,10 @@ def codec_weight_hashes(path):
 def load_trained_codec(run, source_sha256):
     path = run / "train.json"
     doc = json.loads(path.read_text(encoding="utf-8"))
+    spec = action_spec(doc)
     if (doc.get("status") != "completed" or doc.get("source_sha256") != source_sha256
-            or doc.get("action_contract") != CONTRACT or doc.get("horizon") != HORIZON
-            or doc.get("execute") != EXECUTE):
+            or doc.get("action_contract") != CONTRACT or doc.get("horizon") != spec.horizon
+            or doc.get("execute") != spec.execute):
         raise SystemExit(f"{path}: expected a completed codec run for this Can action contract and source")
     best = doc["best"]
     checkpoint = run / best["checkpoint"]
@@ -115,9 +116,10 @@ def load_trained_codec(run, source_sha256):
     if (not hashes or hashes != best["weights_sha256"]
             or sha256(checkpoint / "config.json") != best["config_sha256"]):
         raise SystemExit(f"{checkpoint}: codec files changed since training")
+    check_codec_spec(checkpoint, doc["embodiment"], spec)
     info = dict(snapshot=str(checkpoint.resolve()), step=best["step"], config_sha256=best["config_sha256"],
                 train_report_sha256=sha256(path))
-    return dict(codec=info, embodiment=doc["embodiment"], split_seed=doc["split_seed"],
+    return dict(codec=info, embodiment=doc["embodiment"], split_seed=doc["split_seed"], action_spec=spec.as_dict(),
                 train=doc["fit"], dev=doc["dev"], validation=doc["validation"]), checkpoint
 
 
@@ -148,9 +150,10 @@ def calibrated_commands(decoded, gain):
 
 def calibration_rollouts(codec, embodiment, demos, env_meta, gain, report, phase, args):
     bank = report[phase]
+    spec = action_spec(report)
     for i, name in enumerate(bank["selection"], 1):
         actions, states, initial = episode(demos, name)
-        unclipped = reconstruct(codec, actions, embodiment, clip=False)
+        unclipped = reconstruct(codec, actions, embodiment, clip=False, spec=spec)
         scaled = calibrated_commands(unclipped, gain)
         variants = {"raw": actions}
         if phase == "dev":
@@ -168,6 +171,7 @@ def calibration_rollouts(codec, embodiment, demos, env_meta, gain, report, phase
 
 
 def calibrate_xyz(codec, embodiment, demos, env_meta, split, report, args):
+    spec = action_spec(report)
     if not set(XYZ_DEV) <= set(split["train"]) or len(split["valid"]) != 20:
         raise SystemExit("Expected the eight calibration dev scenes in train and 20 validation scenes")
     train = [name for name in split["train"] if name not in XYZ_DEV]
@@ -182,7 +186,7 @@ def calibrate_xyz(codec, embodiment, demos, env_meta, split, report, args):
     for i, name in enumerate(train, 1):
         actions = demos[name]["actions"][:]
         recorded.append(actions)
-        decoded.append(reconstruct(codec, actions, embodiment, clip=False))
+        decoded.append(reconstruct(codec, actions, embodiment, clip=False, spec=spec))
         if i % 20 == 0 or i == len(train):
             print(f"fit {i}/{len(train)} scenes", flush=True)
     raw, reconstructed = np.concatenate(recorded), np.concatenate(decoded)
@@ -227,6 +231,7 @@ def run(args):
         fit, path = load_codec_check(args.fitcheck, replay)
     else:
         fit, path = load_trained_codec(args.codec_run, args.source_sha256)
+    spec = action_spec(fit)
     device = torch.device(args.device)
     if device.type == "cuda":
         if not torch.cuda.is_available():
@@ -252,7 +257,7 @@ def run(args):
         report = dict(status="incomplete", source_sha256=digest, replay=replay,
                       codec=fit["codec"], weights_sha256=weights_sha256, device=str(device),
                       gpu=torch.cuda.get_device_name(device) if device.type == "cuda" else None,
-                      embodiment=fit["embodiment"], horizon=HORIZON, execute=EXECUTE,
+                      embodiment=fit["embodiment"], action_spec=spec.as_dict(), horizon=spec.horizon, execute=spec.execute,
                       seed=args.seed, split_source=split_source)
         if args.codec_run is None:
             report["fitcheck_sha256"] = sha256(args.fitcheck)
@@ -271,7 +276,7 @@ def run(args):
             return
         for name in names:
             actions, states, initial = episode(source["data"], name)
-            reconstructed = reconstruct(codec, actions, fit["embodiment"])
+            reconstructed = reconstruct(codec, actions, fit["embodiment"], spec=spec)
             variants = dict(raw=actions, decoded=reconstructed)
             if args.hybrids:
                 variants.update(hybrid_commands(actions, reconstructed))

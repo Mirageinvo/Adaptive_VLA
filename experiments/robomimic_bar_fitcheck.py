@@ -9,7 +9,7 @@ import sys
 
 import numpy as np
 
-from robomimic_actions import CONTRACT, EXECUTE, HORIZON, codec_actions, simulator_actions
+from robomimic_actions import CONTRACT, DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, codec_actions, simulator_actions
 from robomimic_can_replay import (
     CAMERAS, PROPRIO, REPLAY_REPORT, read_masks, require_passed_replay, sha256, write_json,
 )
@@ -18,7 +18,7 @@ from robomimic_can_replay import (
 CODEC = Path(__file__).resolve().parents[1] / "third_party/actioncodec"
 INSTRUCTIONS = {"can": "Pick up the can and place it in the target bin",
                 "square": "Put the square nut on the peg"}
-TOKENS, VOCAB, BLOCKS = 48, 2048, 3
+TOKENS, VOCAB, BLOCKS = DEFAULT_ACTION_SPEC.tokens, DEFAULT_ACTION_SPEC.vocab, DEFAULT_ACTION_SPEC.blocks
 POSITION_OFFSET = 0
 DEFAULT_ORIENTATION_ENCODING = "scipy_rotvec"
 ORIENTATION_ENCODINGS = (DEFAULT_ORIENTATION_ENCODING, "robosuite_axisangle")
@@ -31,12 +31,16 @@ class Windows:
     """Split whole episodes before constructing windows. Read images on demand."""
 
     def __init__(self, sources, seed, *, orientation_encoding=DEFAULT_ORIENTATION_ENCODING,
-                 state_prompt_format=DEFAULT_STATE_PROMPT_FORMAT):
+                 state_prompt_format=DEFAULT_STATE_PROMPT_FORMAT, spec=DEFAULT_ACTION_SPEC, window_horizon=None):
         import h5py
 
         self.sources = sources
         self.orientation_encoding = orientation_encoding
         self.state_prompt_format = state_prompt_format
+        self.spec = spec
+        self.window_horizon = spec.horizon if window_horizon is None else window_horizon
+        if self.window_horizon not in (spec.horizon, HORIZON) or self.window_horizon < spec.horizon:
+            raise ValueError("Invalid observation window horizon")
         self.splits = {name: [] for name in ("train", "valid")}
         self.digests, self.episode_splits = {}, {}
         train_states = []
@@ -53,7 +57,7 @@ class Windows:
                         for key in (*PROPRIO, *(f"{c}_image" for c in CAMERAS)):
                             if len(ep[f"obs/{key}"]) != n:
                                 raise ValueError(f"{task}/{demo}: observations and actions are unaligned")
-                        self.splits[name].extend((task, demo, t) for t in range(max(0, n - HORIZON + 1)))
+                        self.splits[name].extend((task, demo, t) for t in range(max(0, n - self.window_horizon + 1)))
                         if name == "train":
                             train_states.append(proprioception(
                                 *(ep[f"obs/{key}"][:] for key in PROPRIO),
@@ -79,7 +83,7 @@ class Windows:
                 prompts.append(bar_prompt(task, state, self.center, self.scale,
                                           state_prompt_format=self.state_prompt_format))
                 images.append([Image.fromarray(ep[f"obs/{camera}_image"][t]) for camera in CAMERAS])
-                actions.append(codec_actions(ep["actions"][t:t + HORIZON]))
+                actions.append(codec_actions(ep["actions"][t:t + self.spec.horizon]))
         return np.stack(actions), prompts, images
 
 
@@ -131,13 +135,14 @@ def bar_processor(path):
     return processor
 
 
-def bar_model(path, device, dtype, backend, *, action_hidden_size=None, train_vision_projector=False):
+def bar_model(path, device, dtype, backend, *, action_hidden_size=None, train_vision_projector=False,
+              spec=DEFAULT_ACTION_SPEC):
     import torch
     from peft import LoraConfig, get_peft_model
     from smolvla.bar import SmolVLABlockwiseAR
 
     model = SmolVLABlockwiseAR.from_pretrained(str(path), torch_dtype=dtype, _attn_implementation=backend,
-                                               token_budget=TOKENS, num_blocks=BLOCKS, action_vocab_size=VOCAB,
+                                               token_budget=spec.tokens, num_blocks=spec.blocks, action_vocab_size=spec.vocab,
                                                action_hidden_size=action_hidden_size)
     model.vlm.requires_grad_(False)
     model.vlm.text_model = get_peft_model(model.vlm.text_model, LoraConfig(
@@ -177,11 +182,11 @@ def snapshot_file_hashes(path):
             for file in sorted(path.rglob("*")) if file.is_file()}
 
 
-def checked_tokens(values, batch_size):
+def checked_tokens(values, batch_size, spec=DEFAULT_ACTION_SPEC):
     labels = np.asarray(values)
-    if (labels.shape != (batch_size, TOKENS) or labels.dtype.kind not in "iu"
-            or np.any((labels < 0) | (labels >= VOCAB))):
-        raise ValueError(f"Expected {batch_size} rows of {TOKENS} action tokens in [0,{VOCAB})")
+    if (labels.shape != (batch_size, spec.tokens) or labels.dtype.kind not in "iu"
+            or np.any((labels < 0) | (labels >= spec.vocab))):
+        raise ValueError(f"Expected {batch_size} rows of {spec.tokens} action tokens in [0,{spec.vocab})")
     return labels.astype(np.int64, copy=False)
 
 
@@ -202,19 +207,19 @@ def label_cache(path, actions, labels, keys, contract):
     return cached
 
 
-def decode_unclipped_actions(codec, labels, embodiment):
+def decode_unclipped_actions(codec, labels, embodiment, spec=DEFAULT_ACTION_SPEC):
     actions, mask = codec.decode(labels.tolist(), embodiment_ids=embodiment)
     actions, mask = np.asarray(actions), np.asarray(mask)
     if (actions.ndim != 3 or actions.shape[0] != len(labels)
-            or actions.shape[1] < HORIZON or actions.shape[2] < 7
-            or mask.ndim != 2 or mask.shape[0] != len(labels) or mask.shape[1] < HORIZON
-            or not np.all(mask[:, :HORIZON])):
+            or actions.shape[1] < spec.horizon or actions.shape[2] < 7
+            or mask.ndim != 2 or mask.shape[0] != len(labels) or mask.shape[1] < spec.horizon
+            or not np.all(mask[:, :spec.horizon])):
         raise ValueError(f"Codec returned invalid actions {actions.shape} or mask {mask.shape}")
-    return actions[:, :HORIZON, :7]
+    return actions[:, :spec.horizon, :7]
 
 
-def decoded_actions(codec, labels, embodiment):
-    return simulator_actions(decode_unclipped_actions(codec, labels, embodiment))
+def decoded_actions(codec, labels, embodiment, spec=DEFAULT_ACTION_SPEC):
+    return simulator_actions(decode_unclipped_actions(codec, labels, embodiment, spec))
 
 
 def runtime(args, torch):

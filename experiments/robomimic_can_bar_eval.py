@@ -11,7 +11,7 @@ import time
 
 import numpy as np
 
-from robomimic_actions import EXECUTE, HORIZON
+from robomimic_actions import DEFAULT_ACTION_SPEC, EXECUTE, action_spec, check_codec_spec
 from robomimic_bar_fitcheck import (
     CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, bar_inputs, bar_model,
     bar_processor, bar_prompt, checked_tokens, decoded_actions, proprioception, runtime, snapshot_file_hashes,
@@ -22,9 +22,12 @@ from robomimic_can_replay import CAMERAS, PROPRIO, REPORTS, lock_output, robosui
 
 
 class ChunkPolicy:
-    def __init__(self, model, processor, codec, train, device, dtype, *, execute=EXECUTE, temporal_ensemble=False):
-        if not 1 <= execute <= HORIZON:
-            raise ValueError(f"Expected between 1 and {HORIZON} executed actions per prediction")
+    def __init__(self, model, processor, codec, train, device, dtype, *, execute=None, temporal_ensemble=False):
+        self.spec = action_spec(train)
+        if execute is None:
+            execute = self.spec.execute
+        if not 1 <= execute <= self.spec.horizon:
+            raise ValueError(f"Expected between 1 and {self.spec.horizon} executed actions per prediction")
         self.model, self.processor, self.codec = model, processor, codec
         self.device, self.dtype = device, dtype
         self.execute = execute
@@ -87,8 +90,8 @@ class ChunkPolicy:
         with torch.autocast("cuda", dtype=self.dtype):
             tokens = self.model.generate(**inputs, position_offset=POSITION_OFFSET, do_sample=False,
                                          check_finite_logits=True)
-        labels = checked_tokens(tokens.cpu().numpy(), 1)
-        return decoded_actions(self.codec, labels, self.embodiment)[0]
+        labels = checked_tokens(tokens.cpu().numpy(), 1, self.spec)
+        return decoded_actions(self.codec, labels, self.embodiment, self.spec)[0]
 
 
 def restore_trainable(model, checkpoint):
@@ -160,6 +163,7 @@ def checked_bar_run(run, *, vlm_snapshot=None, codec_snapshot=None):
             or sha256(codec_path / "config.json") != train["codec"]["config_sha256"]
             or codec_weight_hashes(codec_path) != train["codec_weights_sha256"]):
         raise SystemExit("A checkpoint or base model changed after BAR training")
+    check_codec_spec(codec_path, train["embodiment"], action_spec(train))
     return train, weights
 
 
@@ -176,7 +180,7 @@ def load_bar_models(args, train, weights):
     vlm_path, codec_path = Path(train["vlm"]["snapshot"]), Path(train["codec"]["snapshot"])
     processor = bar_processor(vlm_path)
     model = bar_model(vlm_path, device, dtype, backend, action_hidden_size=train.get("action_hidden_size"),
-                      train_vision_projector=train.get("train_vision_projector", False))
+                      train_vision_projector=train.get("train_vision_projector", False), spec=action_spec(train))
     restore_trainable(model, weights)
     model.eval()
     codec = ActionCodec.from_pretrained(str(codec_path)).to(device=device, dtype=torch.float32).eval()
@@ -202,8 +206,10 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
         env.postprocess_visual_obs = False
         return env
 
-    plan = dict(plan, execute=policy.execute, temporal_ensemble=policy.temporal_ensemble)
-    report = read_report(out, plan, default_plan_fields={"execute": EXECUTE, "temporal_ensemble": False})
+    plan = dict(plan, action_spec=policy.spec.as_dict(), execute=policy.execute, temporal_ensemble=policy.temporal_ensemble)
+    report = read_report(out, plan, default_plan_fields={
+        "action_spec": DEFAULT_ACTION_SPEC.as_dict(), "execute": EXECUTE, "temporal_ensemble": False,
+    })
     rows = report["episodes"]
     for previous, reference in zip(rows, bank):
         if "state_sha256" in reference and previous["state_sha256"] != reference["state_sha256"]:
@@ -247,6 +253,8 @@ def evaluate(args):
     import torch
 
     train, weights = checked_bar_run(args.run)
+    if args.execute is not None and not 1 <= args.execute <= action_spec(train).horizon:
+        raise SystemExit("--execute must be within the action plan horizon recorded in training")
     if args.out.resolve() == weights.resolve():
         raise SystemExit("Use a separate output path for the BAR evaluation report")
     if args.seed_start is None:
@@ -277,8 +285,8 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--count", type=int, default=50)
-    parser.add_argument("--execute", type=int, default=EXECUTE,
-                        help="Commands to execute before replanning from a new observation")
+    parser.add_argument("--execute", type=int,
+                        help="Commands to execute before replanning. Defaults to the training setting.")
     parser.add_argument("--temporal-ensemble", action="store_true",
                         help="Average overlapping arm predictions while keeping the newest gripper commands")
     parser.add_argument("--max-steps", type=int, help="Limit episode length for a rollout smoke")
@@ -286,8 +294,6 @@ def main():
     args.profile = "v100"
     if not args.device.startswith("cuda:") or args.count < 1 or (args.max_steps is not None and args.max_steps < 1):
         parser.error("Expected an explicit CUDA device and positive rollout settings")
-    if not 1 <= args.execute <= HORIZON:
-        parser.error(f"--execute must be between 1 and {HORIZON}")
     if args.seed_start is not None and not 0 <= args.seed_start <= 2**32 - args.count:
         parser.error("Rollout seeds must fit in the uint32 range")
     if args.out.resolve() in {args.bc_report.resolve(), (args.run / "train.json").resolve(),
