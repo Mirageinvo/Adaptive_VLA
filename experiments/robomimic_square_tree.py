@@ -2,6 +2,7 @@
 """Fit the K-26 tree and flat action heads on Square/PH and replay the same starts."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -14,7 +15,7 @@ from robomimic_bar_fitcheck import (
     DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, Windows, bar_inputs,
 )
 from robomimic_can_bar_eval import (
-    ChunkPolicy, checked_bar_run, evaluate_policy, evaluation_plan, load_bar_models, restore_trainable, seeded_bank,
+    ChunkPolicy, checked_bar_run, evaluation_plan, load_bar_models, restore_trainable, seeded_bank,
 )
 from robomimic_can_bar_train import checkpoint_sr, save_trainable
 from robomimic_can_replay import SQUARE_ROOT, lock_output, sha256, write_json
@@ -42,6 +43,9 @@ def build_policy(args, base, mode, seed):
 
 
 class TreePolicy(ChunkPolicy):
+    def rollout_metadata(self):
+        return dict(policy_mode=self.model.mode, action_output="continuous_actions", plan_horizon=HORIZON)
+
     def forward(self, inputs, state):
         import torch
 
@@ -86,7 +90,8 @@ def rollout_bank(parent, reference, seed_start, count):
     if reference is None:
         bank, horizon, versions = seeded_bank(seed_start, count, parent["env_metadata"])
         return bank, horizon, versions, None
-    j = json.loads(reference.read_text(encoding="utf-8"))
+    payload = reference.read_bytes()
+    j = json.loads(payload)
     plan, rows = j["plan"], j["episodes"]
     seeds = [row["seed"] for row in rows]
     if not seeds:
@@ -94,12 +99,13 @@ def rollout_bank(parent, reference, seed_start, count):
     _, horizon, versions = seeded_bank(seeds[0], count, parent["env_metadata"])
     if (j["status"] != "completed" or count > len(rows) or plan["seeds"] != seeds
             or len({row["state_sha256"] for row in rows}) != len(rows)
-            or plan["horizon"] != horizon or plan.get("execute", EXECUTE) != EXECUTE
+            or plan["horizon"] != horizon or plan.get("plan_horizon", HORIZON) != HORIZON
+            or plan.get("execute", EXECUTE) != EXECUTE
             or plan.get("temporal_ensemble", False) or action_spec(plan) != DEFAULT_ACTION_SPEC
             or plan["simulator_versions"] != versions):
         raise SystemExit(f"{reference}: expected a completed comparable Square rollout")
     bank = [dict(seed=row["seed"], state_sha256=row["state_sha256"]) for row in rows[:count]]
-    return bank, horizon, versions, j
+    return bank, horizon, versions, dict(j, report_sha256=hashlib.sha256(payload).hexdigest())
 
 
 def replay(policy, parent, snapshot, bank_info, out):
@@ -109,14 +115,20 @@ def replay(policy, parent, snapshot, bank_info, out):
     plan = evaluation_plan(bank, horizon, policy.device, torch.cuda.get_device_name(policy.device),
                            snapshot["weights_sha256"], snapshot["manifest"], None, versions)
     plan["reference_weights_sha256"] = None if reference is None else reference["plan"]["checkpoint_sha256"]
+    plan["reference_report_sha256"] = None if reference is None else reference["report_sha256"]
     with lock_output(out):
         result = checkpoint_sr(policy, parent["env_metadata"], bank, plan, out, compare_bc=False)
-    summary = dict(successes=result["successes"], scenes=len(bank), chunk_ms_p50=result["chunk_ms_p50"],
-                   chunk_ms_p95=result["chunk_ms_p95"])
-    if reference is not None:
-        pairs = list(zip(result["episodes"], reference["episodes"]))
-        summary.update(wins=sum(a["success"] and not b["success"] for a, b in pairs),
-                       losses=sum(b["success"] and not a["success"] for a, b in pairs))
+        summary = dict(successes=result["successes"], scenes=len(bank), chunk_ms_p50=result["chunk_ms_p50"],
+                       chunk_ms_p95=result["chunk_ms_p95"])
+        if reference is not None:
+            pairs = list(zip(result["episodes"], reference["episodes"]))
+            wins = sum(a["success"] and not b["success"] for a, b in pairs)
+            losses = sum(b["success"] and not a["success"] for a, b in pairs)
+            paired = dict(wins=wins, losses=losses, delta_sr=(wins - losses) / len(bank),
+                          reference_successes=sum(b["success"] for _, b in pairs))
+            summary.update(paired)
+            result.update(paired)
+            write_json(out, result)
     return summary
 
 
@@ -149,6 +161,7 @@ def train(args):
     rng = np.random.default_rng(args.seed)
     valid = np.linspace(0, counts["valid"] - 1, min(args.val_windows, counts["valid"]), dtype=int)
     report = dict(status="incomplete", mode=args.mode, base_run=str(args.base_run.resolve()),
+                  **policy.rollout_metadata(), execute=policy.execute,
                   base_train_sha256=sha256(base_manifest), base_weights_sha256=parent["best"]["weights_sha256"],
                   dataset_sha256=parent["dataset_sha256"], seeds=None if bank_info is None else [x["seed"] for x in bank_info[0]],
                   seed=args.seed, steps=args.steps, lr=args.lr, accumulation=args.accumulate, weights="tree_weights.pt",

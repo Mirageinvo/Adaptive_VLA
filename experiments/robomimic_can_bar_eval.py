@@ -72,6 +72,9 @@ class ChunkPolicy:
     def plan_chunk(self, inputs, state):
         return self.predict_chunk(inputs)
 
+    def rollout_metadata(self):
+        return {"action_spec": self.spec.as_dict()}
+
     def ensemble_prefix(self, actions):
         """Average arm commands from plans covering the same step; use the newest gripper command."""
         while self.previous_plans and self.previous_plans[0][0] + len(self.previous_plans[0][1]) <= self.step:
@@ -209,10 +212,11 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
         env.postprocess_visual_obs = False
         return env
 
-    plan = dict(plan, action_spec=policy.spec.as_dict(), execute=policy.execute, temporal_ensemble=policy.temporal_ensemble)
-    report = read_report(out, plan, default_plan_fields={
-        "action_spec": DEFAULT_ACTION_SPEC.as_dict(), "execute": EXECUTE, "temporal_ensemble": False,
-    })
+    plan = dict(plan, **policy.rollout_metadata(), execute=policy.execute, temporal_ensemble=policy.temporal_ensemble)
+    legacy = {"execute": EXECUTE, "temporal_ensemble": False}
+    if "action_spec" in plan:
+        legacy["action_spec"] = DEFAULT_ACTION_SPEC.as_dict()
+    report = read_report(out, plan, default_plan_fields=legacy)
     rows = report["episodes"]
     for previous, reference in zip(rows, bank):
         if "state_sha256" in reference and previous["state_sha256"] != reference["state_sha256"]:
