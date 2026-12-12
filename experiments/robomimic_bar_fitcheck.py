@@ -69,11 +69,11 @@ class Windows:
         self.center = ((low + high) / 2).astype(np.float32)
         self.scale = np.maximum((high - low) / 2, 1e-5).astype(np.float32)
 
-    def batch(self, keys):
+    def batch(self, keys, *, include_state=False):
         import h5py
         from PIL import Image
 
-        actions, prompts, images = [], [], []
+        actions, prompts, images, states = [], [], [], []
         for task, demo, t in keys:
             with h5py.File(self.sources[task], "r") as f:
                 ep = f["data"][demo]
@@ -82,9 +82,12 @@ class Windows:
                 )
                 prompts.append(bar_prompt(task, state, self.center, self.scale,
                                           state_prompt_format=self.state_prompt_format))
+                if include_state:
+                    states.append(state)
                 images.append([Image.fromarray(ep[f"obs/{camera}_image"][t]) for camera in CAMERAS])
                 actions.append(codec_actions(ep["actions"][t:t + self.spec.horizon]))
-        return np.stack(actions), prompts, images
+        batch = np.stack(actions), prompts, images
+        return (*batch, np.stack(states)) if include_state else batch
 
 
 def proprioception(pos, quat, fingers, *, orientation_encoding=DEFAULT_ORIENTATION_ENCODING):

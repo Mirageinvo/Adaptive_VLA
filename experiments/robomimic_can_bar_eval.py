@@ -61,13 +61,16 @@ class ChunkPolicy:
             images = [[Image.fromarray(frame) for frame in frames]]
             inputs = bar_inputs(self.processor, prompts, images, self.device, self.dtype)
             with torch.no_grad():
-                actions = self.predict_chunk(inputs)
+                actions = self.plan_chunk(inputs, state)
             if len(actions) < self.execute:
                 raise RuntimeError("The policy returned fewer actions than the execution length")
             self.pending.extend(self.ensemble_prefix(actions) if self.temporal_ensemble else actions[:self.execute])
             self.chunk_ms.append((time.perf_counter() - start) * 1000)
         self.step += 1
         return self.pending.popleft()
+
+    def plan_chunk(self, inputs, state):
+        return self.predict_chunk(inputs)
 
     def ensemble_prefix(self, actions):
         """Average arm commands from plans covering the same step; use the newest gripper command."""
