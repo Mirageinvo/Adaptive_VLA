@@ -14,8 +14,8 @@ import numpy as np
 
 from robomimic_actions import EXECUTE, HORIZON, codec_actions
 from robomimic_bar_fitcheck import (
-    BLOCKS, CODEC, DEFAULT_ORIENTATION_ENCODING, ORIENTATION_ENCODINGS, POSITION_OFFSET,
-    TOKENS, VOCAB, Windows, bar_inputs, bar_model,
+    BLOCKS, CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT,
+    ORIENTATION_ENCODINGS, POSITION_OFFSET, STATE_PROMPT_FORMATS, TOKENS, VOCAB, Windows, bar_inputs, bar_model,
     bar_processor, checked_tokens, decoded_actions, runtime, snapshot_file_hashes,
 )
 from robomimic_can_bar_eval import (
@@ -103,8 +103,10 @@ def prepare(args):
     if args.init_from_run is not None:
         parent = json.loads((args.init_from_run / "train.json").read_text(encoding="utf-8"))
     orientation_encoding = args.orientation_encoding or parent.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING)
+    state_prompt_format = args.state_prompt_format or parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT)
     train_vision_projector = args.train_vision_projector or parent.get("train_vision_projector", False)
-    windows = Windows({args.task: args.dataset}, source["seed"], orientation_encoding=orientation_encoding)
+    windows = Windows({args.task: args.dataset}, source["seed"], orientation_encoding=orientation_encoding,
+                      state_prompt_format=state_prompt_format)
     if manifest.get("status") != "completed" or manifest["dataset"]["sha256"] != windows.digests[args.task]:
         raise SystemExit("The visual HDF5 does not match a completed conversion")
     fit, checkpoint, weights, validation = approved_codec(
@@ -120,6 +122,7 @@ def prepare(args):
                   codec_replay_sha256=sha256(args.codec_replay), codec_replay_validation=validation,
                   vlm=verified_vlm(args.base_fitcheck, args.vlm_snapshot, args.vlm_reference),
                   orientation_encoding=orientation_encoding, train_vision_projector=train_vision_projector,
+                  state_prompt_format=state_prompt_format,
                   state_center=windows.center.tolist(),
                   state_scale=windows.scale.tolist(), episode_splits=split, window_counts={k: len(v) for k, v in windows.splits.items()})
     return windows, checkpoint, result
@@ -166,6 +169,8 @@ def continuation(parent_run, setup, dtype, backend, action_hidden_size):
     if (parent.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING) != setup["orientation_encoding"]
             or parent.get("train_vision_projector", False) != setup["train_vision_projector"]):
         raise SystemExit("BAR continuation requires the same orientation encoding and projector training setting")
+    if parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT) != setup["state_prompt_format"]:
+        raise SystemExit("BAR continuation requires the same state prompt format as the parent checkpoint")
     fields = ("dataset_sha256", "episode_splits", "window_counts", "state_center", "state_scale", "image_size",
               "env_metadata", "codec_weights_sha256", "embodiment")
     if (parent.get("task", "can") != setup.get("task", "can")
@@ -424,6 +429,8 @@ def main():
                         help="Action expert width. Defaults to the parent width or half the VLM text width.")
     parser.add_argument("--orientation-encoding", choices=ORIENTATION_ENCODINGS,
                         help="End-effector orientation in the state prompt. Defaults to the parent or SciPy rotvec.")
+    parser.add_argument("--state-prompt-format", choices=STATE_PROMPT_FORMATS,
+                        help="Numeric serialization for proprioception. Defaults to the parent or legacy float32.")
     parser.add_argument("--train-vision-projector", action="store_true",
                         help="Train the VLM image-to-text projector alongside the BAR. Inherited on warm start.")
     parser.add_argument("--accumulate", type=int, default=4)

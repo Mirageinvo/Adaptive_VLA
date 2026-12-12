@@ -9,7 +9,7 @@ import numpy as np
 
 from robomimic_actions import EXECUTE, HORIZON
 from robomimic_bar_fitcheck import (
-    BLOCKS, DEFAULT_ORIENTATION_ENCODING, POSITION_OFFSET, TOKENS, VOCAB,
+    BLOCKS, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, TOKENS, VOCAB,
     Windows, bar_inputs, checked_tokens, decoded_actions,
 )
 from robomimic_can_bar_eval import checked_bar_run, load_bar_models
@@ -90,7 +90,8 @@ def diagnose(args):
         raise SystemExit("Use a separate output path for the BAR diagnostic report")
     task = train.get("task", "can")
     windows = Windows({task: args.dataset}, train["seed"],
-                      orientation_encoding=train.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING))
+                      orientation_encoding=train.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING),
+                      state_prompt_format=train.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT))
     cache_path = args.run / "labels.npz"
     if (windows.digests[task] != train["dataset_sha256"] or windows.episode_splits[task] != train["episode_splits"]
             or sha256(cache_path) != train["labels_sha256"]):

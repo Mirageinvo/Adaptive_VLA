@@ -22,17 +22,21 @@ TOKENS, VOCAB, BLOCKS = 48, 2048, 3
 POSITION_OFFSET = 0
 DEFAULT_ORIENTATION_ENCODING = "scipy_rotvec"
 ORIENTATION_ENCODINGS = (DEFAULT_ORIENTATION_ENCODING, "robosuite_axisangle")
+DEFAULT_STATE_PROMPT_FORMAT = "legacy_float32"
+STATE_PROMPT_FORMATS = (DEFAULT_STATE_PROMPT_FORMAT, "decimal3")
 REPORTS = Path("reports/robomimic/can_ph_v15/bar_fitcheck")
 
 
 class Windows:
     """Split whole episodes before constructing windows. Read images on demand."""
 
-    def __init__(self, sources, seed, *, orientation_encoding=DEFAULT_ORIENTATION_ENCODING):
+    def __init__(self, sources, seed, *, orientation_encoding=DEFAULT_ORIENTATION_ENCODING,
+                 state_prompt_format=DEFAULT_STATE_PROMPT_FORMAT):
         import h5py
 
         self.sources = sources
         self.orientation_encoding = orientation_encoding
+        self.state_prompt_format = state_prompt_format
         self.splits = {name: [] for name in ("train", "valid")}
         self.digests, self.episode_splits = {}, {}
         train_states = []
@@ -72,7 +76,8 @@ class Windows:
                 state = proprioception(
                     *(ep[f"obs/{key}"][t] for key in PROPRIO), orientation_encoding=self.orientation_encoding,
                 )
-                prompts.append(bar_prompt(task, state, self.center, self.scale))
+                prompts.append(bar_prompt(task, state, self.center, self.scale,
+                                          state_prompt_format=self.state_prompt_format))
                 images.append([Image.fromarray(ep[f"obs/{camera}_image"][t]) for camera in CAMERAS])
                 actions.append(codec_actions(ep["actions"][t:t + HORIZON]))
         return np.stack(actions), prompts, images
@@ -96,8 +101,13 @@ def proprioception(pos, quat, fingers, *, orientation_encoding=DEFAULT_ORIENTATI
     return np.concatenate((pos, rotvec.reshape(pos.shape), fingers), axis=-1).astype(np.float32)
 
 
-def bar_prompt(task, state, center, scale):
+def bar_prompt(task, state, center, scale, *, state_prompt_format=DEFAULT_STATE_PROMPT_FORMAT):
     state = np.round(np.clip((state - center) / scale, -1, 1), 3).tolist()
+    if state_prompt_format == "decimal3":
+        # Converting float32 to Python float exposes the binary rounding tail.
+        state = [round(value, 3) for value in state]
+    elif state_prompt_format != DEFAULT_STATE_PROMPT_FORMAT:
+        raise ValueError(f"Unknown state prompt format: {state_prompt_format}")
     return [
         {"role": "system", "content": [{"type": "text", "text": "Predict robot actions."}]},
         {"role": "user", "content": [{"type": "image"}, {"type": "image"},

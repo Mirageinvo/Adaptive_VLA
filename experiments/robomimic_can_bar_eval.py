@@ -13,8 +13,8 @@ import numpy as np
 
 from robomimic_actions import EXECUTE, HORIZON
 from robomimic_bar_fitcheck import (
-    CODEC, DEFAULT_ORIENTATION_ENCODING, POSITION_OFFSET, bar_inputs, bar_model, bar_processor, bar_prompt, checked_tokens,
-    decoded_actions, proprioception, runtime, snapshot_file_hashes,
+    CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, bar_inputs, bar_model,
+    bar_processor, bar_prompt, checked_tokens, decoded_actions, proprioception, runtime, snapshot_file_hashes,
 )
 from robomimic_can_bc_eval import read_report, rollout, seeded_scene
 from robomimic_can_codec_eval import codec_weight_hashes
@@ -32,6 +32,7 @@ class ChunkPolicy:
         self.task = train.get("task", "can")
         self.embodiment = train["embodiment"]
         self.orientation_encoding = train.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING)
+        self.state_prompt_format = train.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT)
         self.center = np.asarray(train["state_center"], dtype=np.float32)
         self.scale = np.asarray(train["state_scale"], dtype=np.float32)
         self.image_size = train["image_size"]
@@ -52,7 +53,8 @@ class ChunkPolicy:
             frames = [np.asarray(ob[f"{key}_image"]) for key in CAMERAS]
             if any(frame.shape != (self.image_size, self.image_size, 3) or frame.dtype != np.uint8 for frame in frames):
                 raise ValueError("BAR expects raw RGB frames in the same format as the training HDF5")
-            prompts = [bar_prompt(self.task, state, self.center, self.scale)]
+            prompts = [bar_prompt(self.task, state, self.center, self.scale,
+                                  state_prompt_format=self.state_prompt_format)]
             images = [[Image.fromarray(frame) for frame in frames]]
             inputs = bar_inputs(self.processor, prompts, images, self.device, self.dtype)
             with torch.no_grad():
