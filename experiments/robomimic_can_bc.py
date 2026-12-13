@@ -146,6 +146,7 @@ def training_config(args, dataset):
                 config.experiment.save.every_n_epochs = 1
             elif args.epochs is not None:
                 config.train.num_epochs = args.epochs
+                config.experiment.save.epochs = sorted({*config.experiment.save.epochs, args.epochs})
         else:
             config.train.num_epochs = 1 if args.smoke else 50
             config.experiment.epoch_every_n_steps = 2 if args.smoke else 100

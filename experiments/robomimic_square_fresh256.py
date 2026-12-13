@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+from importlib import metadata
 import json
 from pathlib import Path
 import subprocess
@@ -17,6 +18,7 @@ from robomimic_can_replay import lock_output, sha256, write_json
 SEEDS = list(range(55000, 55256))
 STEPS = tuple(range(4000, 40001, 4000))
 HEADS = {"tree": "parents_attn24", "flat": "flat_attn24"}
+RECIPE_FIELDS = ("seed", "lr", "accumulation", "valid_windows", "dataset_sha256", "window_counts", "dtype")
 CRITERION = dict(comparison="tree_minus_fullbar_16k", lower_bound_gt_pp=-3.0,
                  confidence=0.95, bootstrap_draws=20000, bootstrap_seed=42)
 
@@ -25,7 +27,7 @@ def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def checked_episodes(path, seeds):
+def checked_episodes(path, seeds, *, simulator_versions=None):
     report = read(path)
     episodes, plan = report["episodes"], report["plan"]
     if (report["status"] != "completed" or plan["seeds"] != seeds
@@ -34,11 +36,19 @@ def checked_episodes(path, seeds):
             or plan["horizon"] != 400 or plan.get("execute", EXECUTE) != EXECUTE
             or plan.get("plan_horizon", HORIZON) != HORIZON or plan.get("temporal_ensemble", False)):
         raise SystemExit(f"{path}: expected a completed, comparable rollout on the specified bank")
+    if simulator_versions is not None and plan.get("simulator_versions") != simulator_versions:
+        raise SystemExit(f"{path}: simulator versions differ from the frozen Square protocol")
     return report
 
 
 def states(report):
     return [row["state_sha256"] for row in report["episodes"]]
+
+
+def check_recipe(path, manifest, expected):
+    differences = [field for field in RECIPE_FIELDS if manifest.get(field) != expected[field]]
+    if differences:
+        raise SystemExit(f"{path}: training recipe differs in {', '.join(differences)}")
 
 
 def pin(run, manifest, step, dev):
@@ -55,15 +65,20 @@ def pin(run, manifest, step, dev):
                 dev_successes=sum(row["success"] for row in dev["episodes"]))
 
 
-def select_head(run, mode, parent, dev):
+def select_head(run, mode, parent, dev, steps, recipe):
     train = read(run / "train.json")
-    if train["mode"] != mode or train["status"] != "completed" or train["steps"] != STEPS[-1]:
-        raise SystemExit(f"{run}: finish the agreed 40k run before selection")
+    check_recipe(run / "train.json", train, recipe)
+    if train["mode"] != mode or train["steps"] < steps[-1]:
+        raise SystemExit(f"{run}: expected the selected head and training budget")
+    if steps[-1] == STEPS[-1] and train["status"] != "completed":
+        raise SystemExit(f"{run}: finish the 40k run or explicitly select an earlier common checkpoint grid")
     candidates = []
-    for step in STEPS:
+    for step in steps:
         cp = run / "checkpoints" / f"step_{step:06d}"
         snapshot = read(cp / "train.json")
-        replay = checked_episodes(cp / "replay_dev32.json", dev["plan"]["seeds"])
+        check_recipe(cp / "train.json", snapshot, recipe)
+        replay = checked_episodes(cp / "replay_dev32.json", dev["plan"]["seeds"],
+                                  simulator_versions=dev["plan"]["simulator_versions"])
         plan = replay["plan"]
         if (snapshot["mode"] != mode or snapshot["step"] != step or plan.get("policy_mode") != mode
                 or snapshot["base_train_sha256"] != parent["train_sha256"]
@@ -92,11 +107,16 @@ def freeze(args):
     if (fresh64["plan"]["checkpoint_sha256"] != parent["weights_sha256"]
             or fresh64["plan"]["train_sha256"] != parent["train_sha256"]):
         raise SystemExit("The prior fresh64 baseline must be the same BAR 16k checkpoint")
+    steps = [step for step in STEPS if step <= args.selection_max_step]
+    tree_train = read(args.long_run / HEADS["tree"] / "train.json")
+    recipe = {field: tree_train[field] for field in RECIPE_FIELDS}
     policies = {"fullbar": parent}
-    policies.update({label: select_head(args.long_run / mode, mode, parent, dev) for label, mode in HEADS.items()})
+    policies.update({label: select_head(args.long_run / mode, mode, parent, dev, steps, recipe)
+                     for label, mode in HEADS.items()})
     manifest = dict(task="square", seeds=SEEDS, episode_horizon=400, plan_horizon=HORIZON, execute=EXECUTE,
-                    selection="max dev32 SR, then min validation loss, then earliest step", selection_steps=list(STEPS),
-                    policies=policies, criterion=CRITERION,
+                    selection="max dev32 SR, then min validation loss, then earliest step", selection_steps=steps,
+                    policies=policies, criterion=CRITERION, training_recipe=recipe,
+                    simulator_versions=dev["plan"]["simulator_versions"],
                     excluded_reports=[dict(path=str(p.resolve()), sha256=sha256(p)) for p in earlier],
                     excluded_states=sorted(set(states(dev) + states(fresh32) + states(fresh64))))
     write_json(args.out, manifest)
@@ -128,6 +148,22 @@ def evaluate(args):
             or set(manifest["policies"]) != {"fullbar", *HEADS}
             or manifest["episode_horizon"] != 400 or manifest["plan_horizon"] != HORIZON or manifest["execute"] != EXECUTE):
         raise SystemExit("Use the frozen Square fresh256 protocol")
+    policies = manifest["policies"]
+    parent_dev = Path(policies["fullbar"]["run"]) / "replay_dev32.json"
+    if sha256(parent_dev) != policies["fullbar"]["dev_report_sha256"]:
+        raise SystemExit(f"{parent_dev}: the frozen BAR dev32 report changed")
+    versions = read(parent_dev)["plan"]["simulator_versions"]
+    if manifest.get("simulator_versions", versions) != versions:
+        raise SystemExit("Frozen simulator versions must match the pinned BAR dev32 report")
+    tree_train = read(Path(policies["tree"]["run"]) / "train.json")
+    recipe = manifest.get("training_recipe") or {field: tree_train[field] for field in RECIPE_FIELDS}
+    for label, selected in policies.items():
+        run = Path(selected["run"])
+        path = run / "train.json"
+        if sha256(path) != selected["train_sha256"] or sha256(run / selected["weights"]) != selected["weights_sha256"]:
+            raise SystemExit(f"{run}: the frozen checkpoint changed")
+        if label in HEADS:
+            check_recipe(path, read(path), recipe)
     summary = args.out / "summary.json"
     digest = hashlib.sha256(payload).hexdigest()
     if summary.exists():
@@ -139,19 +175,19 @@ def evaluate(args):
     scripts = Path(__file__).resolve().parent
     reference = args.out / "fullbar.json"
     for label in ("fullbar", *HEADS):
-        selected = manifest["policies"][label]
+        selected = policies[label]
         run = Path(selected["run"])
-        if sha256(run / "train.json") != selected["train_sha256"] or sha256(run / selected["weights"]) != selected["weights_sha256"]:
-            raise SystemExit(f"{run}: the frozen checkpoint changed")
         output = args.out / f"{label}.json"
         if not output.exists() or read(output)["status"] != "completed":
+            if {name: metadata.version(name) for name in versions} != versions:
+                raise SystemExit("Installed simulator versions differ from the frozen Square protocol")
             if label == "fullbar":
                 evaluator = [scripts / "robomimic_can_bar_eval.py", "--seed-start", str(SEEDS[0])]
             else:
                 evaluator = [scripts / "robomimic_square_tree.py", "evaluate", "--reference", reference]
             subprocess.run([sys.executable, "-u", *evaluator, "--run", run, "--out", output,
                             "--device", args.device, "--count", str(len(SEEDS))], check=True)
-        replay = checked_episodes(output, SEEDS)
+        replay = checked_episodes(output, SEEDS, simulator_versions=versions)
         plan = replay["plan"]
         if plan["checkpoint_sha256"] != selected["weights_sha256"] or plan["train_sha256"] != selected["train_sha256"]:
             raise SystemExit(f"{output}: wrong checkpoint for the frozen plan")
@@ -173,6 +209,8 @@ def main():
     save = sub.add_parser("freeze")
     for name in ("fullbar-run", "long-run", "fresh32", "fresh64", "out"):
         save.add_argument(f"--{name}", type=Path, required=True)
+    save.add_argument("--selection-max-step", type=int, choices=STEPS, default=STEPS[-1],
+                      help="Use an earlier common dev32 checkpoint grid when both runs were stopped")
     run = sub.add_parser("evaluate")
     run.add_argument("--manifest", type=Path, required=True)
     run.add_argument("--out", type=Path, required=True)
