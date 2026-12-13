@@ -233,23 +233,34 @@ def train(args):
     write_json(manifest, report)
 
 
-def evaluate(args):
-    manifest = args.run / "train.json"
+def checked_tree_run(run):
+    manifest = run / "train.json"
     snapshot = json.loads(manifest.read_text(encoding="utf-8"))
     base = Path(snapshot["base_run"])
-    weights = args.run / snapshot["weights"]
+    weights = run / snapshot["weights"]
     if (snapshot["status"] != "completed" or snapshot["model_sha256"] != model_hashes()
             or sha256(base / "train.json") != snapshot["base_train_sha256"]
             or sha256(weights) != snapshot["weights_sha256"]):
         raise SystemExit("Action head checkpoint, parent or model sources have changed")
+    return snapshot, base, weights
+
+
+def load_tree_policy(args, snapshot, base, weights):
+    policy, parent = build_policy(args, base, snapshot["mode"], snapshot["seed"])
+    restore_trainable(policy.model, weights)
+    policy.model.eval()
+    return policy, parent
+
+
+def evaluate(args):
+    manifest = args.run / "train.json"
+    snapshot, base, weights = checked_tree_run(args.run)
     protected = {weights.resolve(), manifest.resolve(), (base / "train.json").resolve()}
     if args.reference is not None:
         protected.add(args.reference.resolve())
     if args.out.resolve() in protected:
         raise SystemExit("Use a separate path for the evaluation report")
-    policy, parent = build_policy(args, base, snapshot["mode"], snapshot["seed"])
-    restore_trainable(policy.model, weights)
-    policy.model.eval()
+    policy, parent = load_tree_policy(args, snapshot, base, weights)
     bank = rollout_bank(parent, args.reference, args.seed_start, args.count)
     print(replay(policy, parent, dict(snapshot, manifest=manifest), bank, args.out), flush=True)
 
