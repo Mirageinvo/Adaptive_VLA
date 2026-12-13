@@ -88,10 +88,20 @@ def read_report(path, plan, *, default_plan_fields=None):
     return report
 
 
-def reference_starts(path, count, horizon, packages):
+def reference_starts(path, manifest, count, horizon, packages, env_meta):
     payload = path.read_bytes()
     report = json.loads(payload)
     plan, rows = report["plan"], report["episodes"]
+    try:
+        train_payload = manifest.read_bytes()
+    except OSError as exc:
+        raise SystemExit(f"{manifest}: cannot read the exact BAR train.json; use --reference-train if needed") from exc
+    train_sha = hashlib.sha256(train_payload).hexdigest()
+    if plan.get("train_sha256") != train_sha:
+        raise SystemExit(f"{manifest}: training manifest SHA-256 does not match the BAR reference")
+    train = json.loads(train_payload)
+    if train["env_metadata"] != env_meta:
+        raise SystemExit("BC and the reference BAR use different simulator settings")
     seeds = [row["seed"] for row in rows]
     if (report["status"] != "completed" or count > len(rows) or plan["seeds"] != seeds
             or len(set(seeds)) != len(seeds) or len({row["state_sha256"] for row in rows}) != len(rows)
@@ -100,7 +110,7 @@ def reference_starts(path, count, horizon, packages):
                    for name in ("robomimic", "robosuite", "mujoco"))):
         raise SystemExit(f"{path}: expected a completed, comparable BAR rollout")
     states = {row["seed"]: row["state_sha256"] for row in rows[:count]}
-    return states, hashlib.sha256(payload).hexdigest()
+    return states, hashlib.sha256(payload).hexdigest(), train_sha
 
 
 def evaluate(args):
@@ -128,29 +138,34 @@ def evaluate(args):
         shapes = checkpoint["shape_metadata"]["all_shapes"]
         if any(tuple(shapes[key]) != (3, RGB_SIZE, RGB_SIZE) for key in RGB_KEYS):
             raise SystemExit("The GMM checkpoint must use 84 x 84 RGB inputs for both cameras")
-    policy, checkpoint = policy_from_checkpoint(ckpt_dict=checkpoint, device=device)
-    if resized:
-        policy = ResizedPolicy(policy)
     packages = {name: metadata.version(name) for name in ("robomimic", "robosuite", "mujoco", "torch")}
     if packages["robosuite"] != robosuite_version(env_meta):
         raise SystemExit("The installed robosuite version must match the checkpoint environment")
     seeds = list(range(args.seed_start, args.seed_start + args.count))
     states = {}
     if args.reference is not None:
-        states, reference_sha = reference_starts(args.reference, args.count, args.horizon, packages)
+        manifest = args.reference_train or args.reference.with_name("train.json")
+        states, reference_sha, reference_train_sha = reference_starts(
+            args.reference, manifest, args.count, args.horizon, packages, env_meta,
+        )
         seeds = list(states)
     gpu = torch.cuda.get_device_name(device) if device.type == "cuda" else None
     plan = dict(checkpoint=str(args.checkpoint.resolve()), checkpoint_sha256=digest, seeds=seeds,
                 horizon=args.horizon, device=str(device), gpu=gpu, packages=packages)
     if args.reference is not None:
         plan["reference_report_sha256"] = reference_sha
+        plan["reference_train_sha256"] = reference_train_sha
     if resized:
         plan["rgb_resize"] = dict(size=RGB_SIZE, method=RESIZE, pillow=metadata.version("pillow"))
-    report = read_report(args.out, plan)
+    legacy = {"reference_train_sha256": reference_train_sha} if args.reference is not None else None
+    report = read_report(args.out, plan, default_plan_fields=legacy)
     report["env_metadata"] = env_meta
     episodes = report["episodes"]
     if states and any(row["state_sha256"] != states[row["seed"]] for row in episodes):
         raise SystemExit("An existing BC rollout starts from a different physical state")
+    policy, checkpoint = policy_from_checkpoint(ckpt_dict=checkpoint, device=device)
+    if resized:
+        policy = ResizedPolicy(policy)
     signatures = {row["state_sha256"] for row in episodes}
     if not episodes:
         with start_scene(checkpoint, seeds[0], raw_rgb=resized) as (_, _, first_signature):
@@ -195,9 +210,13 @@ def main():
     bank = parser.add_mutually_exclusive_group()
     bank.add_argument("--seed-start", type=int)
     bank.add_argument("--reference", type=Path, help="Use and verify the physical starts of a completed BAR report")
+    parser.add_argument("--reference-train", type=Path,
+                        help="Exact BAR train.json for --reference, defaults to the sibling train.json")
     parser.add_argument("--count", type=int, default=50)
     parser.add_argument("--horizon", type=int, default=400)
     args = parser.parse_args()
+    if args.reference_train is not None and args.reference is None:
+        parser.error("--reference-train requires --reference")
     if args.seed_start is None:
         args.seed_start = 51000 if args.task == "can" else 54000
     if args.out is None:
@@ -206,6 +225,8 @@ def main():
     if args.count < 1 or args.horizon < 1 or not 0 <= args.seed_start <= 2**32 - args.count:
         parser.error("Expected a positive count and horizon, with seeds in the uint32 range")
     protected = {p.resolve() for p in (args.checkpoint, args.reference) if p is not None}
+    if args.reference is not None:
+        protected.add((args.reference_train or args.reference.with_name("train.json")).resolve())
     if args.out.resolve() in protected:
         parser.error("Use a separate path for the evaluation report")
     with lock_output(args.out):
