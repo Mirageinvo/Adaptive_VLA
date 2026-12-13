@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fit the K-26 tree and flat action heads on Square/PH and replay the same starts."""
+"""Fit K-26 tree and flat action heads on Can/PH or Square/PH and replay paired starts."""
 
 import argparse
 import hashlib
@@ -18,18 +18,19 @@ from robomimic_can_bar_eval import (
     ChunkPolicy, checked_bar_run, evaluation_plan, load_bar_models, restore_trainable, seeded_bank,
 )
 from robomimic_can_bar_train import checkpoint_sr, save_trainable
-from robomimic_can_replay import SQUARE_ROOT, lock_output, sha256, write_json
+from robomimic_can_replay import FULL, SQUARE_ROOT, lock_output, sha256, write_json
 
 
 MODEL_SOURCES = ("k26_model.py", "k26_attention.py", "k22_model.py", "k21_model.py", "k21_tree.py", "k16_models.py")
+DATASETS = {"can": FULL, "square": SQUARE_ROOT / "full_image.hdf5"}
 
 
 def build_policy(args, base, mode, seed):
     import torch
 
     parent, weights = checked_bar_run(base)
-    if parent.get("task") != "square" or action_spec(parent) != DEFAULT_ACTION_SPEC:
-        raise SystemExit("Expected a Square BAR checkpoint with a 20-command horizon")
+    if parent.get("task") not in DATASETS or action_spec(parent) != DEFAULT_ACTION_SPEC:
+        raise SystemExit("Expected a Can or Square BAR checkpoint with a 20-command horizon and a three-block codec")
     bar, processor, _, device, dtype = load_bar_models(args, parent, weights)
     lora = [p for p in bar.vlm.text_model.parameters() if p.requires_grad]
     keep = [0, 1, 2, 6, 7]
@@ -59,12 +60,12 @@ class TreePolicy(ChunkPolicy):
             output = self.forward(inputs, state[None])
         problems = k26_model.counters_problems(self.model.mode, self.model.counters)
         if problems:
-            raise RuntimeError(f"Invalid Square head execution counts: {problems}")
+            raise RuntimeError(f"Invalid action head execution counts: {problems}")
         arm, logits = output["arm"], output["grip_logit"]
         if arm.shape != (1, HORIZON, DIM - 1) or logits.shape != (1, HORIZON):
-            raise RuntimeError("The Square head returned an invalid action shape")
+            raise RuntimeError("The action head returned an invalid action shape")
         if not torch.isfinite(logits).all():
-            raise FloatingPointError("Nonfinite Square gripper logits")
+            raise FloatingPointError("Nonfinite gripper logits")
         grip = torch.where(logits > 0, 1.0, -1.0).float()
         return simulator_actions(torch.cat((arm.float(), grip[..., None]), -1)[0].cpu().numpy())
 
@@ -78,7 +79,7 @@ def batch_loss(policy, windows, split, index):
     target = torch.as_tensor(actions, device=policy.device)
     loss = k21_model.loss_fn(torch, output, target)[0].mean()
     if not torch.isfinite(loss):
-        raise FloatingPointError("Nonfinite Square tree training loss")
+        raise FloatingPointError("Nonfinite action head training loss")
     return loss
 
 
@@ -95,7 +96,7 @@ def rollout_bank(parent, reference, seed_start, count):
     plan, rows = j["plan"], j["episodes"]
     seeds = [row["seed"] for row in rows]
     if not seeds:
-        raise SystemExit(f"{reference}: expected at least one evaluated Square start")
+        raise SystemExit(f"{reference}: expected at least one evaluated start")
     _, horizon, versions = seeded_bank(seeds[0], count, parent["env_metadata"])
     if (j["status"] != "completed" or count > len(rows) or plan["seeds"] != seeds
             or len({row["state_sha256"] for row in rows}) != len(rows)
@@ -103,7 +104,7 @@ def rollout_bank(parent, reference, seed_start, count):
             or plan.get("execute", EXECUTE) != EXECUTE
             or plan.get("temporal_ensemble", False) or action_spec(plan) != DEFAULT_ACTION_SPEC
             or plan["simulator_versions"] != versions):
-        raise SystemExit(f"{reference}: expected a completed comparable Square rollout")
+        raise SystemExit(f"{reference}: expected a completed comparable rollout")
     bank = [dict(seed=row["seed"], state_sha256=row["state_sha256"]) for row in rows[:count]]
     return bank, horizon, versions, dict(j, report_sha256=hashlib.sha256(payload).hexdigest())
 
@@ -140,17 +141,19 @@ def train(args):
         raise SystemExit(f"{manifest}: choose a fresh training directory")
     torch.manual_seed(args.seed)
     policy, parent = build_policy(args, args.base_run, args.mode, args.seed)
+    task = parent["task"]
     base_manifest = args.base_run / "train.json"
-    windows = Windows({"square": args.dataset}, parent["seed"],
+    windows = Windows({task: args.dataset or DATASETS[task]}, parent["seed"],
                       orientation_encoding=parent.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING),
                       state_prompt_format=parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT),
                       window_horizon=parent.get("window_horizon", HORIZON))
     counts = {name: len(rows) for name, rows in windows.splits.items()}
-    if (windows.digests["square"] != parent["dataset_sha256"]
-            or windows.episode_splits["square"] != parent["episode_splits"] or counts != parent["window_counts"]
+    if (windows.digests[task] != parent["dataset_sha256"]
+            or windows.episode_splits[task] != parent["episode_splits"] or counts != parent["window_counts"]
             or windows.center.tolist() != parent["state_center"] or windows.scale.tolist() != parent["state_scale"]):
-        raise SystemExit("Square training frames or preprocessing differ from the parent BAR")
-    reference = args.reference or args.base_run / "replay_dev32.json"
+        raise SystemExit(f"{task}: training frames or preprocessing differ from the parent BAR")
+    reference_name = "replay_bc32.json" if task == "can" else "replay_dev32.json"
+    reference = args.reference or args.base_run / reference_name
     bank_info = rollout_bank(parent, reference, None, args.sr_count) if args.sr_count else None
     if bank_info is not None and bank_info[3]["plan"]["checkpoint_sha256"] != parent["best"]["weights_sha256"]:
         raise SystemExit("Development replay belongs to a different BAR checkpoint")
@@ -160,7 +163,7 @@ def train(args):
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=policy.dtype == torch.float16)
     rng = np.random.default_rng(args.seed)
     valid = np.linspace(0, counts["valid"] - 1, min(args.val_windows, counts["valid"]), dtype=int)
-    report = dict(status="incomplete", mode=args.mode, base_run=str(args.base_run.resolve()),
+    report = dict(status="incomplete", task=task, mode=args.mode, base_run=str(args.base_run.resolve()),
                   **policy.rollout_metadata(), execute=policy.execute,
                   base_train_sha256=sha256(base_manifest), base_weights_sha256=parent["best"]["weights_sha256"],
                   dataset_sha256=parent["dataset_sha256"], seeds=None if bank_info is None else [x["seed"] for x in bank_info[0]],
@@ -169,7 +172,7 @@ def train(args):
                   window_counts=counts, valid_windows=[windows.splits["valid"][i] for i in valid],
                   dtype=str(policy.dtype), evaluations=[])
     write_json(manifest, report)
-    print(f"Square {args.mode}: {report['trainable_parameters']:,} trainable parameters", flush=True)
+    print(f"{task.capitalize()} {args.mode}: {report['trainable_parameters']:,} trainable parameters", flush=True)
 
     model = policy.model.train()
     model.bar.vlm.vision_model.eval()
@@ -188,7 +191,7 @@ def train(args):
         norm = torch.nn.utils.clip_grad_norm_(params, 1.0)
         if not torch.isfinite(norm):
             if retries >= 12 or not scaler.is_enabled():
-                raise FloatingPointError("Nonfinite Square tree gradients")
+                raise FloatingPointError("Nonfinite action head gradients")
             scaler.update(new_scale=scaler.get_scale() / 2)
             retries += 1
             print(f"Skipped FP16 update at step {step + 1}", flush=True)
@@ -238,7 +241,7 @@ def evaluate(args):
     if (snapshot["status"] != "completed" or snapshot["model_sha256"] != model_hashes()
             or sha256(base / "train.json") != snapshot["base_train_sha256"]
             or sha256(weights) != snapshot["weights_sha256"]):
-        raise SystemExit("Square tree checkpoint, parent or model sources have changed")
+        raise SystemExit("Action head checkpoint, parent or model sources have changed")
     protected = {weights.resolve(), manifest.resolve(), (base / "train.json").resolve()}
     if args.reference is not None:
         protected.add(args.reference.resolve())
@@ -256,9 +259,9 @@ def main():
     sub = parser.add_subparsers(dest="command", required=True)
     fit = sub.add_parser("train")
     fit.add_argument("--base-run", type=Path, required=True)
-    fit.add_argument("--dataset", type=Path, default=SQUARE_ROOT / "full_image.hdf5")
+    fit.add_argument("--dataset", type=Path, help="Defaults to the full image dataset of the parent BAR task")
     fit.add_argument("--mode", choices=k26_model.MODES, default="parents_attn24")
-    fit.add_argument("--reference", type=Path, help="Defaults to the parent checkpoint replay_dev32.json")
+    fit.add_argument("--reference", type=Path, help="Defaults to the parent checkpoint's dev32 replay")
     fit.add_argument("--seed", type=int, default=101)
     fit.add_argument("--steps", type=int, default=2000)
     fit.add_argument("--lr", type=float, default=3e-5)
@@ -282,12 +285,12 @@ def main():
     if args.command == "train":
         if (min(args.steps, args.accumulate, args.checkpoint_every, args.val_windows) < 1
                 or not np.isfinite(args.lr) or args.lr <= 0 or args.sr_count < 0):
-            parser.error("Invalid Square training settings")
+            parser.error("Invalid action head training settings")
         with lock_output(args.out / "train.json"):
             train(args)
     else:
         if args.count < 1 or (args.seed_start is not None and not 0 <= args.seed_start <= 2**32 - args.count):
-            parser.error("Invalid Square rollout count or seed range")
+            parser.error("Invalid rollout count or seed range")
         evaluate(args)
 
 
