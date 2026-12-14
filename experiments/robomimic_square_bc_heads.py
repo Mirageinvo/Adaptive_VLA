@@ -3,6 +3,7 @@
 
 import argparse
 from collections import deque
+import hashlib
 from importlib import metadata
 import json
 from pathlib import Path
@@ -25,10 +26,13 @@ from robomimic_can_replay import (
 
 
 MODES = ("bc_tree", "bc_flat")
+DEV96_SEEDS = list(range(54000, 54096))
 PARITY_STEPS = 24
 OBS_KEYS = (*PROPRIO, *RGB_KEYS)
 SIMULATOR_PACKAGES = ("robomimic", "robosuite", "mujoco")
 MODEL_SOURCES = ("k21_tree.py", "k21_model.py", "robomimic_can_bc.py", "robomimic_can_bc_eval.py")
+# The original dev32 runner has the same model and observation processing.
+DEV32_RUNNER_SHA256 = "c62a7c1327f8c47377ab6e87b131f3aace275049c6eb35fbbafc23accc610f34"
 
 
 def model_sources():
@@ -304,6 +308,31 @@ def paired_bank(reference, reference_train, bc, env, count):
     return bc["episodes"][:count], versions
 
 
+def evaluation_bank(reference, reference_train, bc, env, count, extended_path=None, *, expected_sha=None):
+    anchor, versions = paired_bank(reference, reference_train, bc, env, 32)
+    if extended_path is None:
+        if count > len(anchor):
+            raise SystemExit("Use --validation-bc-report with a completed Square BC dev96 report")
+        return anchor[:count], versions, None
+
+    payload = extended_path.read_bytes()
+    digest = hashlib.sha256(payload).hexdigest()
+    if expected_sha is not None and digest != expected_sha:
+        raise SystemExit(f"{extended_path}: the saved development bank changed")
+    extended = json.loads(payload)
+    plan, episodes = extended["plan"], extended["episodes"]
+    starts = [(row["seed"], row["state_sha256"]) for row in episodes]
+    anchored_starts = [(row["seed"], row["state_sha256"]) for row in anchor]
+    same_policy = ("checkpoint_sha256", "horizon", "packages", "rgb_resize")
+    if (extended["status"] != "completed" or extended["env_metadata"] != env
+            or any(plan.get(field) != bc["plan"].get(field) for field in same_policy)
+            or plan["seeds"] != DEV96_SEEDS or [seed for seed, _ in starts] != DEV96_SEEDS
+            or len({state for _, state in starts}) != len(DEV96_SEEDS)
+            or starts[:len(anchor)] != anchored_starts or count > len(starts)):
+        raise SystemExit(f"{extended_path}: expected the same BC checkpoint and simulator on the anchored Square dev96 bank")
+    return episodes[:count], versions, digest
+
+
 def replay(policy, env, bank, versions, path, weights, parent_sha, parent_report_sha):
     manifest = weights.parent / "train.json"
     plan = evaluation_plan(bank, 400, policy.device, torch.cuda.get_device_name(policy.device),
@@ -376,7 +405,9 @@ def pilot(args):
     if source_sha != dataset_sha:
         raise SystemExit("The feature cache must use the source dataset of the selected BC run")
     backbone, env = load_backbone(checkpoint, torch.device(args.device))
-    bank, versions = paired_bank(args.reference, args.reference_train, bc, env, args.count)
+    bank, versions, extended_sha = evaluation_bank(
+        args.reference, args.reference_train, bc, env, args.count, args.validation_bc_report,
+    )
     parity = verify_dataset_parity(backbone, args.dataset)
     identity = dict(parent=str(checkpoint), parent_sha256=digest, dataset_sha256=dataset_sha,
                     model_sources=model_sources(), versions=versions,
@@ -385,30 +416,41 @@ def pilot(args):
     data = feature_cache(backbone, args.dataset, args.out / "features.npz", identity)
     identity.update(parity_max_abs=parity, bc_report=str(bc_path), bc_report_sha256=sha256(bc_path),
                     reference=str(args.reference.resolve()), reference_train=str(args.reference_train.resolve()))
+    if extended_sha is not None:
+        identity.update(validation_bc_report=str(args.validation_bc_report.resolve()),
+                        validation_bc_report_sha256=extended_sha)
     for mode in MODES:
-        fit(args, mode, backbone, bank, versions, env, data, identity, identity["bc_report_sha256"])
+        fit(args, mode, backbone, bank, versions, env, data, identity, extended_sha or identity["bc_report_sha256"])
 
 
 def evaluate(args):
     run = args.run
     snapshot = json.loads((run / "train.json").read_text(encoding="utf-8"))
     parent, bc_path, weights = Path(snapshot["parent"]), Path(snapshot["bc_report"]), run / "head_weights.pt"
-    if (snapshot["status"] != "completed" or snapshot["model_sources"] != model_sources()
+    sources = model_sources()
+    dev32_sources = {**sources, Path(__file__).name: DEV32_RUNNER_SHA256}
+    if (snapshot["status"] != "completed" or snapshot["model_sources"] not in (sources, dev32_sources)
             or sha256(parent) != snapshot["parent_sha256"] or sha256(weights) != snapshot["weights_sha256"]
             or sha256(bc_path) != snapshot["bc_report_sha256"]):
         raise SystemExit("BC head checkpoint, code or backbone changed")
     reference, reference_train = Path(snapshot["reference"]), Path(snapshot["reference_train"])
-    protected = {p.resolve() for p in (weights, parent, bc_path, run / "train.json", reference, reference_train)}
+    saved_bank = Path(snapshot["validation_bc_report"]) if "validation_bc_report" in snapshot else None
+    extended = args.validation_bc_report.resolve() if args.validation_bc_report is not None else saved_bank
+    protected = {p.resolve() for p in (weights, parent, bc_path, run / "train.json", reference, reference_train,
+                                        extended, saved_bank) if p is not None}
     if args.out.resolve() in protected:
         raise SystemExit("Use a separate path for the evaluation report")
     backbone, env = load_backbone(parent, torch.device(args.device))
     bc = json.loads(bc_path.read_text(encoding="utf-8"))
-    bank, versions = paired_bank(reference, reference_train, bc, env, args.count)
+    expected_sha = snapshot.get("validation_bc_report_sha256") if extended == saved_bank else None
+    bank, versions, extended_sha = evaluation_bank(
+        reference, reference_train, bc, env, args.count, extended, expected_sha=expected_sha,
+    )
     head = ActionHead(snapshot["mode"], snapshot["input_size"], snapshot["width"], snapshot["seed"]).to(backbone.device)
     restore_trainable(head, weights)
     head.eval()
     result = replay(BCChunkPolicy(backbone, head, args.execute), env, bank, versions, args.out,
-                    weights, snapshot["parent_sha256"], snapshot["bc_report_sha256"])
+                    weights, snapshot["parent_sha256"], extended_sha or snapshot["bc_report_sha256"])
     print(f"{head.mode}: {result['successes']}/{len(bank)}; W/L {result['wins']}/{result['losses']}", flush=True)
 
 
@@ -429,7 +471,7 @@ def main():
     fit_parser.add_argument("--val-windows", type=int, default=32)
     fit_parser.add_argument("--seed", type=int, default=101)
     fit_parser.add_argument("--lr", type=float, default=3e-4)
-    rollout = sub.add_parser("evaluate", help="Reload a saved head and use the same verified dev32 bank")
+    rollout = sub.add_parser("evaluate", help="Reload a saved head and use a verified development bank")
     rollout.add_argument("--run", required=True, type=Path)
     rollout.add_argument("--execute", type=int, choices=(1, EXECUTE), default=EXECUTE)
     for command in (parity, fit_parser):
@@ -437,6 +479,8 @@ def main():
     for command in (fit_parser, rollout):
         command.add_argument("--out", required=True, type=Path)
         command.add_argument("--count", type=int, default=32)
+        command.add_argument("--validation-bc-report", type=Path,
+                             help="Completed BC report on Square seeds 54000–54095 for dev96")
     for command in (parity, fit_parser, rollout):
         command.add_argument("--device", default="cuda:0")
     args = parser.parse_args()
@@ -445,8 +489,8 @@ def main():
         backbone, _ = load_backbone(args.checkpoint, torch.device(args.device))
         verify_dataset_parity(backbone, args.dataset)
         return
-    if not args.device.startswith("cuda:") or not 1 <= args.count <= 32:
-        parser.error("Expected an explicit CUDA device and 1 to 32 development starts")
+    if not args.device.startswith("cuda:") or not 1 <= args.count <= len(DEV96_SEEDS):
+        parser.error("Expected an explicit CUDA device and 1 to 96 development starts")
     torch.cuda.set_device(args.device)
     if args.command == "pilot":
         if min(args.steps, args.checkpoint_every, args.width, args.batch_size, args.val_windows) < 1 or not np.isfinite(args.lr) or args.lr <= 0:

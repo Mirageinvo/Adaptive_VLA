@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Measure the three Square policies evaluated on a common fresh64 bank."""
+"""Measure the three Square policies evaluated on a common fresh64 or fresh256 bank."""
 
 import argparse
 from importlib import metadata
@@ -19,33 +19,41 @@ MODES = {"fullbar": None, "tree": "parents_attn24", "flat": "flat_attn24"}
 
 
 def checked_selection(runs, reports):
-    base = json.loads((runs["fullbar"] / "train.json").read_text(encoding="utf-8"))
+    base_manifest = runs["fullbar"] / "train.json"
+    base = json.loads(base_manifest.read_text(encoding="utf-8"))
     if base.get("task") != "square" or action_spec(base) != DEFAULT_ACTION_SPEC:
         raise SystemExit("Expected a Square BAR checkpoint with H=20 and R=8")
+    base_sha = sha256(base_manifest)
     sources = {}
     reference = reports / "fullbar.json"
     reference_sha = sha256(reference)
     bank = None
+    simulator_versions = None
     for label, mode in MODES.items():
         manifest = runs[label] / "train.json"
         report_path = reports / f"{label}.json"
         report = json.loads(report_path.read_text(encoding="utf-8"))
         plan, episodes = report["plan"], report["episodes"]
         starts = [(row["seed"], row["state_sha256"]) for row in episodes]
-        if (report["status"] != "completed" or len(starts) != 64
-                or plan["seeds"] != [seed for seed, _ in starts] or len({state for _, state in starts}) != 64
+        seeds = [seed for seed, _ in starts]
+        if (report["status"] != "completed" or len(starts) not in (64, 256)
+                or plan["seeds"] != seeds or len(set(seeds)) != len(starts)
+                or len({state for _, state in starts}) != len(starts) or plan["horizon"] != 400
                 or plan["train_sha256"] != sha256(manifest) or plan.get("execute", EXECUTE) != EXECUTE
                 or plan.get("plan_horizon", HORIZON) != HORIZON or plan.get("temporal_ensemble", False)):
-            raise SystemExit(f"{report_path}: expected a completed comparable fresh64 report for {manifest}")
+            raise SystemExit(f"{report_path}: expected a completed comparable fresh64 or fresh256 report for {manifest}")
         if mode is None:
             digest = base["best"]["weights_sha256"]
             bank = starts
+            simulator_versions = plan["simulator_versions"]
         else:
             snapshot = json.loads(manifest.read_text(encoding="utf-8"))
             if (snapshot["mode"] != mode or plan.get("policy_mode") != mode or starts != bank
+                    or plan.get("simulator_versions") != simulator_versions
                     or plan.get("reference_report_sha256") != reference_sha
-                    or snapshot["base_train_sha256"] != sha256(runs["fullbar"] / "train.json")):
-                raise SystemExit(f"{report_path}: wrong head, reference or startup bank")
+                    or plan.get("reference_weights_sha256") != base["best"]["weights_sha256"]
+                    or snapshot["base_train_sha256"] != base_sha):
+                raise SystemExit(f"{report_path}: wrong head, reference, simulator or startup bank")
             digest = snapshot["weights_sha256"]
         if plan["checkpoint_sha256"] != digest:
             raise SystemExit(f"{report_path}: the evaluated weights differ from the selected checkpoint")
