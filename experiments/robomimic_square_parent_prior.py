@@ -161,12 +161,13 @@ def fork_prefix(policy, env, observation, horizon, lift_height):
             break
         elevated.append(relative_nut(env)[2] - start_z >= lift_height)
         if step % EXECUTE == 0 and step <= horizon - EXECUTE and all(elevated):
-            return commands, state_sha(env), array_sha(*(observation[k] for k in OBS_KEYS))
+            fork_observation = {key: np.array(observation[key], copy=True) for key in OBS_KEYS}
+            return commands, state_sha(env), fork_observation
     return None
 
 
 def replay_branch(probe, make_env, start, prefix, mode, horizon):
-    commands, fork_state, fork_obs = prefix
+    commands, fork_state, fork_observation = prefix
     with seeded_scene(make_env, start["seed"]) as (env, observation, signature):
         if signature != start["state_sha256"]:
             raise RuntimeError("The rollout initial state differs from the pinned reference")
@@ -174,10 +175,22 @@ def replay_branch(probe, make_env, start, prefix, mode, horizon):
             observation, _, done, _ = env.step(action)
             if done or env.is_success()["task"]:
                 raise RuntimeError("The replayed prefix ended before the intervention")
-        if state_sha(env) != fork_state or array_sha(*(observation[k] for k in OBS_KEYS)) != fork_obs:
-            raise RuntimeError("The replayed prefix differs in state or observation")
+        if state_sha(env) != fork_state or any(
+            not np.array_equal(observation[key], fork_observation[key]) for key in PROPRIO
+        ):
+            raise RuntimeError("The replayed prefix differs in simulator state or proprioception")
 
-        actions, metrics = probe.chunk(observation, mode)
+        # Offscreen RGB can differ by one intensity level on identical physics.
+        # Feed every mode the same captured observation at the intervention.
+        camera_difference = {}
+        for camera in CAMERAS:
+            key = f"{camera}_image"
+            current, captured = observation[key], fork_observation[key]
+            if current.shape != captured.shape or current.dtype != captured.dtype:
+                raise RuntimeError("The replayed prefix camera format differs")
+            delta = np.subtract(current, captured, dtype=np.float32)
+            camera_difference[camera] = float(np.abs(delta).max())
+        actions, metrics = probe.chunk(fork_observation, mode)
         probe.policy.step = len(commands) + EXECUTE
         states, positions = [], [relative_nut(env).tolist()]
         for step in range(len(commands) + 1, horizon + 1):
@@ -189,7 +202,8 @@ def replay_branch(probe, make_env, start, prefix, mode, horizon):
             success = bool(env.is_success()["task"])
             if success or done:
                 break
-    return actions, metrics, dict(success=success, steps=step, states=states, nut_minus_peg_m=positions)
+    return actions, metrics, dict(success=success, steps=step, states=states, nut_minus_peg_m=positions,
+                                  fork_render_max_abs=camera_difference)
 
 
 def episode(probe, make_env, start, horizon, lift_height):
@@ -211,7 +225,7 @@ def episode(probe, make_env, start, horizon, lift_height):
         branches[mode] = dict(branch, **diff[mode], first_state_divergence=divergence, actions=actions.tolist(),
                               intervention_steps=len(xy), min_xy_first_chunk_m=float(np.linalg.norm(xy, axis=1).min()))
     return dict(start, fork_reached=True, fork_step=fork_step, fork_xy_m=fork_xy_m, fork_state_sha256=prefix[1],
-                fork_observation_sha256=prefix[2], branches=branches)
+                fork_observation_sha256=array_sha(*(prefix[2][key] for key in OBS_KEYS)), branches=branches)
 
 
 def summarize(report):
