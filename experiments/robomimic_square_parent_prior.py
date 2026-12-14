@@ -87,7 +87,11 @@ class PriorProbe:
                 probs, parent_tv, leaf_tv = route_leaves(self.ops, scores, valid, router.eps, mode)
                 if mode != "own":
                     ctx = self.ops["weighted_context"](probs, values)
-            traces.update(parent_tv=float(parent_tv), leaf_tv=leaf_tv.cpu().numpy())
+            upper = probs[:, :, :N_UPPER].cpu()
+            if not torch.equal(upper, info["maps"]["P"][:, :, :N_UPPER]):
+                raise RuntimeError("Leaf prior intervention changed the upper visual maps")
+            traces.update(parent_tv=float(parent_tv), leaf_tv=leaf_tv.cpu().numpy(),
+                          upper_maps_sha256=array_sha(upper.numpy()))
             if mode != "own":
                 patched = ha + router.gamma * router.Wo(ctx).to(ha.dtype)
                 stock = torch.cat((stock[:, :N_UPPER], patched[:, N_UPPER:]), dim=1)
@@ -127,6 +131,8 @@ def compare_chunks(chunks):
     for mode, (actions, metrics) in chunks.items():
         if geometry["geometry_sha256"] != metrics["geometry_sha256"]:
             raise RuntimeError("Leaf prior intervention changed the already constructed tree geometry")
+        if geometry["upper_maps_sha256"] != metrics["upper_maps_sha256"]:
+            raise RuntimeError("Leaf prior intervention changed the root or intermediate maps")
         result[mode] = dict(metrics, **action_changes(own, actions))
     return result
 
@@ -197,11 +203,14 @@ def episode(probe, make_env, start, horizon, lift_height):
     diff = compare_chunks({mode: row[:2] for mode, row in rows.items()})
     stock = rows["own"][2]["states"]
     fork_step = len(prefix[0])
+    fork_xy_m = float(np.linalg.norm(rows["own"][2]["nut_minus_peg_m"][0][:2]))
     branches = {}
     for mode, (actions, _, branch) in rows.items():
         divergence = next((fork_step + i for i, (x, y) in enumerate(zip(stock, branch["states"]), 1) if x != y), None)
-        branches[mode] = dict(branch, **diff[mode], first_state_divergence=divergence, actions=actions.tolist())
-    return dict(start, fork_reached=True, fork_step=fork_step, fork_state_sha256=prefix[1],
+        xy = np.asarray(branch["nut_minus_peg_m"][1:EXECUTE + 1])[:, :2]
+        branches[mode] = dict(branch, **diff[mode], first_state_divergence=divergence, actions=actions.tolist(),
+                              intervention_steps=len(xy), min_xy_first_chunk_m=float(np.linalg.norm(xy, axis=1).min()))
+    return dict(start, fork_reached=True, fork_step=fork_step, fork_xy_m=fork_xy_m, fork_state_sha256=prefix[1],
                 fork_observation_sha256=prefix[2], branches=branches)
 
 
