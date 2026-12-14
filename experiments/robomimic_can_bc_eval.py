@@ -28,6 +28,15 @@ def start_scene(checkpoint, seed, raw_rgb=False):
     return seeded_scene(make_env, seed)
 
 
+def resized_observation(ob):
+    from robomimic.utils.obs_utils import process_obs
+
+    adapted = dict(ob)
+    for key in RGB_KEYS:
+        adapted[key] = process_obs(resize_rgb(ob[key]), obs_key=key)
+    return adapted
+
+
 class ResizedPolicy:
     def __init__(self, policy):
         self.policy = policy
@@ -36,12 +45,7 @@ class ResizedPolicy:
         self.policy.start_episode()
 
     def __call__(self, ob):
-        from robomimic.utils.obs_utils import process_obs
-
-        adapted = dict(ob)
-        for key in RGB_KEYS:
-            adapted[key] = process_obs(resize_rgb(ob[key]), obs_key=key)
-        action = self.policy(ob=adapted)
+        action = self.policy(ob=resized_observation(ob))
         if action.shape != (7,) or not np.isfinite(action).all():
             raise RuntimeError("Visual BC produced an invalid action")
         return action
