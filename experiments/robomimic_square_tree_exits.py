@@ -1,0 +1,313 @@
+#!/usr/bin/env python3
+"""Jointly train and evaluate the 8/16/24-layer K-34 tree exits on Square/PH."""
+
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+import torch
+
+import k21_model
+import k26_model
+import k34_model
+import k34_train
+from robomimic_actions import EXECUTE
+from robomimic_bar_fitcheck import POSITION_OFFSET
+from robomimic_can_bar_eval import restore_trainable
+from robomimic_can_bar_train import save_trainable
+from robomimic_can_replay import SQUARE_ROOT, lock_output, sha256, write_json
+from robomimic_square_latency import observation_bank, time_calls, verify_rollout_calls
+from robomimic_square_tree import (
+    TreePolicy, build_policy, checked_tree_run, matched_windows, model_hashes, replay, rollout_bank, window_inputs,
+)
+
+
+DEPTHS = k34_model.EXITS
+MODE = "parents_attn24"
+WEIGHTS = "exit_weights.pt"
+
+
+class ExitPolicy(TreePolicy):
+    def rollout_metadata(self):
+        return dict(super().rollout_metadata(), architecture=k34_model.ARCH[MODE],
+                    exit_depth=self.model.exit_depth)
+
+    def counter_problems(self):
+        return k34_model.counters_problems(MODE, self.model.counters, self.model.exit_depth)
+
+
+def source_hashes():
+    script = Path(__file__)
+    return dict(model_hashes(), **{name: sha256(script.with_name(name)) for name in (
+        script.name, "k34_model.py", "k34_train.py", "robomimic_square_tree.py",
+    )})
+
+
+def load_source(args, path):
+    snapshot, base, weights = checked_tree_run(path)
+    if snapshot["task"] != "square" or snapshot["mode"] != MODE:
+        raise SystemExit("Expected a completed Square K-26 tree checkpoint")
+    policy, parent = build_policy(args, base, MODE, snapshot["seed"], model_builder=k34_model.build,
+                                  policy_type=ExitPolicy)
+    restore_trainable(policy.model, weights)
+    policy.model.attach_exits()
+    policy.model.eval()
+    return policy, parent, snapshot
+
+
+def load_trained(args):
+    manifest = args.run / "train.json"
+    report = json.loads(manifest.read_text(encoding="utf-8"))
+    weights = args.run / WEIGHTS
+    source = Path(report["source"])
+    if (report["status"] != "completed" or report["model_sha256"] != source_hashes()
+            or report["weights_sha256"] != sha256(weights)
+            or report["source_train_sha256"] != sha256(source / "train.json")):
+        raise SystemExit("K-34 weights, their source or model code changed")
+    policy, parent, snapshot = load_source(args, source)
+    if snapshot["weights_sha256"] != report["source_weights_sha256"]:
+        raise SystemExit("The K-26 source weights changed")
+    restore_trainable(policy.model, weights)
+    policy.model.eval()
+    return policy, parent, report
+
+
+@torch.no_grad()
+def check_initial_outputs(policy, inputs, states):
+    model = policy.model
+    source_forward = k26_model.build(torch)["K26Parents"].forward
+    states = k21_model.state11(states)
+    with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
+        source = source_forward(model, inputs, POSITION_OFFSET, states)
+        joint = model.forward_all(inputs, POSITION_OFFSET, states)["exits"]
+        for depth in DEPTHS:
+            actual = model(inputs, POSITION_OFFSET, states, exit_depth=depth)
+            if (k34_model.counters_problems(MODE, model.counters, depth)
+                    or any(not torch.equal(actual[k], joint[depth][k]) for k in ("arm", "grip_logit"))):
+                raise RuntimeError(f"The depth-{depth} exit differs from the joint pass or ran extra layers")
+        if any(not torch.equal(source[k], joint[24][k]) for k in ("arm", "grip_logit")):
+            raise RuntimeError("Attaching exits changed the source plan at depth 24")
+
+
+def exit_losses(policy, windows, split, index):
+    inputs, states, target = window_inputs(policy, windows, split, index)
+    with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
+        out = policy.model.forward_all(inputs, POSITION_OFFSET, k21_model.state11(states))
+    loss, parts = k34_train.multi_loss(torch, k21_model, out, target, None)
+    if not torch.isfinite(loss).all():
+        raise FloatingPointError("Nonfinite K-34 exit loss")
+    return loss.mean(), torch.stack([parts[d][0].detach().mean() for d in DEPTHS])
+
+
+def parameter_groups(model):
+    groups = {name: [] for name in ("expert", "lora", "new", "heads")}
+    for name, param in model.named_parameters():
+        if not param.requires_grad:
+            continue
+        if name.startswith("bar.action_expert."):
+            group = "expert"
+        elif name.startswith("bar.vlm.text_model."):
+            group = "lora"  # The Robomimic BAR loader exposes only PEFT adapters here.
+        elif name.startswith(("readout8.", "readout16.")):
+            group = "heads"
+        elif not name.startswith("bar."):
+            group = "new"
+        else:
+            raise RuntimeError(f"Unexpected trainable K-34 backbone parameter {name}")
+        groups[group].append(param)
+    return groups
+
+
+def train_update(policy, windows, batch, optimizer, scaler, params):
+    for attempt in range(13):
+        optimizer.zero_grad(set_to_none=True)
+        losses = []
+        for index in batch:
+            loss, per_depth = exit_losses(policy, windows, "train", index)
+            scaler.scale(loss / len(batch)).backward()
+            losses.append(per_depth)
+        scaler.unscale_(optimizer)
+        norm = torch.nn.utils.clip_grad_norm_(params, k34_train.CLIP)
+        if torch.isfinite(norm):
+            scaler.step(optimizer)
+            scaler.update()
+            return torch.stack(losses).mean(0).tolist(), float(norm)
+        if not scaler.is_enabled() or attempt == 12:
+            raise FloatingPointError("Nonfinite K-34 gradients")
+        scaler.update(new_scale=scaler.get_scale() / 2)
+
+
+def train(args):
+    manifest = args.out / "train.json"
+    if manifest.exists():
+        raise SystemExit(f"{manifest}: use a fresh K-34 output directory")
+    torch.manual_seed(args.seed)
+    policy, parent, source = load_source(args, args.source)
+    windows, counts = matched_windows(parent, args.dataset)
+    valid = np.linspace(0, counts["valid"] - 1, min(args.val_windows, counts["valid"]), dtype=int)
+    inputs, states, _ = window_inputs(policy, windows, "valid", valid[0])
+    check_initial_outputs(policy, inputs, states)
+    print("Initial depth 24 matches K-26 exactly; all three exits stop at their selected layers", flush=True)
+    del inputs, states
+
+    model = policy.model.train()
+    model.bar.vlm.vision_model.eval()
+    groups = parameter_groups(model)
+    total = args.warm_updates + args.main_updates
+    report = dict(status="incomplete", architecture=k34_model.ARCH[MODE], source=str(args.source.resolve()),
+                  source_train_sha256=sha256(args.source / "train.json"),
+                  source_weights_sha256=source["weights_sha256"], source_step=source["step"],
+                  model_sha256=source_hashes(), dataset_sha256=parent["dataset_sha256"],
+                  depths=list(DEPTHS), execute=EXECUTE, dtype=str(policy.dtype), loss=k34_train.LOSS,
+                  warm_updates=args.warm_updates, main_updates=args.main_updates, seed=args.seed,
+                  accumulation=args.accumulate, eval_every=args.eval_every, val_windows=valid.tolist(),
+                  warm_lr=k34_train.WARM_LR, joint_lr=k34_train.LR, joint_lr_warm=k34_train.MAIN_WARM,
+                  joint_lr_floor=k34_train.LR_FLOOR, evaluations=[])
+    write_json(manifest, report)
+    rng = np.random.default_rng(args.seed)
+    scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=policy.dtype == torch.float16)
+    optimizer = None
+    for step in range(1, total + 1):
+        warm = step <= args.warm_updates
+        if step in (1, args.warm_updates + 1):
+            phase = "warmup" if warm else "main"
+            k34_train.set_phase(groups, phase)
+            optimizer = k34_train.make_opt(torch, groups, phase)
+            params = [p for group in optimizer.param_groups for p in group["params"]]
+            print(f"{phase}: {sum(p.numel() for p in params):,} trainable parameters", flush=True)
+        if not warm:
+            for group in optimizer.param_groups:
+                group["lr"] = k34_train.lr_main(step - args.warm_updates - 1, group["base"])
+        batch = rng.integers(counts["train"], size=args.accumulate)
+        loss, norm = train_update(policy, windows, batch, optimizer, scaler, params)
+        if step <= 4 or step % 20 == 0 or step == total:
+            print(f"train {step}/{total}: L8={loss[0]:.5f}, L16={loss[1]:.5f}, L24={loss[2]:.5f}, grad={norm:.4f}",
+                  flush=True)
+        if step % args.eval_every == 0 or step in (args.warm_updates, total):
+            model.eval()
+            with torch.no_grad():
+                losses = torch.stack([exit_losses(policy, windows, "valid", i)[1] for i in valid]).mean(0).tolist()
+            row = dict(step=step, phase=phase, valid_loss=dict(zip(DEPTHS, losses)))
+            report["evaluations"].append(row)
+            write_json(manifest, report)
+            print(f"valid {step}: {row['valid_loss']}", flush=True)
+            model.train()
+            model.bar.vlm.vision_model.eval()
+
+    weights = args.out / WEIGHTS
+    save_trainable(model, weights)
+    report.update(status="completed", step=total, weights=WEIGHTS, weights_sha256=sha256(weights))
+    write_json(manifest, report)
+    print(f"Saved one K-34 checkpoint for depths 8, 16 and 24 in {args.out}", flush=True)
+
+
+def paired_outcomes(a, b):
+    a_rows, b_rows = a["episodes"], b["episodes"]
+    keys = ("seed", "state_sha256")
+    if [tuple(row[k] for k in keys) for row in a_rows] != [tuple(row[k] for k in keys) for row in b_rows]:
+        raise RuntimeError("K-34 exits used different physical starts")
+    diff = [int(x["success"]) - int(y["success"]) for x, y in zip(a_rows, b_rows)]
+    return dict(wins=diff.count(1), losses=diff.count(-1), delta_sr=sum(diff) / len(diff))
+
+
+def evaluate(args):
+    policy, parent, report = load_trained(args)
+    source = Path(report["source"])
+    reference = args.reference or source / "replay_dev32.json"
+    bank = rollout_bank(parent, reference, None, args.count)
+    reference_plan = bank[3]["plan"]
+    if (reference_plan["checkpoint_sha256"] != report["source_weights_sha256"]
+            or reference_plan["train_sha256"] != report["source_train_sha256"]):
+        raise SystemExit("Use a rollout report of the exact K-26 source")
+    snapshot = dict(report, manifest=args.run / "train.json")
+    results, summaries = {}, {}
+    for depth in DEPTHS:
+        policy.model.exit_depth = depth
+        path = args.out / f"depth_{depth:02d}.json"
+        summaries[depth] = replay(policy, parent, snapshot, bank, path)
+        results[depth] = json.loads(path.read_text(encoding="utf-8"))
+    write_json(args.out / "summary.json", dict(status="completed", weights_sha256=report["weights_sha256"],
+               reference_sha256=bank[3]["report_sha256"], depths=summaries,
+               versus_depth24={d: paired_outcomes(results[d], results[24]) for d in DEPTHS[:-1]}))
+
+
+@torch.no_grad()
+def latency(args):
+    if args.out.exists():
+        raise SystemExit(f"{args.out}: use a fresh timing report")
+    policy, parent, report = load_trained(args)
+    bank = observation_bank(args.dataset, parent)
+    selected = [bank[i] for i in np.linspace(0, len(bank) - 1, args.frames, dtype=int)]
+    samples = {d: [] for d in DEPTHS}
+    for depth in DEPTHS:
+        policy.model.exit_depth = depth
+        verify_rollout_calls(policy, selected[0][2])
+        for i in range(args.warmup):
+            time_calls(policy, selected[i % len(selected)][2][:1])
+    for repeat in range(args.rounds):
+        offset = repeat % len(DEPTHS)
+        for depth in DEPTHS[offset:] + DEPTHS[:offset]:
+            policy.model.exit_depth = depth
+            for demo, step, frames in selected:
+                samples[depth].append(dict(round=repeat, demo=demo, start=step,
+                                           plan_ms=time_calls(policy, frames[:1])))
+    timing = {depth: dict(zip(("p50", "p95"), np.percentile(
+        [r["plan_ms"] for r in rows], (50, 95),
+    ).tolist())) for depth, rows in samples.items()}
+    properties = torch.cuda.get_device_properties(args.device)
+    write_json(args.out, dict(status="completed", weights_sha256=report["weights_sha256"], batch_size=1,
+               dtype=str(policy.dtype), backend=parent["backend"], gpu=properties.name,
+               gpu_uuid=str(getattr(properties, "uuid", "")), device=args.device, execute=EXECUTE,
+               dataset_sha256=parent["dataset_sha256"], samples=samples, latency_ms=timing))
+    print(timing, flush=True)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    commands = parser.add_subparsers(dest="command", required=True)
+    fit = commands.add_parser("train")
+    fit.add_argument("--source", required=True, type=Path)
+    fit.add_argument("--seed", type=int, default=101)
+    fit.add_argument("--warm-updates", type=int, default=k34_train.WARM_UPDATES)
+    fit.add_argument("--main-updates", type=int, default=k34_train.MAIN_UPDATES)
+    fit.add_argument("--accumulate", type=int, default=4)
+    fit.add_argument("--val-windows", type=int, default=32)
+    fit.add_argument("--eval-every", type=int, default=500)
+    rollout = commands.add_parser("evaluate")
+    rollout.add_argument("--reference", type=Path)
+    rollout.add_argument("--count", type=int, default=32)
+    bench = commands.add_parser("latency")
+    bench.add_argument("--rounds", type=int, default=3)
+    bench.add_argument("--warmup", type=int, default=8)
+    bench.add_argument("--frames", type=int, default=80)
+    for sub in (rollout, bench):
+        sub.add_argument("--run", required=True, type=Path)
+    for sub in (fit, bench):
+        sub.add_argument("--dataset", type=Path, default=SQUARE_ROOT / "full_image.hdf5")
+    for sub in (fit, rollout, bench):
+        sub.add_argument("--device", default="cuda:0")
+        sub.add_argument("--out", required=True, type=Path)
+    args = parser.parse_args()
+    args.profile = "v100"
+    if not args.device.startswith("cuda:"):
+        parser.error("Expected an explicit CUDA device")
+    if args.command == "train":
+        if args.warm_updates < 0 or min(args.main_updates, args.accumulate, args.val_windows, args.eval_every) < 1:
+            parser.error("Invalid Square K-34 training settings")
+        with lock_output(args.out / "train.json"):
+            train(args)
+    elif args.command == "evaluate":
+        if args.count < 1:
+            parser.error("Expected at least one paired start")
+        with lock_output(args.out / "summary.json"):
+            evaluate(args)
+    else:
+        if not 1 <= args.frames <= 80 or min(args.rounds, args.warmup) < 1:
+            parser.error("Expected 1 to 80 timing inputs and positive rounds and warmup")
+        with lock_output(args.out):
+            latency(args)
+
+
+if __name__ == "__main__":
+    main()

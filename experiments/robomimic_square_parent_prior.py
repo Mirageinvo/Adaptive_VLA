@@ -148,7 +148,7 @@ def relative_nut(env):
     return pos[nut] - pos[raw.peg1_body_id]
 
 
-def fork_prefix(policy, env, observation, horizon, lift_height):
+def fork_prefix(policy, env, observation, horizon, lift_height, fork_xy_max=None):
     start_z = relative_nut(env)[2]
     elevated = deque(maxlen=EXECUTE)
     commands = []
@@ -159,8 +159,10 @@ def fork_prefix(policy, env, observation, horizon, lift_height):
         observation, _, done, _ = env.step(action)
         if done or env.is_success()["task"]:
             break
-        elevated.append(relative_nut(env)[2] - start_z >= lift_height)
-        if step % EXECUTE == 0 and step <= horizon - EXECUTE and all(elevated):
+        offset = relative_nut(env)
+        elevated.append(offset[2] - start_z >= lift_height)
+        if (step % EXECUTE == 0 and step <= horizon - EXECUTE and all(elevated)
+                and (fork_xy_max is None or np.linalg.norm(offset[:2]) <= fork_xy_max)):
             fork_observation = {key: np.array(observation[key], copy=True) for key in OBS_KEYS}
             return commands, state_sha(env), fork_observation
     return None
@@ -206,11 +208,11 @@ def replay_branch(probe, make_env, start, prefix, mode, horizon):
                                   fork_render_max_abs=camera_difference)
 
 
-def episode(probe, make_env, start, horizon, lift_height):
+def episode(probe, make_env, start, horizon, lift_height, fork_xy_max=None):
     with seeded_scene(make_env, start["seed"]) as (env, observation, signature):
         if signature != start["state_sha256"]:
             raise RuntimeError("The rollout initial state differs from the pinned reference")
-        prefix = fork_prefix(probe.policy, env, observation, horizon, lift_height)
+        prefix = fork_prefix(probe.policy, env, observation, horizon, lift_height, fork_xy_max)
     if prefix is None:
         return dict(start, fork_reached=False)
     rows = {mode: replay_branch(probe, make_env, start, prefix, mode, horizon) for mode in MODES}
@@ -272,7 +274,8 @@ def evaluate(args):
                 horizon=horizon, execute=EXECUTE, dataset_sha256=parent["dataset_sha256"],
                 device=args.device, gpu=torch.cuda.get_device_name(args.device), simulator_versions=versions,
                 offline_frames=args.offline_frames, lift_height_m=args.lift_height,
-                lift_steps=EXECUTE, parent_permutation=list(PARENT_PERMUTATION), probe_sha256=sha256(Path(__file__)))
+                lift_steps=EXECUTE, fork_xy_max_m=args.fork_xy_max, parent_permutation=list(PARENT_PERMUTATION),
+                probe_sha256=sha256(Path(__file__)))
     probe = PriorProbe(policy)
     if args.out.exists():
         report = json.loads(args.out.read_text(encoding="utf-8"))
@@ -314,7 +317,7 @@ def evaluate(args):
             return env
 
         for start in bank[len(report["episodes"]):]:
-            row = episode(probe, make_env, start, horizon, args.lift_height)
+            row = episode(probe, make_env, start, horizon, args.lift_height, args.fork_xy_max)
             report["episodes"].append(row)
             summarize(report)
             write_json(args.out, report)
@@ -335,10 +338,13 @@ def main():
     parser.add_argument("--offline-frames", type=int, default=80)
     parser.add_argument("--count", type=int, default=0)
     parser.add_argument("--lift-height", type=float, default=0.03)
+    parser.add_argument("--fork-xy-max", type=float,
+                        help="Wait for the lifted nut to be within this XY distance of the peg, in meters")
     args = parser.parse_args()
     args.profile = "v100"
     if (not args.device.startswith("cuda:") or not 0 <= args.offline_frames <= 80 or args.count < 0
-            or not (args.offline_frames or args.count) or not math.isfinite(args.lift_height) or args.lift_height <= 0):
+            or not (args.offline_frames or args.count) or not math.isfinite(args.lift_height) or args.lift_height <= 0
+            or (args.fork_xy_max is not None and (not math.isfinite(args.fork_xy_max) or args.fork_xy_max <= 0))):
         parser.error("Use CUDA, positive lift height and at least one offline observation or rollout start")
     with lock_output(args.out):
         evaluate(args)

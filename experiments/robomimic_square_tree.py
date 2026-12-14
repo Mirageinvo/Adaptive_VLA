@@ -25,7 +25,7 @@ MODEL_SOURCES = ("k26_model.py", "k26_attention.py", "k22_model.py", "k21_model.
 DATASETS = {"can": FULL, "square": SQUARE_ROOT / "full_image.hdf5"}
 
 
-def build_policy(args, base, mode, seed):
+def build_policy(args, base, mode, seed, *, model_builder=k26_model.build, policy_type=None):
     import torch
 
     parent, weights = checked_bar_run(base)
@@ -36,11 +36,11 @@ def build_policy(args, base, mode, seed):
     keep = [0, 1, 2, 6, 7]
     shift = np.asarray(parent["state_center"], dtype=np.float32)[keep]
     scale = np.asarray(parent["state_scale"], dtype=np.float32)[keep]
-    model = k26_model.build(torch)["make"](mode, bar, -np.ones(6), np.ones(6), shift, scale,
-                                            lora=False, checkpoint=True, seed=seed).to(device)
+    model = model_builder(torch)["make"](mode, bar, -np.ones(6), np.ones(6), shift, scale,
+                                        lora=False, checkpoint=True, seed=seed).to(device)
     for param in lora:
         param.requires_grad_(True)
-    return TreePolicy(model, processor, None, parent, device, dtype), parent
+    return (policy_type or TreePolicy)(model, processor, None, parent, device, dtype), parent
 
 
 class TreePolicy(ChunkPolicy):
@@ -53,12 +53,15 @@ class TreePolicy(ChunkPolicy):
         with torch.autocast(self.device.type, dtype=self.dtype, enabled=self.device.type == "cuda"):
             return self.model(inputs, POSITION_OFFSET, k21_model.state11(state))
 
+    def counter_problems(self):
+        return k26_model.counters_problems(self.model.mode, self.model.counters)
+
     def plan_chunk(self, inputs, state):
         import torch
 
         with torch.no_grad():
             output = self.forward(inputs, state[None])
-        problems = k26_model.counters_problems(self.model.mode, self.model.counters)
+        problems = self.counter_problems()
         if problems:
             raise RuntimeError(f"Invalid action head execution counts: {problems}")
         arm, logits = output["arm"], output["grip_logit"]
@@ -70,13 +73,19 @@ class TreePolicy(ChunkPolicy):
         return simulator_actions(torch.cat((arm.float(), grip[..., None]), -1)[0].cpu().numpy())
 
 
-def batch_loss(policy, windows, split, index):
+def window_inputs(policy, windows, split, index):
     import torch
 
     actions, prompts, images, states = windows.batch([windows.splits[split][index]], include_state=True)
     inputs = bar_inputs(policy.processor, prompts, images, policy.device, policy.dtype)
+    return inputs, states, torch.as_tensor(actions, device=policy.device)
+
+
+def batch_loss(policy, windows, split, index):
+    import torch
+
+    inputs, states, target = window_inputs(policy, windows, split, index)
     output = policy.forward(inputs, states)
-    target = torch.as_tensor(actions, device=policy.device)
     loss = k21_model.loss_fn(torch, output, target)[0].mean()
     if not torch.isfinite(loss):
         raise FloatingPointError("Nonfinite action head training loss")
@@ -133,6 +142,20 @@ def replay(policy, parent, snapshot, bank_info, out):
     return summary
 
 
+def matched_windows(parent, dataset):
+    task = parent["task"]
+    windows = Windows({task: dataset or DATASETS[task]}, parent["seed"],
+                      orientation_encoding=parent.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING),
+                      state_prompt_format=parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT),
+                      window_horizon=parent.get("window_horizon", HORIZON))
+    counts = {name: len(rows) for name, rows in windows.splits.items()}
+    if (windows.digests[task] != parent["dataset_sha256"]
+            or windows.episode_splits[task] != parent["episode_splits"] or counts != parent["window_counts"]
+            or windows.center.tolist() != parent["state_center"] or windows.scale.tolist() != parent["state_scale"]):
+        raise SystemExit(f"{task}: training frames or preprocessing differ from the parent BAR")
+    return windows, counts
+
+
 def train(args):
     import torch
 
@@ -143,15 +166,7 @@ def train(args):
     policy, parent = build_policy(args, args.base_run, args.mode, args.seed)
     task = parent["task"]
     base_manifest = args.base_run / "train.json"
-    windows = Windows({task: args.dataset or DATASETS[task]}, parent["seed"],
-                      orientation_encoding=parent.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING),
-                      state_prompt_format=parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT),
-                      window_horizon=parent.get("window_horizon", HORIZON))
-    counts = {name: len(rows) for name, rows in windows.splits.items()}
-    if (windows.digests[task] != parent["dataset_sha256"]
-            or windows.episode_splits[task] != parent["episode_splits"] or counts != parent["window_counts"]
-            or windows.center.tolist() != parent["state_center"] or windows.scale.tolist() != parent["state_scale"]):
-        raise SystemExit(f"{task}: training frames or preprocessing differ from the parent BAR")
+    windows, counts = matched_windows(parent, args.dataset)
     reference_name = "replay_bc32.json" if task == "can" else "replay_dev32.json"
     reference = args.reference or args.base_run / reference_name
     bank_info = rollout_bank(parent, reference, None, args.sr_count) if args.sr_count else None
