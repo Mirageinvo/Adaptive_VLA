@@ -339,9 +339,11 @@ def main():
     parser.add_argument("--count", type=int, default=0)
     parser.add_argument("--lift-height", type=float, default=0.03)
     parser.add_argument("--fork-xy-max", type=float,
-                        help="Wait for the lifted nut to be within this XY distance of the peg, in meters")
+                        help="Wait for the lifted nut to be within this XY distance of the peg, in meters (requires --count)")
     args = parser.parse_args()
     args.profile = "v100"
+    if args.fork_xy_max is not None and args.count < 1:
+        parser.error("--fork-xy-max requires --count greater than zero")
     if (not args.device.startswith("cuda:") or not 0 <= args.offline_frames <= 80 or args.count < 0
             or not (args.offline_frames or args.count) or not math.isfinite(args.lift_height) or args.lift_height <= 0
             or (args.fork_xy_max is not None and (not math.isfinite(args.fork_xy_max) or args.fork_xy_max <= 0))):
