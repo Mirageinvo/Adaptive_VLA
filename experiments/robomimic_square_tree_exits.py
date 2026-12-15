@@ -21,7 +21,8 @@ from robomimic_can_bar_train import save_trainable
 from robomimic_can_replay import SQUARE_ROOT, lock_output, sha256, write_json
 from robomimic_square_latency import observation_bank, time_calls, verify_rollout_calls
 from robomimic_square_tree import (
-    TreePolicy, build_policy, checked_tree_run, matched_windows, model_hashes, replay, rollout_bank, window_inputs,
+    TreePolicy, batch_loss, build_policy, checked_tree_run, matched_windows, model_hashes, replay, rollout_bank,
+    window_inputs,
 )
 
 
@@ -29,6 +30,7 @@ DEPTHS = k34_model.EXITS
 MODE = "parents_attn24"
 WEIGHTS = "exit_weights.pt"
 SHORT_RUNNER_SHA256 = "ae492c61d45f938eeae7466b8cf1a75d2a7d377c7f6a40f5b51e72ed68105811"
+LONG_RUNNER_SHA256 = "dcc96b5a5e3e86ea5a6a50fa8510820a8cfe277131b53d293e10f0cb95f289e8"
 
 
 class ExitPolicy(TreePolicy):
@@ -45,6 +47,13 @@ def source_hashes():
     return dict(model_hashes(), **{name: sha256(script.with_name(name)) for name in (
         script.name, "k34_model.py", "k34_train.py", "robomimic_square_tree.py",
     )})
+
+
+def compatible_sources(recorded):
+    sources = source_hashes()
+    return recorded == sources or recorded in (
+        {**sources, Path(__file__).name: old} for old in (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256)
+    )
 
 
 def load_source(args, path):
@@ -65,9 +74,7 @@ def load_trained(args):
     report = json.loads(manifest.read_text(encoding="utf-8"))
     weights = args.run / WEIGHTS
     source = Path(report["source"])
-    sources = source_hashes()
-    short_run_sources = {**sources, Path(__file__).name: SHORT_RUNNER_SHA256}
-    if (report["status"] != "completed" or report["model_sha256"] not in (sources, short_run_sources)
+    if (report["status"] != "completed" or not compatible_sources(report["model_sha256"])
             or report["weights_sha256"] != sha256(weights)
             or report["source_train_sha256"] != sha256(source / "train.json")):
         raise SystemExit("K-34 weights, their source or model code changed")
@@ -125,12 +132,16 @@ def parameter_groups(model):
     return groups
 
 
-def train_update(policy, windows, batch, optimizer, scaler, params):
+def train_update(policy, windows, batch, optimizer, scaler, params, *, full_only=False):
     for attempt in range(13):
         optimizer.zero_grad(set_to_none=True)
         losses = []
         for index in batch:
-            loss, per_depth = exit_losses(policy, windows, "train", index)
+            if full_only:
+                loss = batch_loss(policy, windows, "train", index)
+                per_depth = loss.detach()[None]
+            else:
+                loss, per_depth = exit_losses(policy, windows, "train", index)
             scaler.scale(loss / len(batch)).backward()
             losses.append(per_depth)
         scaler.unscale_(optimizer)
@@ -161,6 +172,21 @@ def save_checkpoint(model, out, report, step):
     print(f"Saved K-34 weights at step {step} in {out}", flush=True)
 
 
+def record_control(report, run):
+    manifest = run / "train.json"
+    joint = json.loads(manifest.read_text(encoding="utf-8"))
+    matched = ("architecture", "source_train_sha256", "source_weights_sha256", "dataset_sha256", "execute", "dtype",
+               "warm_updates", "main_updates", "seed", "accumulation", "eval_every", "val_windows", "warm_lr",
+               "joint_lr", "joint_lr_warm", "joint_lr_floor")
+    differences = [key for key in matched if report[key] != joint.get(key)]
+    if (joint["status"] != "completed" or joint["loss"] != k34_train.LOSS
+            or not compatible_sources(joint["model_sha256"]) or differences):
+        raise SystemExit(f"{manifest}: expected a matching joint K-34 run. Differing settings {differences}")
+    report.update(control_of=str(run.resolve()), joint_train_sha256=sha256(manifest),
+                  joint_weights_sha256=joint["weights_sha256"], depths=[24],
+                  loss="L24 = k21_model.loss_fn (L1 + 0.1·BCE) during main phase")
+
+
 def train(args, *, stop_requested=None):
     manifest = args.out / "train.json"
     if manifest.exists():
@@ -188,26 +214,33 @@ def train(args, *, stop_requested=None):
                   warm_lr=k34_train.WARM_LR, joint_lr=k34_train.LR, joint_lr_warm=k34_train.MAIN_WARM,
                   joint_lr_floor=k34_train.LR_FLOOR, checkpoint_steps=sorted(args.checkpoint_steps),
                   checkpoints=[], evaluations=[])
+    control_of = getattr(args, "control_of", None)
+    if control_of is not None:
+        record_control(report, control_of)
     write_json(manifest, report)
     rng = np.random.default_rng(args.seed)
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=policy.dtype == torch.float16)
     optimizer = None
     for step in range(1, total + 1):
         warm = step <= args.warm_updates
+        full_only = control_of is not None and not warm
         if step in (1, args.warm_updates + 1):
             phase = "warmup" if warm else "main"
             k34_train.set_phase(groups, phase)
-            optimizer = k34_train.make_opt(torch, groups, phase)
+            opt_groups = {**groups, "heads": []} if full_only else groups
+            model.zero_grad(set_to_none=True)
+            optimizer = k34_train.make_opt(torch, opt_groups, phase)
             params = [p for group in optimizer.param_groups for p in group["params"]]
             print(f"{phase}: {sum(p.numel() for p in params):,} trainable parameters", flush=True)
         if not warm:
             for group in optimizer.param_groups:
                 group["lr"] = joint_lr(step - args.warm_updates - 1, group["base"], args.main_updates)
         batch = rng.integers(counts["train"], size=args.accumulate)
-        loss, norm = train_update(policy, windows, batch, optimizer, scaler, params)
+        loss, norm = train_update(policy, windows, batch, optimizer, scaler, params, full_only=full_only)
         if step <= 4 or step % 20 == 0 or step == total:
-            print(f"train {step}/{total}: L8={loss[0]:.5f}, L16={loss[1]:.5f}, L24={loss[2]:.5f}, grad={norm:.4f}",
-                  flush=True)
+            depths = (24,) if full_only else DEPTHS
+            losses_text = ", ".join(f"L{depth}={value:.5f}" for depth, value in zip(depths, loss, strict=True))
+            print(f"train {step}/{total}: {losses_text}, grad={norm:.4f}", flush=True)
         checkpoint_due = step - args.warm_updates in args.checkpoint_steps
         halted = stop_requested is not None and stop_requested()
         if not halted and (step % args.eval_every == 0 or step in (args.warm_updates, total) or checkpoint_due):
@@ -255,14 +288,15 @@ def evaluate(args):
         raise SystemExit("Use a rollout report of the exact K-26 source")
     snapshot = dict(report, manifest=args.run / "train.json")
     results, summaries = {}, {}
-    for depth in DEPTHS:
+    depths = report.get("depths", DEPTHS)
+    for depth in depths:
         policy.model.exit_depth = depth
         path = args.out / f"depth_{depth:02d}.json"
         summaries[depth] = replay(policy, parent, snapshot, bank, path)
         results[depth] = json.loads(path.read_text(encoding="utf-8"))
     write_json(args.out / "summary.json", dict(status="completed", weights_sha256=report["weights_sha256"],
                reference_sha256=bank[3]["report_sha256"], depths=summaries,
-               versus_depth24={d: paired_outcomes(results[d], results[24]) for d in DEPTHS[:-1]}))
+               versus_depth24={d: paired_outcomes(results[d], results[24]) for d in depths if d != 24}))
 
 
 @torch.no_grad()
@@ -272,15 +306,16 @@ def latency(args):
     policy, parent, report = load_trained(args)
     bank = observation_bank(args.dataset, parent)
     selected = [bank[i] for i in np.linspace(0, len(bank) - 1, args.frames, dtype=int)]
-    samples = {d: [] for d in DEPTHS}
-    for depth in DEPTHS:
+    depths = tuple(report.get("depths", DEPTHS))
+    samples = {d: [] for d in depths}
+    for depth in depths:
         policy.model.exit_depth = depth
         verify_rollout_calls(policy, selected[0][2])
         for i in range(args.warmup):
             time_calls(policy, selected[i % len(selected)][2][:1])
     for repeat in range(args.rounds):
-        offset = repeat % len(DEPTHS)
-        for depth in DEPTHS[offset:] + DEPTHS[:offset]:
+        offset = repeat % len(depths)
+        for depth in depths[offset:] + depths[:offset]:
             policy.model.exit_depth = depth
             for demo, step, frames in selected:
                 samples[depth].append(dict(round=repeat, demo=demo, start=step,
@@ -309,6 +344,7 @@ def main():
     fit.add_argument("--eval-every", type=int, default=500)
     fit.add_argument("--checkpoint-steps", type=int, nargs="+", default=[],
                      help="Joint update numbers at which to save additional checkpoints")
+    fit.add_argument("--control-of", type=Path, help="Match this completed joint run and train only L24 after warmup")
     rollout = commands.add_parser("evaluate")
     rollout.add_argument("--reference", type=Path)
     rollout.add_argument("--count", type=int, default=32)
