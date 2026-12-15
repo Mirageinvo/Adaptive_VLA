@@ -46,7 +46,8 @@ def source_hashes():
 
 def load_source(args, path):
     snapshot, base, weights = checked_tree_run(path)
-    if snapshot["task"] != "square" or snapshot["mode"] != MODE:
+    parent_task = json.loads((base / "train.json").read_text(encoding="utf-8")).get("task")
+    if parent_task != "square" or snapshot.get("task", parent_task) != parent_task or snapshot["mode"] != MODE:
         raise SystemExit("Expected a completed Square K-26 tree checkpoint")
     policy, parent = build_policy(args, base, MODE, snapshot["seed"], model_builder=k34_model.build,
                                   policy_type=ExitPolicy)
