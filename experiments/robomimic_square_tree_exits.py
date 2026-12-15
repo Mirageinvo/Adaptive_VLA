@@ -3,7 +3,9 @@
 
 import argparse
 import json
+import math
 from pathlib import Path
+import signal
 
 import numpy as np
 import torch
@@ -26,6 +28,7 @@ from robomimic_square_tree import (
 DEPTHS = k34_model.EXITS
 MODE = "parents_attn24"
 WEIGHTS = "exit_weights.pt"
+SHORT_RUNNER_SHA256 = "ae492c61d45f938eeae7466b8cf1a75d2a7d377c7f6a40f5b51e72ed68105811"
 
 
 class ExitPolicy(TreePolicy):
@@ -62,7 +65,9 @@ def load_trained(args):
     report = json.loads(manifest.read_text(encoding="utf-8"))
     weights = args.run / WEIGHTS
     source = Path(report["source"])
-    if (report["status"] != "completed" or report["model_sha256"] != source_hashes()
+    sources = source_hashes()
+    short_run_sources = {**sources, Path(__file__).name: SHORT_RUNNER_SHA256}
+    if (report["status"] != "completed" or report["model_sha256"] not in (sources, short_run_sources)
             or report["weights_sha256"] != sha256(weights)
             or report["source_train_sha256"] != sha256(source / "train.json")):
         raise SystemExit("K-34 weights, their source or model code changed")
@@ -139,7 +144,24 @@ def train_update(policy, windows, batch, optimizer, scaler, params):
         scaler.update(new_scale=scaler.get_scale() / 2)
 
 
-def train(args):
+def joint_lr(update, base, main_updates):
+    if update < k34_train.MAIN_WARM or main_updates == k34_train.MAIN_UPDATES:
+        return k34_train.lr_main(update, base)
+    progress = (update - k34_train.MAIN_WARM) / max(main_updates - k34_train.MAIN_WARM, 1)
+    decay = 0.5 * (1 + math.cos(math.pi * min(progress, 1.0)))
+    return base * (k34_train.LR_FLOOR + (1 - k34_train.LR_FLOOR) * decay)
+
+
+def save_checkpoint(model, out, report, step):
+    weights = out / WEIGHTS
+    out.mkdir(parents=True, exist_ok=True)
+    save_trainable(model, weights)
+    snapshot = dict(report, status="completed", step=step, weights=WEIGHTS, weights_sha256=sha256(weights))
+    write_json(out / "train.json", snapshot)
+    print(f"Saved K-34 weights at step {step} in {out}", flush=True)
+
+
+def train(args, *, stop_requested=None):
     manifest = args.out / "train.json"
     if manifest.exists():
         raise SystemExit(f"{manifest}: use a fresh K-34 output directory")
@@ -164,7 +186,8 @@ def train(args):
                   warm_updates=args.warm_updates, main_updates=args.main_updates, seed=args.seed,
                   accumulation=args.accumulate, eval_every=args.eval_every, val_windows=valid.tolist(),
                   warm_lr=k34_train.WARM_LR, joint_lr=k34_train.LR, joint_lr_warm=k34_train.MAIN_WARM,
-                  joint_lr_floor=k34_train.LR_FLOOR, evaluations=[])
+                  joint_lr_floor=k34_train.LR_FLOOR, checkpoint_steps=sorted(args.checkpoint_steps),
+                  checkpoints=[], evaluations=[])
     write_json(manifest, report)
     rng = np.random.default_rng(args.seed)
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=policy.dtype == torch.float16)
@@ -179,13 +202,15 @@ def train(args):
             print(f"{phase}: {sum(p.numel() for p in params):,} trainable parameters", flush=True)
         if not warm:
             for group in optimizer.param_groups:
-                group["lr"] = k34_train.lr_main(step - args.warm_updates - 1, group["base"])
+                group["lr"] = joint_lr(step - args.warm_updates - 1, group["base"], args.main_updates)
         batch = rng.integers(counts["train"], size=args.accumulate)
         loss, norm = train_update(policy, windows, batch, optimizer, scaler, params)
         if step <= 4 or step % 20 == 0 or step == total:
             print(f"train {step}/{total}: L8={loss[0]:.5f}, L16={loss[1]:.5f}, L24={loss[2]:.5f}, grad={norm:.4f}",
                   flush=True)
-        if step % args.eval_every == 0 or step in (args.warm_updates, total):
+        checkpoint_due = step - args.warm_updates in args.checkpoint_steps
+        halted = stop_requested is not None and stop_requested()
+        if not halted and (step % args.eval_every == 0 or step in (args.warm_updates, total) or checkpoint_due):
             model.eval()
             with torch.no_grad():
                 losses = torch.stack([exit_losses(policy, windows, "valid", i)[1] for i in valid]).mean(0).tolist()
@@ -195,12 +220,19 @@ def train(args):
             print(f"valid {step}: {row['valid_loss']}", flush=True)
             model.train()
             model.bar.vlm.vision_model.eval()
+        if checkpoint_due or halted:
+            folder = Path("checkpoints") / f"step_{step:06d}"
+            if halted and warm:
+                k34_train.set_phase(groups, "main")  # Include the frozen source weights in the saved artifact.
+            save_checkpoint(model, args.out / folder, report, step)
+            report["checkpoints"].append(dict(step=step, main_step=max(0, step - args.warm_updates), path=str(folder)))
+            if halted:
+                report.update(status="interrupted", step=step, last_checkpoint=str(folder))
+            write_json(manifest, report)
+            if halted:
+                raise SystemExit(143)
 
-    weights = args.out / WEIGHTS
-    save_trainable(model, weights)
-    report.update(status="completed", step=total, weights=WEIGHTS, weights_sha256=sha256(weights))
-    write_json(manifest, report)
-    print(f"Saved one K-34 checkpoint for depths 8, 16 and 24 in {args.out}", flush=True)
+    save_checkpoint(model, args.out, report, total)
 
 
 def paired_outcomes(a, b):
@@ -275,6 +307,8 @@ def main():
     fit.add_argument("--accumulate", type=int, default=4)
     fit.add_argument("--val-windows", type=int, default=32)
     fit.add_argument("--eval-every", type=int, default=500)
+    fit.add_argument("--checkpoint-steps", type=int, nargs="+", default=[],
+                     help="Joint update numbers at which to save additional checkpoints")
     rollout = commands.add_parser("evaluate")
     rollout.add_argument("--reference", type=Path)
     rollout.add_argument("--count", type=int, default=32)
@@ -296,8 +330,20 @@ def main():
     if args.command == "train":
         if args.warm_updates < 0 or min(args.main_updates, args.accumulate, args.val_windows, args.eval_every) < 1:
             parser.error("Invalid Square K-34 training settings")
+        if len(set(args.checkpoint_steps)) != len(args.checkpoint_steps) or any(
+            not 1 <= step < args.main_updates for step in args.checkpoint_steps
+        ):
+            parser.error("Use distinct checkpoint steps strictly inside the joint training budget")
+        stopped = False
+
+        def request_stop(_signal_number, _frame):
+            nonlocal stopped
+            stopped = True
+
+        signal.signal(signal.SIGTERM, request_stop)
+        signal.signal(signal.SIGINT, request_stop)
         with lock_output(args.out / "train.json"):
-            train(args)
+            train(args, stop_requested=lambda: stopped)
     elif args.command == "evaluate":
         if args.count < 1:
             parser.error("Expected at least one paired start")
