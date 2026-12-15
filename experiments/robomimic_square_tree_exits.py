@@ -31,6 +31,7 @@ MODE = "parents_attn24"
 WEIGHTS = "exit_weights.pt"
 SHORT_RUNNER_SHA256 = "ae492c61d45f938eeae7466b8cf1a75d2a7d377c7f6a40f5b51e72ed68105811"
 LONG_RUNNER_SHA256 = "dcc96b5a5e3e86ea5a6a50fa8510820a8cfe277131b53d293e10f0cb95f289e8"
+CONTROL_RUNNER_SHA256 = "52940adbd5856172412dc9088c0906a0e584c667e9590454df2a97768fd70a53"
 
 
 class ExitPolicy(TreePolicy):
@@ -51,8 +52,9 @@ def source_hashes():
 
 def compatible_sources(recorded):
     sources = source_hashes()
+    previous_runners = (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256, CONTROL_RUNNER_SHA256)
     return recorded == sources or recorded in (
-        {**sources, Path(__file__).name: old} for old in (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256)
+        {**sources, Path(__file__).name: old} for old in previous_runners
     )
 
 
@@ -182,8 +184,11 @@ def record_control(report, run):
     if (joint["status"] != "completed" or joint["loss"] != k34_train.LOSS
             or not compatible_sources(joint["model_sha256"]) or differences):
         raise SystemExit(f"{manifest}: expected a matching joint K-34 run. Differing settings {differences}")
+    final_step = report["warm_updates"] + report["main_updates"]
+    if joint.get("step") != final_step:
+        raise SystemExit(f"{manifest}: expected the final joint checkpoint at step {final_step}, found {joint.get('step')}")
     report.update(control_of=str(run.resolve()), joint_train_sha256=sha256(manifest),
-                  joint_weights_sha256=joint["weights_sha256"], depths=[24],
+                  joint_weights_sha256=joint["weights_sha256"], joint_step=final_step, depths=[24],
                   loss="L24 = k21_model.loss_fn (L1 + 0.1·BCE) during main phase")
 
 
