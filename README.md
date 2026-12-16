@@ -5,7 +5,9 @@
 | файл | что внутри |
 |---|---|
 | `PLAN.md` | план исследования: что занято, где новизна, kill-тесты, фазы |
-| `FINDINGS.md` | все замеры с числами и с тем, чего из них НЕ следует |
+| [ROBOMIMIC.md](ROBOMIMIC.md) | журнал Can и Square, выбор весов, SR, задержка, абляции и пути к отчётам |
+| [SmolVLA и K-34](experiments/SMOLVLA_K34.md) | запуск LIBERO-Long, контроль Flat на Square, короткая серия Can |
+| `FINDINGS.md` | ранние замеры с числами и с тем, чего из них НЕ следует |
 | `LESSONS.md` | методика; каждый пункт оплачен ошибкой |
 | `experiments/` | скрипты замеров |
 | `third_party/actioncodec` | клон ActionCodec (не редактировать) |

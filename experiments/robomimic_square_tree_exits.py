@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Jointly train and evaluate the 8/16/24-layer K-34 tree exits on Square/PH."""
+"""Jointly train and evaluate the 8/16/24-layer K-34 Tree or Flat exits on Square/PH and Can/PH."""
 
 import argparse
 import json
@@ -16,18 +16,19 @@ import k34_model
 import k34_train
 from robomimic_actions import EXECUTE
 from robomimic_bar_fitcheck import POSITION_OFFSET
-from robomimic_can_bar_eval import restore_trainable
+from robomimic_can_bar_eval import evaluation_plan, restore_trainable
 from robomimic_can_bar_train import save_trainable
-from robomimic_can_replay import SQUARE_ROOT, lock_output, sha256, write_json
+from robomimic_can_replay import lock_output, sha256, write_json
 from robomimic_square_latency import observation_bank, time_calls, verify_rollout_calls
 from robomimic_square_tree import (
-    TreePolicy, batch_loss, build_policy, checked_tree_run, matched_windows, model_hashes, replay, rollout_bank,
+    DATASETS, TreePolicy, batch_loss, build_policy, checked_tree_run, matched_windows, model_hashes, replay, rollout_bank,
     window_inputs,
 )
 
 
 DEPTHS = k34_model.EXITS
-MODE = "parents_attn24"
+LEGACY_MODE = "parents_attn24"
+PRE_FLAT_SHA256 = "09a76e996331f1a8eba5a66bdab0a10e6b546e938e2031c53cd742e5ecae06ec"
 WEIGHTS = "exit_weights.pt"
 SHORT_RUNNER_SHA256 = "ae492c61d45f938eeae7466b8cf1a75d2a7d377c7f6a40f5b51e72ed68105811"
 LONG_RUNNER_SHA256 = "dcc96b5a5e3e86ea5a6a50fa8510820a8cfe277131b53d293e10f0cb95f289e8"
@@ -36,11 +37,11 @@ CONTROL_RUNNER_SHA256 = "52940adbd5856172412dc9088c0906a0e584c667e9590454df2a977
 
 class ExitPolicy(TreePolicy):
     def rollout_metadata(self):
-        return dict(super().rollout_metadata(), architecture=k34_model.ARCH[MODE],
+        return dict(super().rollout_metadata(), architecture=k34_model.ARCH[self.model.mode],
                     exit_depth=self.model.exit_depth)
 
     def counter_problems(self):
-        return k34_model.counters_problems(MODE, self.model.counters, self.model.exit_depth)
+        return k34_model.counters_problems(self.model.mode, self.model.counters, self.model.exit_depth)
 
 
 def source_hashes():
@@ -52,7 +53,7 @@ def source_hashes():
 
 def compatible_sources(recorded):
     sources = source_hashes()
-    previous_runners = (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256, CONTROL_RUNNER_SHA256)
+    previous_runners = (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256, CONTROL_RUNNER_SHA256, PRE_FLAT_SHA256)
     return recorded == sources or recorded in (
         {**sources, Path(__file__).name: old} for old in previous_runners
     )
@@ -61,9 +62,10 @@ def compatible_sources(recorded):
 def load_source(args, path):
     snapshot, base, weights = checked_tree_run(path)
     parent_task = json.loads((base / "train.json").read_text(encoding="utf-8")).get("task")
-    if parent_task != "square" or snapshot.get("task", parent_task) != parent_task or snapshot["mode"] != MODE:
-        raise SystemExit("Expected a completed Square K-26 tree checkpoint")
-    policy, parent = build_policy(args, base, MODE, snapshot["seed"], model_builder=k34_model.build,
+    mode = snapshot["mode"]
+    if parent_task not in DATASETS or snapshot.get("task", parent_task) != parent_task or mode not in k34_model.ARCH:
+        raise SystemExit("Expected a completed Square or Can K-26 checkpoint")
+    policy, parent = build_policy(args, base, mode, snapshot["seed"], model_builder=k34_model.build,
                                   policy_type=ExitPolicy)
     restore_trainable(policy.model, weights)
     policy.model.attach_exits()
@@ -81,6 +83,12 @@ def load_trained(args):
             or report["source_train_sha256"] != sha256(source / "train.json")):
         raise SystemExit("K-34 weights, their source or model code changed")
     policy, parent, snapshot = load_source(args, source)
+    mode = snapshot["mode"]
+    if (report.get("mode", LEGACY_MODE) != mode or report.get("architecture") != k34_model.ARCH[mode]
+            or report.get("task", "square") != parent["task"]
+            or report["dataset_sha256"] != parent["dataset_sha256"]
+            or report["source_step"] != snapshot["step"]):
+        raise SystemExit("K-34 architecture, task or source step mismatch")
     if snapshot["weights_sha256"] != report["source_weights_sha256"]:
         raise SystemExit("The K-26 source weights changed")
     restore_trainable(policy.model, weights)
@@ -91,14 +99,14 @@ def load_trained(args):
 @torch.no_grad()
 def check_initial_outputs(policy, inputs, states):
     model = policy.model
-    source_forward = k26_model.build(torch)["K26Parents"].forward
+    source_forward = k26_model.build(torch)["K26Parents" if model.mode == LEGACY_MODE else "K26Flat"].forward
     states = k21_model.state11(states)
     with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
         source = source_forward(model, inputs, POSITION_OFFSET, states)
         joint = model.forward_all(inputs, POSITION_OFFSET, states)["exits"]
         for depth in DEPTHS:
             actual = model(inputs, POSITION_OFFSET, states, exit_depth=depth)
-            if (k34_model.counters_problems(MODE, model.counters, depth)
+            if (k34_model.counters_problems(model.mode, model.counters, depth)
                     or any(not torch.equal(actual[k], joint[depth][k]) for k in ("arm", "grip_logit"))):
                 raise RuntimeError(f"The depth-{depth} exit differs from the joint pass or ran extra layers")
         if any(not torch.equal(source[k], joint[24][k]) for k in ("arm", "grip_logit")):
@@ -110,6 +118,9 @@ def exit_losses(policy, windows, split, index):
     with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
         out = policy.model.forward_all(inputs, POSITION_OFFSET, k21_model.state11(states))
     loss, parts = k34_train.multi_loss(torch, k21_model, out, target, None)
+    if getattr(policy, "diversity", 0):
+        from robomimic_square_diversity import diversity
+        loss = loss + policy.diversity * diversity(policy.model.router.live, out["leaves"])
     if not torch.isfinite(loss).all():
         raise FloatingPointError("Nonfinite K-34 exit loss")
     return loss.mean(), torch.stack([parts[d][0].detach().mean() for d in DEPTHS])
@@ -209,7 +220,8 @@ def train(args, *, stop_requested=None):
     model.bar.vlm.vision_model.eval()
     groups = parameter_groups(model)
     total = args.warm_updates + args.main_updates
-    report = dict(status="incomplete", architecture=k34_model.ARCH[MODE], source=str(args.source.resolve()),
+    report = dict(status="incomplete", task=parent["task"], mode=model.mode,
+                  architecture=k34_model.ARCH[model.mode], source=str(args.source.resolve()),
                   source_train_sha256=sha256(args.source / "train.json"),
                   source_weights_sha256=source["weights_sha256"], source_step=source["step"],
                   model_sha256=source_hashes(), dataset_sha256=parent["dataset_sha256"],
@@ -282,6 +294,27 @@ def paired_outcomes(a, b):
     return dict(wins=diff.count(1), losses=diff.count(-1), delta_sr=sum(diff) / len(diff))
 
 
+def extend_prefix(path, prefix, policy, snapshot, bank):
+    """Seed a fresh result with completed, byte-compatible protocol rows."""
+    if path.exists():
+        return  # replay checks the full plan on resume
+    old = json.loads(prefix.read_text())
+    starts, horizon, versions, ref = bank
+    rows = old["episodes"]
+    n = len(rows)
+    expected = evaluation_plan(starts, horizon, policy.device, torch.cuda.get_device_name(policy.device),
+                               snapshot["weights_sha256"], snapshot["manifest"], None, versions)
+    expected.update(policy.rollout_metadata(), execute=policy.execute, temporal_ensemble=False,
+                    reference_weights_sha256=ref["plan"]["checkpoint_sha256"],
+                    reference_report_sha256=ref["report_sha256"])
+    if (old["status"] != "completed" or not 0 < n < len(starts)
+            or old["plan"] != dict(expected, seeds=expected["seeds"][:n])
+            or any((e["seed"],e["state_sha256"]) != (r["seed"],r["state_sha256"])
+                   for e,r in zip(rows, starts))):
+        raise ValueError(f"{prefix}: changed policy, environment, reference or starts")
+    write_json(path, dict(status="incomplete", plan=expected, episodes=rows, prefix_sha256=sha256(prefix)))
+
+
 def evaluate(args):
     policy, parent, report = load_trained(args)
     source = Path(report["source"])
@@ -294,9 +327,15 @@ def evaluate(args):
     snapshot = dict(report, manifest=args.run / "train.json")
     results, summaries = {}, {}
     depths = report.get("depths", DEPTHS)
+    if getattr(args, "depths", None):
+        if not set(args.depths).issubset(depths) or 24 not in args.depths:
+            raise SystemExit("Requested depths must include 24 and exist in the checkpoint")
+        depths = sorted(set(args.depths))
     for depth in depths:
         policy.model.exit_depth = depth
         path = args.out / f"depth_{depth:02d}.json"
+        if getattr(args, "prefix", None):
+            extend_prefix(path, args.prefix / path.name, policy, snapshot, bank)
         summaries[depth] = replay(policy, parent, snapshot, bank, path)
         results[depth] = json.loads(path.read_text(encoding="utf-8"))
     write_json(args.out / "summary.json", dict(status="completed", weights_sha256=report["weights_sha256"],
@@ -309,7 +348,7 @@ def latency(args):
     if args.out.exists():
         raise SystemExit(f"{args.out}: use a fresh timing report")
     policy, parent, report = load_trained(args)
-    bank = observation_bank(args.dataset, parent)
+    bank = observation_bank(args.dataset or DATASETS[parent["task"]], parent)
     selected = [bank[i] for i in np.linspace(0, len(bank) - 1, args.frames, dtype=int)]
     depths = tuple(report.get("depths", DEPTHS))
     samples = {d: [] for d in depths}
@@ -351,6 +390,8 @@ def main():
                      help="Joint update numbers at which to save additional checkpoints")
     fit.add_argument("--control-of", type=Path, help="Match this completed joint run and train only L24 after warmup")
     rollout = commands.add_parser("evaluate")
+    rollout.add_argument("--prefix", type=Path, help="Completed shorter evaluation on the same reference")
+    rollout.add_argument("--depths", type=int, choices=DEPTHS, nargs="+")
     rollout.add_argument("--reference", type=Path)
     rollout.add_argument("--count", type=int, default=32)
     bench = commands.add_parser("latency")
@@ -360,7 +401,7 @@ def main():
     for sub in (rollout, bench):
         sub.add_argument("--run", required=True, type=Path)
     for sub in (fit, bench):
-        sub.add_argument("--dataset", type=Path, default=SQUARE_ROOT / "full_image.hdf5")
+        sub.add_argument("--dataset", type=Path)
     for sub in (fit, rollout, bench):
         sub.add_argument("--device", default="cuda:0")
         sub.add_argument("--out", required=True, type=Path)
@@ -386,6 +427,8 @@ def main():
         with lock_output(args.out / "train.json"):
             train(args, stop_requested=lambda: stopped)
     elif args.command == "evaluate":
+        if args.prefix and args.prefix.resolve() == args.out.resolve():
+            parser.error("Keep the original prefix intact")
         if args.count < 1:
             parser.error("Expected at least one paired start")
         with lock_output(args.out / "summary.json"):

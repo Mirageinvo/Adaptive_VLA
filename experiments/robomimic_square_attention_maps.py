@@ -73,9 +73,12 @@ def capture(policy, observation, leaf, verify_order):
         model.keep_maps = False
     weights = result["weights"][0].float().cpu().numpy()
     indices, mass = branch_points(weights, leaf)
+    if not model.hierarchical:
+        indices = (indices[-1],) * 3
     records = dict(images=images, leaf_weights=weights, branch_indices=np.array(indices),
                    grid_side=np.array(side), image_fraction_covered=np.array(coverage))
-    for key in LEVELS:
+    records["flat"] = np.array(not model.hierarchical)
+    for key in LEVELS if model.hierarchical else ("leaves",):
         records[key] = result[key][0].float().cpu().numpy()
     for layer, info in zip(k26_attention.AFTER, result["router"], strict=True):
         for key, name in (("P", "prob"), ("S", "score"), ("log_prior", "log_prior")):
@@ -83,13 +86,13 @@ def capture(policy, observation, leaf, verify_order):
             if values.shape[-1] != len(CAMERAS) * side ** 2:
                 raise RuntimeError("Captured visual routing does not match the verified token grids")
             records[f"{name}_{layer + 1}"] = values.reshape(*values.shape[:-1], len(CAMERAS), side, side)
-    if k26_model.counters_problems(model.mode, model.counters):
+    if policy.counter_problems():
         raise RuntimeError("The diagnostic did not run the full K-26 tree")
     return records, mass
 
 
 def selected_maps(records, depths):
-    offsets = (0, 4, 12)
+    offsets = (0, 0, 0) if records["flat"] else (0, 4, 12)
     return np.stack([records[f"prob_{depth}"][:, offset + node].mean(axis=0)
                      for node, offset, depth in zip(records["branch_indices"], offsets, depths, strict=True)])
 
@@ -118,8 +121,11 @@ def plot(path, captures, depths, scale):
                 row[1:], maps[:, cam], LEVELS, records["branch_indices"], depths, strict=True,
             )):
                 ax.imshow(heatmap, extent=extent, cmap="magma", norm=norm, alpha=0.55, interpolation="nearest")
+                if records["flat"]:
+                    level = "leaves"
                 lo, hi = records[level][node]
-                label = f"{LEVEL_LABELS[k]} {node + 1} · layer {depth}\nSteps {lo:.1f}–{hi:.1f}"
+                kind = "Query" if records["flat"] else LEVEL_LABELS[k]
+                label = f"{kind} {node + 1} · layer {depth}\nSteps {lo:.1f}–{hi:.1f}"
                 ax.set_title(f"{label} · {heatmap.sum():.0%} on camera", fontsize=9)
     fig.colorbar(ScalarMappable(norm=norm, cmap="magma"), ax=axes, shrink=0.45,
                  label="Attention probability per token")
@@ -133,14 +139,14 @@ def capture_frames(args):
     report_path = args.out / "maps.json"
     if report_path.exists():
         raise SystemExit("Use a fresh attention output directory")
-    snapshot, base, weights = checked_tree_run(args.run)
-    parent = json.loads((base / "train.json").read_text(encoding="utf-8"))
-    if snapshot["mode"] != "parents_attn24" or parent["task"] != "square":
-        raise SystemExit("Expected a completed Square K-26 tree checkpoint")
-    if sha256(args.dataset) != parent["dataset_sha256"]:
-        raise SystemExit("The observation dataset differs from the Square training dataset")
-
-    policy, parent = load_tree_policy(args, snapshot, base, weights)
+    if "source_train_sha256" in json.loads((args.run/"train.json").read_text()):
+        from robomimic_square_tree_exits import load_trained
+        policy, parent, snapshot = load_trained(args)
+    else:
+        snapshot, base, weights = checked_tree_run(args.run)
+        policy, parent = load_tree_policy(args, snapshot, base, weights)
+    if parent["task"] != "square" or sha256(args.dataset) != parent["dataset_sha256"]:
+        raise SystemExit("Expected the exact Square dataset from training")
     captures, metadata = [], []
     with h5py.File(args.dataset, "r") as source:
         source_metadata(source, "square")
@@ -162,12 +168,16 @@ def capture_frames(args):
                   flush=True)
     scale = max(float(selected_maps(rec, depths).max()) for _, rec in captures
                 for depths in (PATH_DEPTHS, FINAL_DEPTHS))
-    plot(args.out / "branch_8_16_24.png", captures, PATH_DEPTHS, scale)
-    plot(args.out / "branch_at_24.png", captures, FINAL_DEPTHS, scale)
+    for offset in range(0,len(captures),4):
+        page = captures[offset:offset+4]
+        suffix = "" if offset == 0 else f"_{offset//4+1}"
+        plot(args.out / f"branch_8_16_24{suffix}.png", page, PATH_DEPTHS, scale)
+        if policy.model.hierarchical:
+            plot(args.out / f"branch_at_24{suffix}.png", page, FINAL_DEPTHS, scale)
     write_json(report_path, dict(status="completed", weights_sha256=snapshot["weights_sha256"],
                                  train_sha256=sha256(args.run / "train.json"), dataset_sha256=parent["dataset_sha256"],
                                  execute=EXECUTE, horizon=HORIZON, cameras=list(CAMERAS),
-                                 normalization_max=scale, records=metadata))
+                                 normalization_max=scale, mode=policy.model.mode, records=metadata))
 
 
 def recorded_frame(value):

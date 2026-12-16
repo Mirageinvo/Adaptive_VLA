@@ -1,0 +1,247 @@
+"""LIBERO-Long paired rollouts. Only completed episodes count on resume."""
+import argparse
+import fcntl
+import os
+from importlib.metadata import version
+from pathlib import Path
+import subprocess
+import sys
+from time import perf_counter
+
+import numpy as np
+import torch
+
+from smolvla_prepare import (ROOT, SUITE, H, R, array_hash, digest, load_suite,
+                              read, sha, sources, write)
+from smolvla_policy import Policy, load, noise_seed, parity
+
+
+def environment(device):
+    props = torch.cuda.get_device_properties(device)
+    return dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
+                code={p.name: sha(p) for p in Path(__file__).parent.glob("smolvla_*.py")},
+                packages={k: version(k) for k in ("torch", "torchvision", "lerobot", "transformers",
+                                                   "hf-libero", "robosuite", "mujoco", "PyOpenGL")},
+                gpu=props.name, uuid=str(props.uuid), cuda=torch.version.cuda, device=device,
+                renderer=os.getenv("MUJOCO_GL"), egl_device=os.getenv("MUJOCO_EGL_DEVICE_ID"),
+                precision=torch.get_float32_matmul_precision(), tf32=torch.backends.cuda.matmul.allow_tf32,
+                dtype="float32", autocast=False)
+
+
+def start_env(suite, row):
+    from lerobot.envs.libero import LiberoEnv
+    env = LiberoEnv(suite, row["task_id"], SUITE, episode_length=520, num_steps_wait=10,
+                    control_mode="relative", obs_type="pixels_agent_pos", episode_index=row["init_id"])
+    try:
+        inner = env._env.env
+        if inner.control_freq != 20 or (not inner.ignore_done and inner.horizon < 530):
+            raise RuntimeError("Simulator control frequency or time limit differs")
+        if array_hash(env._init_states[row["init_id"]]) != row["raw_init_sha256"]:
+            raise ValueError("Init state changed")
+        raw, _ = env.reset(seed=row["env_seed"])
+        if inner.timestep != 10 or not all(r.controller.use_delta for r in env._env.robots):
+            raise RuntimeError("Unexpected settling or controller")
+        state = env._env.sim.get_state().flatten()
+        from smolvla_policy import prepare_observation
+        proprio = prepare_observation(raw, row["language"])["observation.state"]
+        hashes = dict(state_sha256=array_hash(state), proprio_sha256=array_hash(proprio.numpy()),
+                      rgb_sha256=[array_hash(raw["pixels"][k]) for k in ("image", "image2")])
+        return env, raw, hashes
+    except BaseException:
+        env.close()
+        raise
+
+
+def rollout(suite, row, policy, check=None, capture=None):
+    env, raw, hashes = start_env(suite, row)
+    try:
+        if check is not None:
+            check(raw, row)
+        policy.reset(row)
+        start = perf_counter()
+        actions, plans = [], []
+        success = False
+        for t in range(520):
+            if capture is not None and t < R:
+                import copy
+                capture.append(copy.deepcopy(raw))
+            a = policy.act(raw)
+            if t % R == 0:
+                plans.append(array_hash(policy.last))
+            actions.append(a.copy())
+            # Bypass LiberoEnv.step's implicit next reset. Preserve all terminal checks.
+            obs, _, done, _ = env._env.step(a)
+            success = bool(env._env.check_success())
+            if success or done:
+                break
+            raw = env._format_raw_obs(obs)
+        elapsed = perf_counter() - start
+        if policy.calls != (len(actions) + R - 1) // R:
+            raise RuntimeError("Replanning count differs")
+        values = np.asarray(actions)
+        return dict(**row, **hashes, success=success, steps=len(actions), plan_hashes=plans,
+                    seconds=elapsed, calls=policy.calls, actions_sha256=array_hash(values),
+                    end="success" if success else ("done" if done else "limit"),
+                    saturation=(abs(values) >= 1).mean(0).tolist(),
+                    switches=int(np.count_nonzero(np.diff(values[:, 6] > 0))),
+                    noise_seeds=[noise_seed(row, i) for i in range(policy.calls)] if policy.direct is None else [])
+    finally:
+        env.close()
+
+
+def identity(ep):
+    return tuple(ep[k] for k in ("task_id", "init_id", "raw_init_sha256", "env_seed", "state_sha256",
+                                  "proprio_sha256", "rgb_sha256"))
+
+
+def summarize(rows):
+    result = {}
+    for task in sorted(set(r["task_id"] for r in rows)):
+        subset = [r for r in rows if r["task_id"] == task]
+        result[str(task)] = dict(successes=sum(r["success"] for r in subset), count=len(subset),
+                                 calls=sum(r["calls"] for r in subset),
+                                 steps_to_success=[r["steps"] for r in subset if r["success"]],
+                                 saturation=np.mean([r["saturation"] for r in subset], axis=0).tolist(),
+                                 switches=sum(r["switches"] for r in subset))
+    return result
+
+
+def run(a):
+    torch.cuda.set_device(a.device)
+    torch.manual_seed(101)
+    from smolvla_prepare import bind_assets
+    bind_assets(a.root)
+    suite, bank = load_suite()
+    if bank != read(a.prepared / "bank.json"):
+        raise ValueError("Bank differs from simulator")
+    expected = read(a.prepared / "sources.json")
+    actual = sources(a.root, dataset=False)
+    if any(expected[k] != v for k, v in actual.items()):
+        raise ValueError("Model or processor changed")
+    native, pre, post = load(a.root, a.device, a.steps)
+    direct = None
+    if a.checkpoint:
+        from smolvla_train import restore
+        direct = restore(native, a.checkpoint, a.prepared)
+    policy = Policy(native, pre, post, direct, a.depth)
+    rows = bank[a.split]
+    count = len(rows) if a.count is None else a.count
+    if not 1 <= count <= len(rows):
+        raise ValueError("Count exceeds available distinct starts")
+    arch = direct.mode if direct is not None else "fm"
+    ckpt = sha(a.checkpoint) if a.checkpoint else actual["policy"]["files"]["model.safetensors"]
+    signature = dict(architecture=arch, depth=a.depth if direct else 16, steps=None if direct else a.steps,
+                     weights=ckpt, bank=digest(bank), sources=digest(actual), seed=101, H=H, R=R)
+    if a.checkpoint:
+        signature["adaptation"] = native.adaptation
+    env = environment(a.device)
+    selection = None
+    if a.split == "confirm":
+        selection = read(a.selection)
+        if count != len(rows) or signature not in selection["policies"] or selection["environment"] != env:
+            raise ValueError("Unregistered confirmation")
+    plan = dict(policy=signature, environment=env, split=a.split,
+                selection=digest(selection) if selection else None, smoke=a.smoke)
+    path = a.out
+    report = read(path) if path.exists() else dict(plan=plan, episodes=[], command=sys.argv)
+    episodes = report["episodes"]
+    if (report["plan"] != plan or len(episodes) > count
+            or any(any(e.get(k) != v for k, v in row.items()) for e, row in zip(episodes, rows))):
+        raise ValueError("Different inputs on resume")
+    ref = read(a.reference) if a.reference else None
+    if ref and (ref["status"] != "completed" or len(ref["episodes"]) < count
+                or ref["plan"]["split"] != a.split or ref["plan"]["environment"] != env):
+        raise ValueError("Invalid reference")
+    if ref and any(identity(e) != identity(ref["episodes"][i]) for i, e in enumerate(episodes)):
+        raise ValueError("Existing starts differ")
+    if report.get("status") == "completed" and len(episodes) == count:
+        print(f"Already complete: {path}")
+        return
+    report.update(status="incomplete", target=count)
+    write(path, report)
+
+    def check(raw, row):
+        from PIL import Image
+        from smolvla_policy import prepare_observation
+        result = parity(policy, raw, row)
+        batch = pre(prepare_observation(raw, row["language"]))
+        from smolvla_tree import check_expert
+        result["expert"] = check_expert(native, batch, policy.noise(0))
+        images, _ = native.prepare_images(batch)
+        panes = []
+        for key, tensor in zip(("image", "image2"), images):
+            pixels = ((tensor[0].cpu().permute(1, 2, 0) + 1) * 127.5).round().byte().numpy()
+            panes.append(np.hstack([np.asarray(Image.fromarray(raw["pixels"][key]).resize((512, 512))), pixels]))
+        Image.fromarray(np.vstack(panes)).save(path.parent / "cameras.png")
+        write(path.parent / "parity.json", result)
+
+    if a.smoke:
+        core = native.model.vlm_with_expert
+        write(path.parent / "environment.json", env)
+        write(path.parent / "contract.json", dict(policy=signature, parameters=sum(p.numel() for p in native.parameters()),
+              layer_types=["self" if i % 2 == 0 else "cross" for i in range(len(core.lm_expert.layers))],
+              shapes={k:list(v.shape) for k,v in native.named_parameters()}, camera_order=["external", "wrist"]))
+    for i in range(len(episodes), count):
+        frames = [] if a.frames and i < 80 else None
+        episode = rollout(suite, rows[i], policy, check if a.smoke and i == 0 else None, frames)
+        if frames is not None:
+            from smolvla_latency import save_frames
+            save_frames(a.frames, i, frames, rows[i], episode)
+        if a.smoke and i == 0:
+            repeat = rollout(suite, rows[i], policy)
+            for key in ("state_sha256", "proprio_sha256", "rgb_sha256", "actions_sha256", "plan_hashes",
+                        "success", "steps"):
+                if repeat[key] != episode[key]:
+                    write(path.parent / "mismatch.json", dict(first=episode, repeated=repeat))
+                    raise RuntimeError(f"Replay differs at {key}")
+            report["repeat_verified"] = True
+        if ref and identity(episode) != identity(ref["episodes"][i]):
+            raise ValueError(f"Different simulated input at {i}")
+        if any(e["state_sha256"] == episode["state_sha256"] and e["task_id"] == episode["task_id"]
+               for e in episodes):
+            raise ValueError("Duplicate physical start after settling")
+        if selection and [episode["task_id"], episode["state_sha256"]] in selection["dev_states"]:
+            raise ValueError("Physical overlap with dev")
+        episodes.append(episode)
+        report.update(successes=sum(e["success"] for e in episodes), by_task=summarize(episodes),
+                      peak_bytes=torch.cuda.max_memory_allocated(), seconds=sum(e["seconds"] for e in episodes))
+        write(path, report)
+        print(f"{i+1}/{count} successes={report['successes']} steps={episode['steps']}", flush=True)
+    report["status"] = "completed"
+    write(path, report)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--root", type=Path, default=ROOT)
+    p.add_argument("--prepared", type=Path, required=True)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--device", default="cuda:0")
+    p.add_argument("--steps", type=int, choices=[1,2,5,10], default=10)
+    p.add_argument("--split", choices=["dev", "confirm"], default="dev")
+    p.add_argument("--count", type=int)
+    p.add_argument("--smoke", action="store_true")
+    p.add_argument("--selection", type=Path)
+    p.add_argument("--frames", type=Path)
+    p.add_argument("--reference", type=Path)
+    p.add_argument("--checkpoint", type=Path)
+    p.add_argument("--depth", type=int, choices=[6,10,16], default=16)
+    a = p.parse_args()
+    if a.checkpoint and a.steps != 10:
+        p.error("FM adaptation is evaluated at S10")
+    if a.frames and (a.steps != 10 or a.checkpoint or a.split != "dev" or a.smoke):
+        p.error("Capture timing inputs only in the native FM10 dev run")
+    if a.smoke:
+        if a.checkpoint or a.split != "dev" or a.steps != 10:
+            p.error("Native smoke requires dev FM10")
+        a.count = 2
+    if a.split == "confirm" and not a.selection:
+        p.error("Freeze selection before confirmation")
+    a.out.parent.mkdir(parents=True, exist_ok=True)
+    with a.out.with_suffix(".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        run(a)
+
+
+if __name__ == "__main__":
+    main()
