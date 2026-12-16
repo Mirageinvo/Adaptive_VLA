@@ -6,6 +6,7 @@ from importlib.metadata import version
 from pathlib import Path
 import subprocess
 import sys
+import tempfile
 from time import perf_counter
 
 import numpy as np
@@ -14,6 +15,9 @@ import torch
 from smolvla_prepare import (ROOT, SUITE, H, R, array_hash, digest, load_suite,
                               read, sha, sources, write)
 from smolvla_policy import Policy, load, noise_seed, parity
+
+START_CAMERAS = ("image", "image2")
+MAX_RENDER_DRIFT_CHANNELS = 64
 
 
 def compatible_env(left, right):
@@ -53,16 +57,60 @@ def start_env(suite, row):
         from smolvla_policy import prepare_observation
         proprio = prepare_observation(raw, row["language"])["observation.state"]
         hashes = dict(state_sha256=array_hash(state), proprio_sha256=array_hash(proprio.numpy()),
-                      rgb_sha256=[array_hash(raw["pixels"][k]) for k in ("image", "image2")])
+                      rgb_sha256=[array_hash(raw["pixels"][k]) for k in START_CAMERAS])
         return env, raw, hashes
     except BaseException:
         env.close()
         raise
 
 
-def rollout(suite, row, policy, check=None, capture=None):
+def start_frame_path(report, index):
+    return report.with_name(report.stem + "_starts") / f"{index:03d}.npz"
+
+
+def save_start_frame(path, pixels):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        staging = Path(tmp) / path.name
+        np.savez_compressed(staging, **{key: pixels[key] for key in START_CAMERAS})
+        # The report is published only after this archive is complete.
+        os.replace(staging, path)
+
+
+def match_start_frames(row, raw, hashes, reference, archive):
+    live = {**row, **hashes}
+    if identity(live)[:-1] != identity(reference)[:-1]:
+        raise ValueError(f"Different physical start or proprioception at {row['task_id']}/{row['init_id']}")
+    if hashes["rgb_sha256"] == reference["rgb_sha256"]:
+        return raw, hashes
+
+    with np.load(archive, allow_pickle=False) as stored:
+        pixels = {key: stored[key] for key in START_CAMERAS}
+    if [array_hash(pixels[key]) for key in START_CAMERAS] != reference["rgb_sha256"]:
+        raise ValueError(f"Archived RGB does not match the reference report at {archive}")
+    drift = {}
+    for key, saved in pixels.items():
+        current = raw["pixels"][key]
+        if current.shape != saved.shape or current.dtype != np.uint8 or saved.dtype != np.uint8:
+            raise ValueError(f"Different camera format at {archive}: {key}")
+        delta = np.abs(current.astype(np.int16) - saved)
+        channels = int(np.count_nonzero(delta))
+        maximum = int(delta.max())
+        if maximum > 1 or channels > MAX_RENDER_DRIFT_CHANNELS:
+            raise ValueError(f"Different RGB at {archive}: {key}, max={maximum}, changed channels={channels}")
+        drift[key] = dict(max_delta=maximum, changed_channels=channels)
+    return ({**raw, "pixels": {**raw["pixels"], **pixels}},
+            {**hashes, "rgb_sha256": reference["rgb_sha256"],
+             "rendered_rgb_sha256": hashes["rgb_sha256"], "reset_rgb_drift": drift})
+
+
+def rollout(suite, row, policy, check=None, capture=None, *, reference=None, frame_path=None):
     env, raw, hashes = start_env(suite, row)
     try:
+        if reference is not None:
+            raw, hashes = match_start_frames(row, raw, hashes, reference, frame_path)
+        elif frame_path is not None:
+            save_start_frame(frame_path, raw["pixels"])
         if check is not None:
             check(raw, row)
         policy.reset(row)
@@ -149,7 +197,8 @@ def run(a):
         if count != len(rows) or signature not in selection["policies"] or not compatible_env(selection["environment"], env):
             raise ValueError("Unregistered confirmation")
     plan = dict(policy=signature, environment=env, split=a.split,
-                selection=digest(selection) if selection else None, smoke=a.smoke)
+                selection=digest(selection) if selection else None, smoke=a.smoke,
+                reference_report_sha256=sha(a.reference) if a.reference else None)
     path = a.out
     report = read(path) if path.exists() else dict(plan=plan, episodes=[], command=sys.argv)
     episodes = report["episodes"]
@@ -197,12 +246,16 @@ def run(a):
               shapes={k:list(v.shape) for k,v in native.named_parameters()}, camera_order=["external", "wrist"]))
     for i in range(len(episodes), count):
         frames = [] if a.frames and i < 80 else None
-        episode = rollout(suite, rows[i], policy, check if a.smoke and i == 0 else None, frames)
+        frame_path = start_frame_path(a.reference or path, i)
+        episode = rollout(suite, rows[i], policy, check if a.smoke and i == 0 else None, frames,
+                          reference=ref["episodes"][i] if ref else None, frame_path=frame_path)
+        if "reset_rgb_drift" in episode:
+            print(f"Matched archived start frame at {i + 1}/{count}: {episode['reset_rgb_drift']}", flush=True)
         if frames is not None:
             from smolvla_latency import save_frames
             save_frames(a.frames, i, frames, rows[i], episode)
         if a.smoke and i == 0:
-            repeat = rollout(suite, rows[i], policy)
+            repeat = rollout(suite, rows[i], policy, reference=episode, frame_path=frame_path)
             for key in ("state_sha256", "proprio_sha256", "rgb_sha256", "actions_sha256", "plan_hashes",
                         "success", "steps"):
                 if repeat[key] != episode[key]:

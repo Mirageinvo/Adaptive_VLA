@@ -16,9 +16,9 @@ from robomimic_square_factorial import estimates
 from robomimic_square_tree_exits import (ExitPolicy, check_initial_outputs, compatible_sources, source_hashes,
                                          PRE_FLAT_SHA256)
 from smolvla_analyze import analyze, contrast, checked
-from smolvla_eval import compatible_env
+from smolvla_eval import compatible_env, match_start_frames, save_start_frame
 from smolvla_inputs import canonical_state, camera_distances
-from smolvla_prepare import sha
+from smolvla_prepare import array_hash, sha
 from smolvla_train import validation
 from smolvla_prepare import bank, make_split, digest, write
 from smolvla_train import objective, schedule, window
@@ -78,6 +78,31 @@ class Protocol(unittest.TestCase):
         a = np.array([1,0,1,0])
         self.assertEqual(estimates(dict(tree_joint=a,tree_only=1-a,flat_joint=a,flat_only=1-a))
                          ["interaction"]["ci95_pp"],[0.,0.])
+
+    def test_start_frame_render_drift(self):
+        row = dict(task_id=2, init_id=26, raw_init_sha256="init", env_seed=103026)
+        pixels = {key: np.zeros((8, 8, 3), np.uint8) for key in ("image", "image2")}
+        live = {key: array.copy() for key, array in pixels.items()}
+        live["image2"][0, 0, 0] = 1
+        hashes = dict(state_sha256="state", proprio_sha256="q",
+                      rgb_sha256=[array_hash(array) for array in live.values()])
+        ref = {**row, **hashes, "rgb_sha256": [array_hash(array) for array in pixels.values()]}
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "rgb.npz"
+            save_start_frame(path, pixels)
+            raw, audit = match_start_frames(row, {"pixels": live}, hashes, ref, path)
+            np.testing.assert_array_equal(raw["pixels"]["image2"], pixels["image2"])
+            self.assertEqual(audit["rgb_sha256"], ref["rgb_sha256"])
+            self.assertEqual(audit["rendered_rgb_sha256"], hashes["rgb_sha256"])
+            self.assertEqual(audit["reset_rgb_drift"]["image2"]["changed_channels"], 1)
+            with self.assertRaisesRegex(ValueError, "physical start"):
+                match_start_frames(row, {"pixels": live}, dict(hashes, proprio_sha256="bad"), ref, path)
+            live["image2"][0, 0, 0] = 2
+            with self.assertRaisesRegex(ValueError, "Different RGB"):
+                match_start_frames(row, {"pixels": live}, hashes, ref, path)
+            live["image2"].fill(1)
+            with self.assertRaisesRegex(ValueError, "Different RGB"):
+                match_start_frames(row, {"pixels": live}, hashes, ref, path)
 
     def test_validation(self):
         pred = torch.zeros(2, 50, 7)
