@@ -5,7 +5,7 @@ from pathlib import Path
 
 import numpy as np
 
-from smolvla_eval import identity
+from smolvla_eval import compatible_env, identity
 from smolvla_prepare import digest, immutable, read, sha
 
 
@@ -41,7 +41,7 @@ def checked(paths, bank, selection):
                 or len(episodes) > len(bank[split]) or report["target"] != len(episodes)):
             raise ValueError(f"Invalid or duplicate report {path}")
         if selection and (plan["selection"] != digest(selection) or sig not in selection["policies"]
-                          or plan["environment"] != selection["environment"] or len(episodes) != len(bank[split])):
+                          or not compatible_env(plan["environment"], selection["environment"]) or len(episodes) != len(bank[split])):
             raise ValueError("Not a frozen policy or bank")
         for ep, row in zip(episodes, bank[split]):
             if any(ep[k] != v for k,v in row.items()) or type(ep["success"]) is not bool:
@@ -51,7 +51,7 @@ def checked(paths, bank, selection):
         if env is None:
             env = plan["environment"]
             keys = list(map(identity, episodes))
-        if env != plan["environment"] or keys != list(map(identity, episodes)):
+        if not compatible_env(env, plan["environment"]) or keys != list(map(identity, episodes)):
             raise ValueError("Different environments, RGB, proprioception or physical starts")
         if len({(e["task_id"], e["state_sha256"]) for e in episodes}) != len(keys):
             raise ValueError("Repeated physical start")
@@ -74,27 +74,37 @@ def analyze(a):
         if runs["tree16"][0]["adaptation"] != runs["flat16"][0]["adaptation"]:
             raise ValueError("Different training recipes or window order")
     if a.freeze:
-        if selection or not a.timing or n != 100 or not {"tree16","flat16","fm10","fm5","fm2","fm1"} <= runs.keys():
-            raise ValueError("Freeze requires six dev100 arms and timings")
+        if selection or not a.timing or n != 100 or {"tree16","flat16","fm10","fm5","fm2","fm1","fm10_adapt"} != runs.keys():
+            raise ValueError("Freeze requires seven dev100 arms and timings")
         timing = read(a.timing)
-        if timing["status"] != "completed" or timing["environment"] != env:
+        if timing["status"] != "completed" or not compatible_env(timing["environment"], env):
             raise ValueError("Different timing environment")
         for k, (sig, _, checksum) in runs.items():
-            if k in ("tree16", "flat16") and (sig["adaptation"]["step"] != 4000 or sig["adaptation"]["overfit"]):
-                raise ValueError("Primary comparison uses the final 4k snapshots")
-            if k in ("fm5","fm2","fm1"):
-                match, = [r for r in timing["results"] if r["policy"] == sig and r["report"] == checksum]
-                stats[k]["p50"] = match["plan_ms"]["p50"]
+            match, = [r for r in timing["results"] if r["policy"] == sig and r["report"] == checksum]
+            stats[k].update(plan_ms=match["plan_ms"], ten_ms=match["ten_ms"], p50=match["plan_ms"]["p50"])
+            if k in ("tree16", "flat16", "fm10_adapt"):
+                recipe = sig["adaptation"]
+                parent = runs["tree16"][0]["adaptation"]
+                if any(recipe[key] != parent[key] for key in parent if key != "shared_init"):
+                    raise ValueError("Different adaptation schedules")
+                if recipe["steps"] != 4000 or recipe["step"] != 4000 or recipe["overfit"]:
+                    raise ValueError("Primary comparison uses the final 4k snapshots")
+
         fast = ["fm5","fm2","fm1"]
         eligible = [k for k in fast if stats[k]["successes"] >= stats["fm10"]["successes"]-3]
         best = (min(eligible, key=lambda k:stats[k]["p50"]) if eligible else
                 min(fast, key=lambda k:(-stats[k]["successes"], stats[k]["p50"])))
-        chosen = [runs[k][0] for k in ("fm10","tree16","flat16",best)]
+        chosen = [runs[k][0] for k in ("fm10","tree16","flat16","fm10_adapt",best)]
         if a.early:
             chosen.extend(dict(runs["tree16"][0], depth=d) for d in (6,10))
         return dict(policies=chosen, dev=stats, fast=best, within_margin=bool(eligible), timing=sha(a.timing),
                     environment=env, dev_states=[[k[0],k[4]] for k in keys],
                     criterion=dict(noninferiority_lower_gt_pp=-3., draws=20000, seed=42, correction="Holm"))
+    if selection:
+        for result in stats.values():
+            timing = next((r for r in selection["dev"].values() if r["policy"] == result["policy"]), None)
+            if timing:
+                result.update(plan_ms=timing["plan_ms"], ten_ms=timing["ten_ms"])
     left = "tree16" if "tree16" in runs else "fm10"
     pairs = {k:contrast(runs[left][1], v[1], tasks) for k,v in runs.items() if k != left}
     if "flat16" in pairs and "fm10" in pairs:

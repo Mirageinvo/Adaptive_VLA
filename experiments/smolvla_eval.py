@@ -16,10 +16,18 @@ from smolvla_prepare import (ROOT, SUITE, H, R, array_hash, digest, load_suite,
 from smolvla_policy import Policy, load, noise_seed, parity
 
 
+def compatible_env(left, right):
+    # Preserve provenance, allow SHA changes when all experimental code is identical.
+    if left == right:
+        return True
+    return bool(left.get("code")) and {**left, "commit": None} == {**right, "commit": None}
+
+
 def environment(device):
     props = torch.cuda.get_device_properties(device)
     return dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
-                code={p.name: sha(p) for p in Path(__file__).parent.glob("smolvla_*.py")},
+                code={p.name: sha(p) for p in (*Path(__file__).parent.glob("smolvla_*.py"),
+                                               Path(__file__).with_name("k21_tree.py"))},
                 packages={k: version(k) for k in ("torch", "torchvision", "lerobot", "transformers",
                                                    "hf-libero", "robosuite", "mujoco", "PyOpenGL")},
                 gpu=props.name, uuid=str(props.uuid), cuda=torch.version.cuda, device=device,
@@ -138,25 +146,29 @@ def run(a):
     selection = None
     if a.split == "confirm":
         selection = read(a.selection)
-        if count != len(rows) or signature not in selection["policies"] or selection["environment"] != env:
+        if count != len(rows) or signature not in selection["policies"] or not compatible_env(selection["environment"], env):
             raise ValueError("Unregistered confirmation")
     plan = dict(policy=signature, environment=env, split=a.split,
                 selection=digest(selection) if selection else None, smoke=a.smoke)
     path = a.out
     report = read(path) if path.exists() else dict(plan=plan, episodes=[], command=sys.argv)
     episodes = report["episodes"]
-    if (report["plan"] != plan or len(episodes) > count
+    if (not compatible_env(report["plan"]["environment"], env)
+            or {**report["plan"], "environment": env} != plan or len(episodes) > count
             or any(any(e.get(k) != v for k, v in row.items()) for e, row in zip(episodes, rows))):
         raise ValueError("Different inputs on resume")
     ref = read(a.reference) if a.reference else None
     if ref and (ref["status"] != "completed" or len(ref["episodes"]) < count
-                or ref["plan"]["split"] != a.split or ref["plan"]["environment"] != env):
+                or ref["plan"]["split"] != a.split or not compatible_env(ref["plan"]["environment"], env)):
         raise ValueError("Invalid reference")
     if ref and any(identity(e) != identity(ref["episodes"][i]) for i, e in enumerate(episodes)):
         raise ValueError("Existing starts differ")
     if report.get("status") == "completed" and len(episodes) == count:
         print(f"Already complete: {path}")
         return
+    report.setdefault("commits", [report["plan"]["environment"]["commit"]])
+    if env["commit"] not in report["commits"]:
+        report["commits"].append(env["commit"])
     report.update(status="incomplete", target=count)
     write(path, report)
 
@@ -176,6 +188,8 @@ def run(a):
         write(path.parent / "parity.json", result)
 
     if a.smoke:
+        from smolvla_inputs import check_inputs
+        check_inputs(a, suite, rows[0], policy, path.parent)
         core = native.model.vlm_with_expert
         write(path.parent / "environment.json", env)
         write(path.parent / "contract.json", dict(policy=signature, parameters=sum(p.numel() for p in native.parameters()),

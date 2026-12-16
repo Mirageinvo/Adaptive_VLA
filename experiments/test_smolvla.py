@@ -15,7 +15,11 @@ from robomimic_square_diversity import capture_live, diversity
 from robomimic_square_factorial import estimates
 from robomimic_square_tree_exits import (ExitPolicy, check_initial_outputs, compatible_sources, source_hashes,
                                          PRE_FLAT_SHA256)
-from smolvla_analyze import contrast, checked
+from smolvla_analyze import analyze, contrast, checked
+from smolvla_eval import compatible_env
+from smolvla_inputs import canonical_state, camera_distances
+from smolvla_prepare import sha
+from smolvla_train import validation
 from smolvla_prepare import bank, make_split, digest, write
 from smolvla_train import objective, schedule, window
 from smolvla_tree import Temporal, children, roots
@@ -74,6 +78,96 @@ class Protocol(unittest.TestCase):
         a = np.array([1,0,1,0])
         self.assertEqual(estimates(dict(tree_joint=a,tree_only=1-a,flat_joint=a,flat_only=1-a))
                          ["interaction"]["ci95_pp"],[0.,0.])
+
+    def test_validation(self):
+        pred = torch.zeros(2, 50, 7)
+        pred[1, :, :6] = 1
+        truth = torch.zeros_like(pred)
+        truth[:, :, 6] = -1
+        truth[1, 1:, 6] = 1
+        valid = torch.ones(2, 50, dtype=torch.bool)
+        data = SimpleNamespace(batch=lambda ids, *_: (pred[ids], truth[ids], valid[ids]))
+        model = SimpleNamespace(forward_all=lambda x: {16:x})
+
+        def measure(micro):
+            return validation(model, False, data, [0, 1], None, "cpu", micro)
+
+        for micro in (1, 2):
+            scores = measure(micro)
+            for n in (10, 50):
+                self.assertAlmostEqual(scores[f"16/rmse{n}"], .5**.5)
+            self.assertEqual(scores["16/switch_error"], 1)
+            self.assertEqual(scores["16/switch_count"], 1)
+        valid[1, 1:] = False
+        scores = measure(2)
+        for n in (10, 50):
+            self.assertAlmostEqual(scores[f"16/rmse{n}"], (1/(n+1))**.5)
+        self.assertIsNone(scores["16/switch_error"])
+        self.assertEqual(scores["16/switch_count"], 0)
+
+    def test_siblings(self):
+        iv = torch.arange(32.).view(1, 16, 2)
+        maps = torch.eye(16).view(1, 1, 16, 16)
+        maps[:, :, 2] = maps[:, :, 0]
+        self.assertGreater(diversity(maps, iv, "all_temporal"), 0.)
+        self.assertEqual(diversity(maps, iv, "siblings"), 0.)
+        maps[:, :, 1] = maps[:, :, 0]
+        self.assertAlmostEqual(float(diversity(maps, iv, "siblings")), .1/8)
+        self.assertAlmostEqual(float(diversity(maps, iv*0, "siblings")), .1/8)
+
+    def test_inputs(self):
+        robot = dict(eef=dict(pos=[1, 2, 3], quat=[0., 0., .5**.5, .5**.5]),
+                     gripper=dict(qpos=[.01, -.01]))
+        np.testing.assert_allclose(canonical_state(robot), [1, 2, 3, 0, 0, np.pi/2, .01, -.01])
+        views = torch.randn(2, 3, 8, 8)
+        np.testing.assert_equal(np.argmin(camera_distances(views, views), 1), [0, 2])
+        np.testing.assert_equal(np.argmin(camera_distances(views.flip(0, 2, 3), views), 1), [3, 1])
+
+    def test_freeze_confirm(self):
+        env = dict(code={"model":"x"}, uuid="a", commit="one")
+        self.assertTrue(compatible_env(env, dict(env, commit="two")))
+        self.assertFalse(compatible_env(env, dict(env, code={"model":"y"})))
+        self.assertFalse(compatible_env(env, dict(env, uuid="b")))
+        tasks = [(str(i), str(i), np.arange(50)[:, None]) for i in range(10)]
+        data = bank(tasks)
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            write(root/"bank", data)
+            args = SimpleNamespace(bank=root/"bank", reports=[], selection=None, freeze=True,
+                                   timing=root/"timing", early=False)
+            results = []
+            def report(sig, split, selection=None):
+                path = root/f"{split}_{len(args.reports)}"
+                rows = [dict(r, success=i%2 == 0, state_sha256=r["raw_init_sha256"],
+                             rgb_sha256=["a","b"], proprio_sha256="c") for i,r in enumerate(data[split])]
+                plan = dict(policy=sig, environment=env, split=split, smoke=False, selection=selection)
+                write(path, dict(status="completed", target=len(rows), episodes=rows, plan=plan))
+                args.reports.append(path)
+                return path
+            for arch, steps in (("fm",10), ("fm",5), ("fm",2), ("fm",1),
+                                ("tree",None), ("flat",None), ("fm",10)):
+                sig = dict(architecture=arch, steps=steps, depth=16, bank=digest(data))
+                if len(results) >= 4:
+                    sig["adaptation"] = dict(step=4000, steps=4000, overfit=False, applied="batches")
+                path = report(sig, "dev")
+                results.append(dict(report=sha(path), policy=sig, plan_ms=dict(p50=steps or 1), ten_ms={}))
+            write(args.timing, dict(status="completed", environment=dict(env, commit="two"), results=results))
+            selection = analyze(args)
+            self.assertEqual(selection["fast"], "fm1")
+            self.assertEqual(len(selection["policies"]), 5)
+            args.reports.pop()
+            with self.assertRaises(ValueError):
+                analyze(args)
+            args.freeze, args.reports, args.selection = False, [], root/"selection"
+            write(args.selection, selection)
+            for sig in selection["policies"]:
+                report(sig, "confirm", digest(selection))
+            result = analyze(args)
+            self.assertIn("fm10_adapt", result["comparisons"])
+            self.assertEqual(result["results"]["fm10_adapt"]["plan_ms"]["p50"], 10)
+            args.reports.pop(3)
+            with self.assertRaises(ValueError):
+                analyze(args)
 
     def test_windows(self):
         split = make_split([dict(task_id=i//10,episode=i,length=53,start=53*i) for i in range(100)])

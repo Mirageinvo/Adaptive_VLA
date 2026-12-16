@@ -10,7 +10,7 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from smolvla_eval import environment
+from smolvla_eval import compatible_env, environment
 from smolvla_policy import IMAGES, load
 from smolvla_prepare import H, ROOT, digest, immutable, read, sha, sources, write
 from smolvla_tree import DEPTHS, Temporal
@@ -125,6 +125,8 @@ def restore(native, path, prepared):
     native.adaptation = {k:plan[k] for k in ("seed", "steps", "warm", "micro", "overfit", "schedule", "precision", "split", "sources")}
     native.adaptation["shared_init"] = digest({k:v for k,v in plan["initial_sha"].items()
                                                if k.startswith("heads.") or k in plan["expert"]})
+    native.adaptation["expert_init"] = digest({k.removeprefix("native."): plan["initial_sha"][k]
+                                               for k in plan["expert"]})
     native.adaptation.update(recipe=plan["recipe"], step=state["step"], applied=state["applied"])
     fm = plan["mode"] == "fm"
     model = native if fm else Temporal(native, plan["mode"]).to(next(native.parameters()).device)
@@ -143,7 +145,8 @@ def atomic_torch(path, data):
 @torch.no_grad()
 def validation(model, fm, windows, ids, pre, device, micro):
     metrics = {}
-    with torch.random.fork_rng(devices=[torch.device(device).index]):
+    totals = {}
+    with torch.random.fork_rng(devices=[torch.device(device).index] if torch.device(device).type == "cuda" else []):
         torch.manual_seed(101)
         for start in range(0, len(ids), micro):
             batch, target, valid = windows.batch(ids[start:start+micro], pre, device)
@@ -158,13 +161,28 @@ def validation(model, fm, windows, ids, pre, device, micro):
                 values = dict(loss=objective(y, target, valid),
                               xyz=masked(err[..., :3].abs().mean(-1), valid),
                               rotation=masked(err[..., 3:].abs().mean(-1), valid),
-                              grip_error=masked(((y[..., 6] > 0) != (sign > 0)).float(), valid & (sign != 0)),
-                              rmse10=masked(err[:, :10].square().mean(-1), valid[:, :10]).sqrt(),
-                              rmse50=masked(err.square().mean(-1), valid).sqrt(),
-                              switch_error=masked(err.abs().mean(-1), switch & valid))
+                              grip_error=masked(((y[..., 6] > 0) != (sign > 0)).float(), valid & (sign != 0)))
                 for key, value in values.items():
                     metrics.setdefault(f"{d}/{key}", []).append(float(value))
-    return {k:float(np.mean(v)) for k,v in metrics.items()}
+                for name, squared, mask in (
+                    ("rmse10", True, valid[:, :10]),
+                    ("rmse50", True, valid),
+                    ("switch_error", False, switch & valid),
+                ):
+                    selected = err[:, :mask.shape[1]][mask].double()
+                    total = totals.setdefault(f"{d}/{name}", [0., 0])
+                    total[0] += float((selected.square() if squared else selected.abs()).sum())
+                    total[1] += selected.numel()
+    result = {k:float(np.mean(v)) for k,v in metrics.items()}
+    for key, (total, count) in totals.items():
+        if key.endswith("/switch_error"):
+            result[key] = total / count if count else None
+            result[key.replace("switch_error", "switch_count")] = count // 6
+        elif count:
+            result[key] = math.sqrt(total / count)
+        else:
+            raise ValueError("Empty validation horizon")
+    return result
 
 
 def train(a):
@@ -193,7 +211,13 @@ def train(a):
     plan.update(recipe=dict(betas=[.9,.95], decay=.01, clip=1., warm_lr=.0003, expert_lr=.00002,
                             new_lr=.0001, lr_warm=200, floor=.1, batch=8))
     immutable(a.out/"batches.json", schedule_rows)
-    immutable(a.out/"plan.json", plan)
+    plan_path = a.out / "plan.json"
+    current_commit = plan["environment"]["commit"]
+    if plan_path.exists():
+        previous = read(plan_path)
+        if compatible_env(plan["environment"], previous["environment"]):
+            plan["environment"] = previous["environment"]
+    immutable(plan_path, plan)
     scaler = torch.amp.GradScaler("cuda", enabled=a.precision == "fp16")
     start, history, skipped = 0, [], 0
     resume = a.out/"resume.pt"
@@ -253,7 +277,7 @@ def train(a):
         if step % 500 == 0 or step in (a.warm, a.steps, a.stop_at):
             metrics = validation(model, fm, windows, split["validation"] if not a.overfit else ids,
                                  pre, a.device, a.micro)
-            history.append(dict(step=step, valid=metrics, train=total, grad=float(norm), clipped_groups=group_norms, elapsed=perf_counter()-t0))
+            history.append(dict(step=step, commit=current_commit, valid=metrics, train=total, grad=float(norm), clipped_groups=group_norms, elapsed=perf_counter()-t0))
             data = dict(plan=plan, step=step, applied=digest(schedule_rows[:step]), skipped=skipped, history=history)
             snapshot = {**data, "weights":{k:p.detach() for k,p in params.items()}}
             if step in (a.warm, a.steps, 1000, 2000, 3000, a.stop_at):

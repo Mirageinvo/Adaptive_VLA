@@ -16,11 +16,20 @@ from robomimic_square_tree import matched_windows, replay, rollout_bank
 from robomimic_square_tree_exits import exit_losses, load_trained, train_update
 
 
-def diversity(prob, intervals):
-    """Distance-weighted hinge per head and scene. Probability has shape B,h,16,N."""
-    i,j = torch.triu_indices(16,16,1,device=prob.device)
-    centers = intervals.detach().float().mean(-1)
-    weights = (centers[:, i] - centers[:, j]).abs()[:, None] / 20
+def diversity(prob, intervals, mode="all_temporal"):
+    """Cosine hinge on eight adjacent sibling pairs or all 120 temporal pairs."""
+    if prob.ndim != 4 or prob.shape[2] != 16:
+        raise ValueError("Expected B,h,16,N leaf probabilities")
+    if mode == "siblings":
+        i = torch.arange(0, 16, 2, device=prob.device)
+        j = i + 1
+        weights = prob.new_ones(8, dtype=torch.float32)
+    elif mode == "all_temporal":
+        i, j = torch.triu_indices(16, 16, 1, device=prob.device)
+        centers = intervals.detach().float().mean(-1)
+        weights = (centers[:, i] - centers[:, j]).abs()[:, None] / 20
+    else:
+        raise ValueError(mode)
     p = F.normalize(prob.float(), dim=-1)
     costs = ((p[:, :, i] * p[:, :, j]).sum(-1) - .9).relu()
     return ((costs * weights).sum(-1) / weights.sum(-1).clamp_min(1e-12)).mean()
@@ -49,6 +58,7 @@ def main():
     p.add_argument("--source", required=True, type=Path)
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--device", default="cuda:0")
+    p.add_argument("--diversity-mode", choices=["all_temporal", "siblings"], default="all_temporal")
     p.add_argument("--penalty", type=float, choices=[0., .01])
     p.add_argument("--reference", type=Path, help="Evaluate previously trained router against the K-34 source")
     p.add_argument("--steps", type=int, default=2000)
@@ -63,7 +73,7 @@ def main():
     model.router.requires_grad_(True)
     path, weights = a.out/"train.json", a.out/"router.pt"
     with lock_output(path):
-        info = dict(source_sha256=sha256(a.source/"train.json"), code=sha256(Path(__file__)))
+        info = dict(diversity_mode=a.diversity_mode, source_sha256=sha256(a.source/"train.json"), code=sha256(Path(__file__)))
         if a.reference:
             saved = json.loads(path.read_text())
             bank = rollout_bank(parent, a.reference, None, 96)
@@ -87,6 +97,7 @@ def main():
         write_json(path, dict(info,status="incomplete"))
         capture_live(model.router)
         policy.diversity = a.penalty
+        policy.diversity_mode = a.diversity_mode
         for step, batch in enumerate(batches, 1):
             loss,norm = train_update(policy,windows,batch,opt,scaler,params)
             if step <= 2 or step % 20 == 0:

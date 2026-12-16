@@ -53,7 +53,8 @@ def source_hashes():
 
 def compatible_sources(recorded):
     sources = source_hashes()
-    previous_runners = (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256, CONTROL_RUNNER_SHA256, PRE_FLAT_SHA256)
+    previous_runners = (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256, CONTROL_RUNNER_SHA256, PRE_FLAT_SHA256,
+                        "60f21bbea7cffee41febc9e0e70d45423cd27b9a809a0646d95854d5cba077b0")
     return recorded == sources or recorded in (
         {**sources, Path(__file__).name: old} for old in previous_runners
     )
@@ -120,7 +121,7 @@ def exit_losses(policy, windows, split, index):
     loss, parts = k34_train.multi_loss(torch, k21_model, out, target, None)
     if getattr(policy, "diversity", 0):
         from robomimic_square_diversity import diversity
-        loss = loss + policy.diversity * diversity(policy.model.router.live, out["leaves"])
+        loss = loss + policy.diversity * diversity(policy.model.router.live, out["leaves"], policy.diversity_mode)
     if not torch.isfinite(loss).all():
         raise FloatingPointError("Nonfinite K-34 exit loss")
     return loss.mean(), torch.stack([parts[d][0].detach().mean() for d in DEPTHS])

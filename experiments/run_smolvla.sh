@@ -75,21 +75,22 @@ PY
     fi ;;
  timing)
     "$py" experiments/smolvla_latency.py "${args[@]}" --frames "$data/frames" --out "$out/timing.json" \
-      --reports "$out"/fm{10,5,2,1}.json "$out"/{tree,flat}_004000.json \
-      --checkpoint "$data/tree/step_004000.pt" --checkpoint "$data/flat/step_004000.pt" ;;
+      --reports "$out"/fm{10,5,2,1}.json "$out"/{tree,flat,fm}_004000.json \
+      --checkpoint "$data/tree/step_004000.pt" --checkpoint "$data/flat/step_004000.pt" \
+      --checkpoint "$data/fm/step_004000.pt" ;;
  freeze)
     "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --reports "$out"/fm{10,5,2,1}.json \
-      "$out"/{tree,flat}_004000.json --timing "$out/timing.json" --freeze --out "$out/selection.json" ;;
+      "$out"/{tree,flat,fm}_004000.json --timing "$out/timing.json" --freeze --out "$out/selection.json" ;;
  confirm)
     fast=$("$py" -c 'import json,sys;print(json.load(open(sys.argv[1]))["fast"][2:])' "$out/selection.json")
     fixed=(--split confirm --selection "$out/selection.json")
     evaluate "${fixed[@]}" --out "$out/confirm/fm10.json"
     fixed+=(--reference "$out/confirm/fm10.json")
     evaluate "${fixed[@]}" --steps "$fast" --out "$out/confirm/fast.json"
-    for mode in tree flat; do
+    for mode in tree flat fm; do
       evaluate "${fixed[@]}" --checkpoint "$data/$mode/step_004000.pt" --out "$out/confirm/$mode.json"
     done
-    "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --reports "$out"/confirm/{fm10,fast,tree,flat}.json \
+    "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --reports "$out"/confirm/{fm10,fast,tree,flat,fm}.json \
       --selection "$out/selection.json" --out "$out/confirm/summary.json" ;;
  *) echo "Unknown stage: $stage" >&2; exit 2 ;;
 esac
