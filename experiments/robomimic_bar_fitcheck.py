@@ -11,13 +11,15 @@ import numpy as np
 
 from robomimic_actions import CONTRACT, DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, codec_actions, simulator_actions
 from robomimic_can_replay import (
-    CAMERAS, PROPRIO, REPLAY_REPORT, read_masks, require_passed_replay, sha256, write_json,
+    PROPRIO, REPLAY_REPORT, read_masks, require_passed_replay, sha256, write_json,
 )
 
 
+from robomimic_tasks import TASKS, camera_keys
+
+
 CODEC = Path(__file__).resolve().parents[1] / "third_party/actioncodec"
-INSTRUCTIONS = {"can": "Pick up the can and place it in the target bin",
-                "square": "Put the square nut on the peg"}
+INSTRUCTIONS = {name: spec.instruction for name, spec in TASKS.items()}
 TOKENS, VOCAB, BLOCKS = DEFAULT_ACTION_SPEC.tokens, DEFAULT_ACTION_SPEC.vocab, DEFAULT_ACTION_SPEC.blocks
 POSITION_OFFSET = 0
 DEFAULT_ORIENTATION_ENCODING = "scipy_rotvec"
@@ -54,7 +56,7 @@ class Windows:
                     for demo in episodes:
                         ep = f["data"][demo]
                         n = len(ep["actions"])
-                        for key in (*PROPRIO, *(f"{c}_image" for c in CAMERAS)):
+                        for key in (*PROPRIO, *camera_keys(task)):
                             if len(ep[f"obs/{key}"]) != n:
                                 raise ValueError(f"{task}/{demo}: observations and actions are unaligned")
                         self.splits[name].extend((task, demo, t) for t in range(max(0, n - self.window_horizon + 1)))
@@ -84,7 +86,7 @@ class Windows:
                                           state_prompt_format=self.state_prompt_format))
                 if include_state:
                     states.append(state)
-                images.append([Image.fromarray(ep[f"obs/{camera}_image"][t]) for camera in CAMERAS])
+                images.append([Image.fromarray(ep[f"obs/{key}"][t]) for key in camera_keys(task)])
                 actions.append(codec_actions(ep["actions"][t:t + self.spec.horizon]))
         batch = np.stack(actions), prompts, images
         return (*batch, np.stack(states)) if include_state else batch
@@ -167,7 +169,7 @@ def bar_model(path, device, dtype, backend, *, action_hidden_size=None, train_vi
 def task_dataset(value):
     task, sep, filename = value.partition("=")
     if not sep or task not in INSTRUCTIONS or not filename:
-        raise argparse.ArgumentTypeError("Use can=/path/to/observations.hdf5 or square=/path/to/observations.hdf5")
+        raise argparse.ArgumentTypeError("Use TASK=/path/to/observations.hdf5")
     return task, Path(filename)
 
 

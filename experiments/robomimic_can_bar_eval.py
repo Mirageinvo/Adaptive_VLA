@@ -11,6 +11,7 @@ import time
 
 import numpy as np
 
+from robomimic_tasks import TASKS, camera_keys, task_from_env
 from robomimic_actions import DEFAULT_ACTION_SPEC, EXECUTE, action_spec, check_codec_spec
 from robomimic_bar_fitcheck import (
     CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, bar_inputs, bar_model,
@@ -18,7 +19,7 @@ from robomimic_bar_fitcheck import (
 )
 from robomimic_can_bc_eval import read_report, rollout, seeded_scene
 from robomimic_can_codec_eval import codec_weight_hashes
-from robomimic_can_replay import CAMERAS, PROPRIO, REPORTS, lock_output, robosuite_version, sha256, write_json
+from robomimic_can_replay import PROPRIO, REPORTS, lock_output, robosuite_version, sha256, write_json
 
 
 class ChunkPolicy:
@@ -53,7 +54,7 @@ class ChunkPolicy:
 
             start = time.perf_counter()
             state = proprioception(*(ob[key] for key in PROPRIO), orientation_encoding=self.orientation_encoding)
-            frames = [np.asarray(ob[f"{key}_image"]) for key in CAMERAS]
+            frames = [np.asarray(ob[key]) for key in camera_keys(self.task)]
             if any(frame.shape != (self.image_size, self.image_size, 3) or frame.dtype != np.uint8 for frame in frames):
                 raise ValueError("BAR expects raw RGB frames in the same format as the training HDF5")
             prompts = [bar_prompt(self.task, state, self.center, self.scale,
@@ -148,7 +149,7 @@ def seeded_bank(seed_start, count, env_meta):
     packages = {name: metadata.version(name) for name in ("robomimic", "robosuite", "mujoco")}
     if packages["robosuite"] != robosuite_version(env_meta):
         raise SystemExit("The installed robosuite version must match the checkpoint environment")
-    return [dict(seed=seed) for seed in range(seed_start, seed_start + count)], 400, packages
+    return [dict(seed=seed) for seed in range(seed_start, seed_start + count)], TASKS[task_from_env(env_meta)].horizon, packages
 
 
 def checked_bar_run(run, *, vlm_snapshot=None, codec_snapshot=None):
@@ -203,7 +204,7 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     from robomimic.utils import env_utils, obs_utils
 
     obs_utils.initialize_obs_modality_mapping_from_dict({
-        "low_dim": list(PROPRIO), "rgb": [f"{camera}_image" for camera in CAMERAS],
+        "low_dim": list(PROPRIO), "rgb": list(camera_keys(task_from_env(env_metadata))),
     })
 
     def make_env():

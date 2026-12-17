@@ -12,6 +12,7 @@ import time
 
 import numpy as np
 
+from robomimic_tasks import task_paths
 from robomimic_actions import HORIZON, action_spec, codec_actions
 from robomimic_bar_fitcheck import (
     CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT,
@@ -461,17 +462,17 @@ def main():
     parser.add_argument("--lr", type=float, default=1e-4)
     parser.add_argument("--seed", type=int, default=101)
     args = parser.parse_args()
-    root, reports = (SQUARE_ROOT, SQUARE_REPORTS) if args.task == "square" else (ROOT, REPORTS)
+    root, reports = task_paths(args.task)
     args.dataset = args.dataset or root / "full_image.hdf5"
     args.manifest = args.manifest or reports / "full_dataset.json"
     args.out = args.out or root / f"bar_{args.task}_pilot"
     args.profile = "v100"
-    if args.task == "square" and args.vlm_reference is None:
-        parser.error("Square requires --vlm-reference with the verified Can VLM hashes")
+    if args.task != "can" and args.vlm_reference is None:
+        parser.error("This task requires --vlm-reference with the verified Can VLM hashes")
     if not 0 <= args.min_codec_retained_successes <= 20:
         parser.error("Expected 0 to 20 retained codec successes")
-    if args.task != "square" and args.min_codec_retained_successes != 16:
-        parser.error("Only Square supports overriding the minimum retained codec successes")
+    if args.task == "can" and args.min_codec_retained_successes != 16:
+        parser.error("Can keeps its established codec gate of 16 successes")
     if (not args.device.startswith("cuda:") or min(args.steps, args.accumulate, args.eval_every, args.val_windows) < 1
             or not np.isfinite(args.lr) or args.lr <= 0):
         parser.error("Expected an explicit CUDA device and positive training settings")

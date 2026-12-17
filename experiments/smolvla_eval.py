@@ -20,11 +20,38 @@ START_CAMERAS = ("image", "image2")
 MAX_RENDER_DRIFT_CHANNELS = 64
 
 
-def compatible_env(left, right):
-    # Preserve provenance, allow SHA changes when all experimental code is identical.
+# The 4k runner on 9e3274f and 8f44f84 used identical SmolVLA code.
+LEGACY_CODE = "a14a74dca51377bf694d9bb5a18fbb44baf9733c0b7d90e964cb84586d8dd7d5"
+LEGACY_ROLLOUT = "86e6bc76f62308ca4b5eba906a63386da70504bdd684b865ad90cdfc2ba743e9"
+
+
+def rollout_protocol():
+    import inspect
+    common = ("smolvla_policy.py", "smolvla_tree.py", "smolvla_prepare.py", "k21_tree.py")
+    functions = (start_env, match_start_frames, rollout, identity)
+    return digest(dict(files={name: sha(Path(__file__).with_name(name)) for name in common},
+                       functions=[inspect.getsource(fn) for fn in functions],
+                       cameras=START_CAMERAS, max_drift=MAX_RENDER_DRIFT_CHANNELS))
+
+
+def compatible_env(left, right, *, separate_timing=False):
     if left == right:
         return True
-    return bool(left.get("code")) and {**left, "commit": None} == {**right, "commit": None}
+    ignored = {"commit", "code", "rollout_protocol"}
+    if separate_timing:
+        ignored.update(("gpu", "uuid", "device", "egl_device"))
+    if {k:v for k,v in left.items() if k not in ignored} != {k:v for k,v in right.items() if k not in ignored}:
+        return False
+    if left.get("code") and left["code"] == right.get("code"):
+        return True
+
+    def protocol(env):
+        if "rollout_protocol" in env:
+            return env["rollout_protocol"]
+        if digest(env.get("code")) == LEGACY_CODE:
+            return LEGACY_ROLLOUT
+        return None
+    return bool(protocol(left)) and protocol(left) == protocol(right)
 
 
 def environment(device):
@@ -32,6 +59,7 @@ def environment(device):
     return dict(commit=subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip(),
                 code={p.name: sha(p) for p in (*Path(__file__).parent.glob("smolvla_*.py"),
                                                Path(__file__).with_name("k21_tree.py"))},
+                rollout_protocol=rollout_protocol(),
                 packages={k: version(k) for k in ("torch", "torchvision", "lerobot", "transformers",
                                                    "hf-libero", "robosuite", "mujoco", "PyOpenGL")},
                 gpu=props.name, uuid=str(props.uuid), cuda=torch.version.cuda, device=device,
@@ -162,6 +190,25 @@ def summarize(rows):
     return result
 
 
+def check_execution(policy, raw, row):
+    from unittest.mock import patch
+
+    policy.reset(row)
+    if policy.direct is None:
+        model = policy.native.model
+        with patch.object(model, "denoise_step", wraps=model.denoise_step) as velocity:
+            commands = policy.plan(raw)
+        if velocity.call_count != policy.native.config.num_steps:
+            raise ValueError("Incorrect number of velocity evaluations")
+        counters = dict(fm_steps=velocity.call_count)
+    else:
+        commands = policy.plan(raw)
+        counters = policy.direct.counters
+        if counters["prefix_layers"] != 16 or len(counters["active"]) != policy.depth or counters["heads"] != [policy.depth]:
+            raise ValueError("Early exit executed unexpected layers")
+    return dict(plan_sha256=array_hash(commands), **counters)
+
+
 def run(a):
     torch.cuda.set_device(a.device)
     torch.manual_seed(101)
@@ -179,6 +226,10 @@ def run(a):
     if a.checkpoint:
         from smolvla_train import restore
         direct = restore(native, a.checkpoint, a.prepared)
+    if direct is not None and a.steps != 10:
+        raise ValueError("Only FM checkpoints support changing integration steps")
+    if direct is None and (a.depth != 16 or native.config.num_steps != a.steps):
+        raise ValueError("Wrong FM execution profile")
     policy = Policy(native, pre, post, direct, a.depth)
     rows = bank[a.split]
     count = len(rows) if a.count is None else a.count
@@ -201,6 +252,20 @@ def run(a):
                 reference_report_sha256=sha(a.reference) if a.reference else None)
     path = a.out
     report = read(path) if path.exists() else dict(plan=plan, episodes=[], command=sys.argv)
+    if a.prefix:
+        prefix = read(a.prefix)
+        if prefix["status"] != "completed" or prefix["target"] != len(prefix["episodes"]) or not 0 < len(prefix["episodes"]) < count:
+            raise ValueError("Expected a completed shorter report")
+        if path.resolve() == a.prefix.resolve():
+            raise ValueError("Use a new path for the expanded report")
+        if not compatible_env(prefix["plan"]["environment"], env) or {**prefix["plan"], "environment": env} != plan:
+            raise ValueError("Prefix plan differs")
+        fingerprint = sha(a.prefix)
+        if path.exists():
+            if report.get("prefix_sha256") != fingerprint or report["episodes"][:len(prefix["episodes"])] != prefix["episodes"]:
+                raise ValueError("Prefix changed")
+        else:
+            report.update(episodes=prefix["episodes"], prefix_sha256=fingerprint)
     episodes = report["episodes"]
     if (not compatible_env(report["plan"]["environment"], env)
             or {**report["plan"], "environment": env} != plan or len(episodes) > count
@@ -212,6 +277,18 @@ def run(a):
         raise ValueError("Invalid reference")
     if ref and any(identity(e) != identity(ref["episodes"][i]) for i, e in enumerate(episodes)):
         raise ValueError("Existing starts differ")
+    if not report.get("execution"):
+        # Probe the first plan before using this runner for subsequent episodes.
+        scene, raw, hashes = start_env(suite, rows[0])
+        try:
+            if ref:
+                raw, _ = match_start_frames(rows[0], raw, hashes, ref["episodes"][0],
+                                            start_frame_path(a.reference, 0))
+            report["execution"] = check_execution(policy, raw, rows[0])
+        finally:
+            scene.close()
+    if a.prefix and report["execution"]["plan_sha256"] != prefix["episodes"][0]["plan_hashes"][0]:
+        raise ValueError("Replayed first plan differs from the completed prefix")
     if report.get("status") == "completed" and len(episodes) == count:
         print(f"Already complete: {path}")
         return
@@ -291,11 +368,12 @@ def main():
     p.add_argument("--selection", type=Path)
     p.add_argument("--frames", type=Path)
     p.add_argument("--reference", type=Path)
+    p.add_argument("--prefix", type=Path, help="Preserve a completed shorter dev report in a new output file")
     p.add_argument("--checkpoint", type=Path)
     p.add_argument("--depth", type=int, choices=[6,10,16], default=16)
     a = p.parse_args()
-    if a.checkpoint and a.steps != 10:
-        p.error("FM adaptation is evaluated at S10")
+    if a.prefix and (not a.reference or a.smoke or a.split != "dev"):
+        p.error("Prefix extension requires a dev reference")
     if a.frames and (a.steps != 10 or a.checkpoint or a.split != "dev" or a.smoke):
         p.error("Capture timing inputs only in the native FM10 dev run")
     if a.smoke:

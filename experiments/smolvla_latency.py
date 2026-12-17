@@ -7,7 +7,7 @@ from time import perf_counter_ns
 import numpy as np
 import torch
 
-from smolvla_eval import environment
+from smolvla_eval import check_execution, compatible_env, environment
 from smolvla_policy import Policy, load
 from smolvla_prepare import R, ROOT, array_hash, digest, immutable, read, sha, sources, write
 
@@ -101,7 +101,8 @@ def main():
         report = read(path)
         sig = report["plan"]["policy"]
         if (report["status"] != "completed" or sig["bank"] != digest(bank)
-                or sig["sources"] != digest(actual) or report["plan"]["environment"]["dtype"] != "float32"):
+                or sig["sources"] != digest(actual)
+                or not compatible_env(report["plan"]["environment"], env, separate_timing=True)):
             raise ValueError(path)
         native, pre, post = load(a.root, a.device, sig["steps"] or 10)
         direct = None
@@ -111,12 +112,17 @@ def main():
         if (direct.mode if direct else "fm") != sig["architecture"]:
             raise ValueError("Policy mismatch")
         policy = Policy(native, pre, post, direct, sig["depth"])
+        if direct is None and native.config.num_steps != sig["steps"]:
+            raise ValueError("Restoring FM changed the integration profile")
+        execution = check_execution(policy, observations[0][1][0], observations[0][0])
         models.append(policy)
-        data.append(dict(policy=sig, report=sha(path), plan=[], ten=[]))
+        data.append(dict(policy=sig, report=sha(path), execution=execution, plan=[], ten=[]))
         for scenario in ("plan", "ten"):
             for frag in observations[:20]:
                 timed(policy, frag, scenario)
+    orders = []
     for r in range(3):
+        orders.append([(r+j) % len(models) for j in range(len(models))])
         for j in range(len(models)):
             idx = (r+j) % len(models)
             policy = models[idx]
@@ -137,7 +143,10 @@ def main():
         for k in ("plan", "ten"):
             row[k+"_ms"] = dict(zip(("p50","p95"), np.percentile(row[k], [50,95]).tolist()))
     write(a.out, dict(status="completed", environment=env, processes=audits, results=data,
-                      observations=[o[2] for o in observations]))
+                      observations=[o[2] for o in observations],
+                      observation_sha256=digest([o[2] for o in observations]), orders=orders,
+                      warmup_fragments=20, rounds=3,
+                      timing_boundary="Preloaded observations in RAM to controller actions on CPU"))
 
 
 if __name__ == "__main__":

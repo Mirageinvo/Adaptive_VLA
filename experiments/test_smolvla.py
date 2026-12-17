@@ -14,7 +14,7 @@ import k34_model
 from robomimic_square_diversity import capture_live, diversity
 from robomimic_square_factorial import estimates
 from robomimic_square_tree_exits import (ExitPolicy, check_initial_outputs, compatible_sources, source_hashes,
-                                         PRE_FLAT_SHA256)
+                                         PRE_FLAT_SHA256, PRE_TASK_REGISTRY_TREE_SHA256)
 from smolvla_analyze import analyze, contrast, checked
 from smolvla_eval import compatible_env, match_start_frames, save_start_frame
 from smolvla_inputs import canonical_state, camera_distances
@@ -256,6 +256,7 @@ class Protocol(unittest.TestCase):
     def test_square(self):
         old = source_hashes()
         old["robomimic_square_tree_exits.py"] = PRE_FLAT_SHA256
+        old["robomimic_square_tree.py"] = PRE_TASK_REGISTRY_TREE_SHA256
         self.assertTrue(compatible_sources(old))
         old["k34_model.py"] = "wrong"
         self.assertFalse(compatible_sources(old))

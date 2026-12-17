@@ -207,7 +207,7 @@ def evaluate(args):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--task", choices=TASK_ENVS, default="can")
+    parser.add_argument("--task", choices=("can", "square"), default="can")
     parser.add_argument("--checkpoint", required=True, type=Path)
     parser.add_argument("--out", type=Path)
     parser.add_argument("--device", default="cuda:0")

@@ -10,6 +10,7 @@ import numpy as np
 
 import k21_model
 import k26_model
+from robomimic_tasks import TASKS, task_paths
 from robomimic_actions import DEFAULT_ACTION_SPEC, DIM, EXECUTE, HORIZON, action_spec, simulator_actions
 from robomimic_bar_fitcheck import (
     DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, Windows, bar_inputs,
@@ -22,7 +23,7 @@ from robomimic_can_replay import FULL, SQUARE_ROOT, lock_output, sha256, write_j
 
 
 MODEL_SOURCES = ("k26_model.py", "k26_attention.py", "k22_model.py", "k21_model.py", "k21_tree.py", "k16_models.py")
-DATASETS = {"can": FULL, "square": SQUARE_ROOT / "full_image.hdf5"}
+DATASETS = {task: task_paths(task)[0] / "full_image.hdf5" for task in TASKS}
 
 
 def build_policy(args, base, mode, seed, *, model_builder=k26_model.build, policy_type=None):
@@ -30,7 +31,7 @@ def build_policy(args, base, mode, seed, *, model_builder=k26_model.build, polic
 
     parent, weights = checked_bar_run(base)
     if parent.get("task") not in DATASETS or action_spec(parent) != DEFAULT_ACTION_SPEC:
-        raise SystemExit("Expected a Can or Square BAR checkpoint with a 20-command horizon and a three-block codec")
+        raise SystemExit("Expected a supported single-arm BAR checkpoint with a 20-command horizon and a three-block codec")
     bar, processor, _, device, dtype = load_bar_models(args, parent, weights)
     lora = [p for p in bar.vlm.text_model.parameters() if p.requires_grad]
     keep = [0, 1, 2, 6, 7]

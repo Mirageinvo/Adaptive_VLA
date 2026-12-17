@@ -9,6 +9,7 @@ import sys
 
 import numpy as np
 
+from robomimic_tasks import TASKS, task_paths
 from robomimic_actions import (
     CONTRACT, DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, action_spec, check_codec_spec,
     padded_action_windows, recorded_actions, simulator_actions,
@@ -29,7 +30,7 @@ def codec_dev_scenes(task, train_names, seed):
         return list(XYZ_DEV)
     ranked = sorted(train_names, key=lambda name: hashlib.sha256(f"{task}|{seed}|{name}".encode()).digest())
     if len(ranked) <= len(XYZ_DEV):
-        raise SystemExit("Square needs more than eight training demonstrations for the codec split")
+        raise SystemExit("The codec needs more than eight training demonstrations for the codec split")
     return ranked[:len(XYZ_DEV)]
 
 
@@ -245,8 +246,8 @@ def run(args):
     rows = []
     with checked_source(args.source, args.source_sha256, args.task) as (source, env_meta, digest):
         split, split_source = source_splits(source, fit.get("split_seed", args.seed))
-        if args.task == "square" and set(replay["validation"]) != set(split["valid"]):
-            raise SystemExit("Square replay did not cover the codec validation split")
+        if args.task != "can" and set(replay["validation"]) != set(split["valid"]):
+            raise SystemExit("Replay did not cover the codec validation split")
         if args.codec_run is not None:
             dev = codec_dev_scenes(args.task, split["train"], fit["split_seed"])
             if (fit["dev"] != dev or fit["validation"] != split["valid"]
@@ -323,14 +324,13 @@ def main():
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--state-atol", type=float, default=1e-6)
     args = parser.parse_args()
-    square = args.task == "square"
-    root, reports = (SQUARE_ROOT, SQUARE_REPORTS) if square else (ROOT, REPORTS)
+    root, reports = task_paths(args.task)
     args.source = args.source or root / "source/demo_v15.hdf5"
-    args.source_sha256 = args.source_sha256 or (SQUARE_SHA256 if square else CAN_SHA256)
+    args.source_sha256 = args.source_sha256 or TASKS[args.task].source_sha256
     args.replay_report = args.replay_report or reports / "replay.json"
     args.mini = args.mini or root / "mini_image.hdf5"
-    if args.task == "square" and (args.codec_run is None or args.calibrate_xyz):
-        parser.error("Use a trained Square codec via --codec-run for Square replay")
+    if args.task != "can" and (args.codec_run is None or args.calibrate_xyz):
+        parser.error("Use a trained codec via --codec-run for this task")
     if args.out is None:
         if args.codec_run is not None:
             parser.error("--codec-run requires a report path via --out")

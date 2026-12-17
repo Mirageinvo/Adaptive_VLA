@@ -1,0 +1,257 @@
+"""Pin Robomimic checkpoints before evaluation and export matched-scene results."""
+import argparse
+import csv
+import json
+from pathlib import Path
+
+import numpy as np
+
+from robomimic_can_replay import sha256, write_json
+
+
+def read(path):
+    return json.loads(path.read_text())
+
+
+def named(values):
+    items = {}
+    for value in values:
+        name, sep, path = value.partition("=")
+        if not sep or not name or not path or name in items:
+            raise ValueError(f"Expected a unique label=path, received {value}")
+        items[name] = Path(path)
+    return items
+
+
+def checkpoint(path):
+    m = read(path)
+    if m["status"] != "completed":
+        raise ValueError(f"{path}: incomplete checkpoint")
+    weights = m if "weights_sha256" in m else m["best"]
+    if sha256(path.parent / weights["weights"]) != weights["weights_sha256"]:
+        raise ValueError(f"{path}: weights changed")
+    return dict(manifest=str(path.resolve()), train_sha256=sha256(path),
+                weights_sha256=weights["weights_sha256"], step=m.get("step", weights.get("step")),
+                seed=m["seed"], task=m["task"], mode=m.get("architecture", m.get("mode", "fullbar")))
+
+
+def episodes(path):
+    r = read(path)
+    rows, p = r["episodes"], r["plan"]
+    seeds = [e["seed"] for e in rows]
+    states = [e["state_sha256"] for e in rows]
+    if (r["status"] != "completed" or not rows or p["seeds"] != seeds or len(set(seeds)) != len(rows)
+            or len(set(states)) != len(rows) or any(e["success"] not in (0, 1) for e in rows)):
+        raise ValueError(f"{path}: incomplete or invalid rollout")
+    return p, rows
+
+
+def freeze(args):
+    arms = {key: checkpoint(path) for key, path in named(args.arm).items()}
+    if len({a["task"] for a in arms.values()}) != 1 or args.count <= 0:
+        raise ValueError("Freeze a nonempty bank for a single task")
+    seeds = list(range(args.seed_start, args.seed_start + args.count))
+    exclusions = {}
+    for path in args.exclude:
+        _, rows = episodes(path)
+        if set(seeds).intersection(e["seed"] for e in rows):
+            raise ValueError(f"Frozen seeds overlap {path}")
+        exclusions[str(path.resolve())] = dict(sha256=sha256(path), states=[e["state_sha256"] for e in rows])
+    if args.out.exists():
+        raise ValueError("Use a fresh frozen plan")
+    write_json(args.out, dict(arms=arms, seeds=seeds, exclusions=exclusions, bootstrap_draws=20000,
+                              bootstrap_seed=42, primary_pair=args.pair))
+
+
+def signature(plan):
+    return [plan.get(k, default) for k, default in (
+        ("simulator_versions", None), ("horizon", None), ("plan_horizon", 20),
+        ("execute", 8), ("temporal_ensemble", False),
+    )]
+
+
+def summarize_diff(diff, ids):
+    return dict(delta_pp=100 * float(np.mean(diff)), wins=int(np.count_nonzero(diff > 0)),
+                losses=int(np.count_nonzero(diff < 0)),
+                ci95_pp=np.percentile(100 * diff[ids].mean(1), [2.5, 97.5]).tolist())
+
+
+def save_csv(path, rows):
+    if rows:
+        with path.open("w", newline="") as f:
+            w = csv.DictWriter(f, fieldnames=list(dict.fromkeys(k for row in rows for k in row)))
+            w.writeheader()
+            w.writerows(rows)
+
+
+def timing(path, weights, depth):
+    report = read(path)
+    if report["status"] != "completed":
+        raise ValueError(f"{path}: timing incomplete")
+    if report.get("weights_sha256") == weights and depth is not None:
+        v = report["latency_ms"][str(depth)]
+    else:
+        entries = [name for name, a in report.get("policies", {}).items() if a.get("weights_sha256") == weights and a.get("depth") == depth]
+        if len(entries) != 1:
+            raise ValueError(f"{path}: timing has different weights or needs a depth")
+        v = report["latency_ms"][entries[0]]["plan_ms"]
+    return dict(latency_p50_ms=v["p50"], latency_p95_ms=v["p95"],
+                latency_gpu=report.get("gpu") or report["setup"]["gpu"],
+                latency_sha256=sha256(path))
+
+
+def analyze(args):
+    paths, times = named(args.arm), named(args.timing)
+    frozen = read(args.plan) if args.plan else None
+    pinned = {name: checkpoint(path) for name, path in named(args.train).items()}
+    if frozen:
+        if pinned or paths.keys() != frozen["arms"].keys():
+            raise ValueError("Report labels must match the frozen plan")
+        pinned = frozen["arms"]
+    if not set(pinned).issubset(paths) or not set(times).issubset(paths):
+        raise ValueError("Unknown arm")
+    data, inventory, records = {}, [], []
+    bank = protocol = None
+    for label, path in paths.items():
+        p, rows = episodes(path)
+        keys = [(r["seed"], r["state_sha256"]) for r in rows]
+        if bank is None:
+            bank, protocol = keys, signature(p)
+        if bank != keys or protocol != signature(p):
+            raise ValueError(f"{path}: starts or simulator protocol differ")
+        if frozen and (p["seeds"] != frozen["seeds"] or any(
+                set(r["state_sha256"] for r in rows).intersection(exclusion["states"])
+                for exclusion in frozen["exclusions"].values())):
+            raise ValueError(f"{path}: differs from frozen bank or overlaps an earlier bank")
+        weights = p["checkpoint_sha256"]
+        entry = pinned.get(label, {})
+        if entry and (p["train_sha256"] != entry["train_sha256"] or weights != entry["weights_sha256"]):
+            raise ValueError(f"{path}: checkpoint differs from pinned entry")
+        data[label] = np.array([r["success"] for r in rows], dtype=int)
+        row = dict(arm=label, step=entry.get("step"), seed=entry.get("seed"), mode=p.get("policy_mode", "fullbar"),
+                   depth=p.get("exit_depth"), successes=int(data[label].sum()), episodes=len(rows),
+                   sr=100 * float(data[label].mean()), report=str(path), report_sha256=sha256(path),
+                   train_sha256=p["train_sha256"], weights_sha256=weights)
+        if label in times:
+            row.update(timing(times[label], weights, row["depth"]))
+        inventory.append(row)
+        records.extend(dict(arm=label, task=entry.get("task"), training_seed=row["seed"],
+                            checkpoint_step=row["step"], depth=row["depth"],
+                            model_calls=len(r.get("chunk_ms", [])),
+                            timeout=not r["success"] and r.get("steps") == p["horizon"], **r) for r in rows)
+    draws = np.random.default_rng(42).integers(0, len(bank), (20000, len(bank)))
+    pairs = []
+    requested = args.pair or (frozen or {}).get("primary_pair") or [
+        f"{name}:{next(iter(paths))}" for name in list(paths)[1:]
+    ]
+    for spec in requested:
+        a, b = (data[label] for label in spec.split(":"))
+        pairs.append(dict(contrast=spec, n=len(bank), sr_left_pp=100 * a.mean(), sr_right_pp=100 * b.mean(),
+                          both_success=int((a & b).sum()), both_failure=int(((1 - a) & (1 - b)).sum()),
+                          **summarize_diff(a - b, draws)))
+    if args.interaction:
+        a, b, c, d = (data[key] for key in args.interaction)
+        pairs.append(dict(contrast=" - ".join(("joint gain tree", "joint gain flat")),
+                          **summarize_diff((a - b) - (c - d), draws)))
+    if args.seed_average:
+        diff = []
+        for spec in args.seed_average:
+            a, b = spec.split(":")
+            diff.append(data[a] - data[b])
+        # Each resample keeps all training seeds together for each physical scene.
+        pairs.append(dict(contrast="mean over training seeds", **summarize_diff(np.mean(diff, axis=0), draws)))
+    args.out.mkdir(parents=True, exist_ok=False)
+    if args.plan:
+        (args.out / "plan.json").write_bytes(args.plan.read_bytes())
+    save_csv(args.out / "inventory.csv", inventory)
+    save_csv(args.out / "paired.csv", pairs)
+    (args.out / "episodes.jsonl").write_text("".join(json.dumps(r, sort_keys=True) + "\n" for r in records))
+    if times:
+        write_json(args.out / "latency.json", {a: read(path) for a, path in times.items()})
+    lines = ["# Robomimic paired measurements", "", "| Policy | Successes | SR | Plan p50 | Plan p95 |",
+             "|---|---:|---:|---:|---:|"]
+    lines.extend(f'| {r["arm"]} | {r["successes"]}/{r["episodes"]} | {r["sr"]:.2f}% | '
+                 f'{r.get("latency_p50_ms", "—")} | {r.get("latency_p95_ms", "—")} |' for r in inventory)
+    lines.extend(("", "| Contrast | ΔSR (pp) | 95% paired CI | W/L |", "|---|---:|---:|---:|"))
+    lines.extend(f'| {r["contrast"]} | {r["delta_pp"]:+.2f} | [{r["ci95_pp"][0]:+.2f}, '
+                 f'{r["ci95_pp"][1]:+.2f}] | {r["wins"]}/{r["losses"]} |' for r in pairs)
+    (args.out / "results.md").write_text("\n".join(lines) + "\n")
+    if args.plot:
+        from matplotlib import pyplot as plt
+        fig, ax = plt.subplots(figsize=(8, max(2.5, .5 * len(inventory))))
+        labels = [r["arm"] for r in inventory]
+        ax.barh(labels, [r["sr"] for r in inventory])
+        ax.set(xlim=(0, 100), xlabel="Success rate (%)")
+        ax.invert_yaxis()
+        fig.savefig(args.out / "success_rate.png", dpi=180, bbox_inches="tight")
+        plt.close(fig)
+        timed = [r for r in inventory if "latency_p50_ms" in r]
+        if timed:
+            fig, ax = plt.subplots(figsize=(8, 5))
+            for r in timed:
+                x, y = r["latency_p50_ms"], r["sr"]
+                ax.scatter(x, y)
+                ax.annotate(r["arm"], (x, y), xytext=(4, 5), textcoords="offset points")
+            ax.set(xlabel="Median plan latency (ms)", ylabel="Success rate (%)", ylim=(0, 105))
+            fig.savefig(args.out / "success_latency.png", dpi=180, bbox_inches="tight")
+            plt.close(fig)
+        curves = {}
+        for r in inventory:
+            if r["step"] is not None:
+                curves.setdefault((r["mode"], r["seed"], r["depth"]), []).append((r["step"], r["sr"]))
+        if any(len(values) > 1 for values in curves.values()):
+            fig, ax = plt.subplots(figsize=(8, 5))
+            for (mode, seed, depth), values in curves.items():
+                ax.plot(*zip(*sorted(values)), marker="o", label=f"{mode}, seed {seed}, depth {depth}")
+            ax.set(xlabel="Optimizer updates", ylabel="Success rate (%)", ylim=(0, 105))
+            ax.legend()
+            fig.savefig(args.out / "success_training.png", dpi=180, bbox_inches="tight")
+            plt.close(fig)
+
+
+def select(args):
+    candidates = []
+    protocol = bank = None
+    for step in args.steps:
+        run = args.run / "checkpoints" / f"step_{step:06d}"
+        m = read(run / "train.json")
+        p, rows = episodes(run / args.report)
+        keys = [(e["seed"], e["state_sha256"]) for e in rows]
+        if bank is None:
+            bank, protocol = keys, signature(p)
+        if (bank != keys or protocol != signature(p) or m["step"] != step or m["status"] != "completed"
+                or p["train_sha256"] != sha256(run / "train.json") or p["checkpoint_sha256"] != m["weights_sha256"]):
+            raise ValueError(f"{run}: selection grid is not comparable")
+        candidates.append((-sum(r["success"] for r in rows), m["valid_loss"], step, run))
+    selected = min(candidates)[-1]
+    checkpoint(selected / "train.json")
+    print(selected)
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    modes = parser.add_subparsers(required=True)
+    freeze_cli = modes.add_parser("freeze")
+    freeze_cli.set_defaults(run_command=freeze)
+    freeze_cli.add_argument("--seed-start", type=int, required=True)
+    freeze_cli.add_argument("--count", type=int, default=256)
+    freeze_cli.add_argument("--exclude", type=Path, action="append", default=[])
+    analysis = modes.add_parser("analyze")
+    analysis.set_defaults(run_command=analyze)
+    analysis.add_argument("--train", action="append", default=[])
+    analysis.add_argument("--timing", action="append", default=[])
+    analysis.add_argument("--plan", type=Path)
+    analysis.add_argument("--interaction", nargs=4)
+    analysis.add_argument("--seed-average", nargs="+")
+    analysis.add_argument("--plot", action="store_true")
+    for cli in (analysis, freeze_cli):
+        cli.add_argument("--arm", action="append", required=True)
+        cli.add_argument("--pair", action="append", default=[])
+        cli.add_argument("--out", type=Path, required=True)
+    selection = modes.add_parser("select")
+    selection.set_defaults(run_command=select)
+    selection.add_argument("--run", type=Path, required=True)
+    selection.add_argument("--steps", type=int, nargs="+", required=True)
+    selection.add_argument("--report", default="replay_dev32.json")
+    args = parser.parse_args()
+    args.run_command(args)

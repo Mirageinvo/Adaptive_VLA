@@ -1,5 +1,7 @@
 """Freeze LIBERO-Long dev choices and compare paired outcomes."""
 import argparse
+import csv
+import json
 import math
 from pathlib import Path
 
@@ -21,11 +23,29 @@ def contrast(a, b, tasks):
         if len(group)*10 != len(diff) or not len(group):
             raise ValueError("Expected balanced task counts")
         boot += rng.choice(group, (len(boot), len(group))).mean(1) * 10
-    return dict(wins=wins, losses=losses, both=int(sum(a))-wins, neither=len(a)-int(sum(a))-losses,
+    return dict(n=len(diff), sr_left_pp=100 * sum(a) / len(diff), sr_right_pp=100 * sum(b) / len(diff),
+                wins=wins, losses=losses, both=int(sum(a))-wins, neither=len(a)-int(sum(a))-losses,
                 delta_pp=float(diff.mean()*100), ci95_pp=np.percentile(boot, [2.5, 97.5]).tolist(), p_exact=p)
 
 
-def checked(paths, bank, selection):
+def arm_name(sig):
+    name = sig["architecture"] + str(sig["steps"] or sig["depth"])
+    return name + "_adapt" if sig["architecture"] == "fm" and sig.get("adaptation") else name
+
+
+def report_name(signature, by_step):
+    name = arm_name(signature)
+    if by_step and signature.get("adaptation"):
+        name += f"_{signature['adaptation']['step']}_{signature['weights'][:12]}"
+    return name
+
+
+def shared_adaptation(recipe):
+    parent = recipe.get("continuation")
+    return {**recipe, "continuation": {k: parent[k] for k in ("step", "batches")} if parent else None}
+
+
+def checked(paths, bank, selection, *, by_step=False):
     split = "confirm" if selection else "dev"
     records = {}
     env = keys = None
@@ -33,9 +53,7 @@ def checked(paths, bank, selection):
         report = read(path)
         plan, episodes = report["plan"], report["episodes"]
         sig = plan["policy"]
-        name = sig["architecture"] + str(sig["steps"] or sig["depth"])
-        if sig["architecture"] == "fm" and sig.get("adaptation"):
-            name += "_adapt"
+        name = report_name(sig, by_step)
         if (report["status"] != "completed" or plan["smoke"] or plan["split"] != split
                 or sig["bank"] != digest(bank) or name in records or not episodes
                 or len(episodes) > len(bank[split]) or report["target"] != len(episodes)):
@@ -64,41 +82,87 @@ def checked(paths, bank, selection):
 def analyze(a):
     bank = read(a.bank)
     selection = read(a.selection) if a.selection else None
-    runs, env, keys = checked(a.reports, bank, selection)
+    by_step = getattr(a, "by_step", False)
+    runs, env, keys = checked(a.reports, bank, selection, by_step=by_step)
     n = len(keys)
     tasks = [k[0] for k in keys]
     stats = {k:dict(sr=sum(v)/n, successes=sum(v), sha256=checksum, policy=sig,
                     task_successes=[sum(x for x,t in zip(v,tasks) if t==i) for i in range(10)])
              for k,(sig,v,checksum) in runs.items()}
     if "tree16" in runs and "flat16" in runs:
-        if runs["tree16"][0]["adaptation"] != runs["flat16"][0]["adaptation"]:
+        if shared_adaptation(runs["tree16"][0]["adaptation"]) != shared_adaptation(runs["flat16"][0]["adaptation"]):
             raise ValueError("Different training recipes or window order")
-    if a.freeze:
-        if selection or not a.timing or n != 100 or {"tree16","flat16","fm10","fm5","fm2","fm1","fm10_adapt"} != runs.keys():
-            raise ValueError("Freeze requires seven dev100 arms and timings")
-        timing = read(a.timing)
-        if timing["status"] != "completed" or not compatible_env(timing["environment"], env):
-            raise ValueError("Different timing environment")
-        for k, (sig, _, checksum) in runs.items():
-            match, = [r for r in timing["results"] if r["policy"] == sig and r["report"] == checksum]
-            stats[k].update(plan_ms=match["plan_ms"], ten_ms=match["ten_ms"], p50=match["plan_ms"]["p50"])
-            if k in ("tree16", "flat16", "fm10_adapt"):
-                recipe = sig["adaptation"]
-                parent = runs["tree16"][0]["adaptation"]
-                if any(recipe[key] != parent[key] for key in parent if key != "shared_init"):
-                    raise ValueError("Different adaptation schedules")
-                if recipe["steps"] != 4000 or recipe["step"] != 4000 or recipe["overfit"]:
-                    raise ValueError("Primary comparison uses the final 4k snapshots")
+    if by_step:
+        if a.freeze or selection:
+            raise ValueError("Use by-step mode for dev comparisons")
+        pairs = {}
+        for name, (sig, outcomes, _) in runs.items():
+            for ref_name, (ref, reference, _) in runs.items():
+                step = sig.get("adaptation", {}).get("step")
+                ref_step = ref.get("adaptation", {}).get("step")
+                same_depth = sig["depth"] == ref["depth"]
+                own_4k = step and step > 4000 and ref_step == 4000 and arm_name(sig) == arm_name(ref)
+                equal_budget = step and step == ref_step and sig["architecture"] == "tree" and ref_name != name and same_depth
+                if equal_budget:
+                    left = shared_adaptation(sig["adaptation"])
+                    right = shared_adaptation(ref["adaptation"])
+                    if any(left[key] != right[key] for key in left if key != "shared_init"):
+                        raise ValueError("Different training recipes for a matched budget")
+                if own_4k or equal_budget:
+                    pairs[f"{name} - {ref_name}"] = contrast(outcomes, reference, tasks)
+        return dict(n=n, results=stats, comparisons=pairs)
 
+    if a.freeze:
+        budget = getattr(a, "budget", 4000)
+        required = {"tree16", "flat16", "fm10", "fm5", "fm2", "fm1", "fm10_adapt"}
+        if selection or not a.timing or n != 100 or not required <= runs.keys():
+            raise ValueError("Freeze requires seven dev100 arms and timings")
+        paths = a.timing if isinstance(a.timing, list) else [a.timing]
+        timings = [read(p) for p in paths]
+        anchor = runs["fm10"][0]
+        for timing in timings:
+            if (timing["status"] != "completed"
+                    or not compatible_env(timing["environment"], env, separate_timing=True)
+                    or not compatible_env(timing["environment"], timings[0]["environment"])
+                    or timing.get("observation_sha256") != timings[0].get("observation_sha256")):
+                raise ValueError("Different timing environment or input bank")
+            if len(timings) > 1 and (not timing.get("observation_sha256") or not any(r["policy"] == anchor and r["report"] == runs["fm10"][2] for r in timing["results"])):
+                raise ValueError("Separate timing batches need the same FM-10 anchor")
+        primary = runs["tree16"][0]["adaptation"]
+        for k, (sig, _, checksum) in runs.items():
+            match = [r for timing in timings for r in timing["results"] if r["policy"] == sig and r["report"] == checksum]
+            if not match or (len(match) > 1 and k != "fm10"):
+                raise ValueError(f"Missing or duplicated timing for {k}")
+            row = match[0]
+            stats[k].update(plan_ms=row["plan_ms"], ten_ms=row["ten_ms"], p50=row["plan_ms"]["p50"])
+            if k not in ("fm10","fm5","fm2","fm1"):
+                recipe = sig["adaptation"]
+                if any(recipe[key] != primary[key] for key in primary if key not in ("shared_init", "continuation")):
+                    raise ValueError("Different adaptation schedules")
+                if recipe["steps"] != budget or recipe["step"] != budget or recipe["overfit"]:
+                    raise ValueError("Primary comparison uses matched final snapshots")
+                origin = recipe.get("continuation")
+                expected = primary.get("continuation")
+                if budget == 30000 and (not origin or not expected or origin.get("step") != 4000
+                                        or origin.get("batches") != expected.get("batches")):
+                    raise ValueError("Expected a shared 4k prefix for the continued arms")
         fast = ["fm5","fm2","fm1"]
         eligible = [k for k in fast if stats[k]["successes"] >= stats["fm10"]["successes"]-3]
         best = (min(eligible, key=lambda k:stats[k]["p50"]) if eligible else
                 min(fast, key=lambda k:(-stats[k]["successes"], stats[k]["p50"])))
         chosen = [runs[k][0] for k in ("fm10","tree16","flat16","fm10_adapt",best)]
         if a.early:
-            chosen.extend(dict(runs["tree16"][0], depth=d) for d in (6,10))
-        return dict(policies=chosen, dev=stats, fast=best, within_margin=bool(eligible), timing=sha(a.timing),
-                    environment=env, dev_states=[[k[0],k[4]] for k in keys],
+            options = [d for d in (6,10) if (f"tree{d}" in stats and f"flat{d}" in stats
+                       and stats[f"tree{d}"]["p50"] <= .85 * stats["tree16"]["p50"]
+                       and stats[f"tree{d}"]["successes"] >= stats["tree16"]["successes"]-3)]
+            if options:
+                best_depth = min(options, key=lambda d: stats[f"tree{d}"]["p50"])
+                chosen.extend(runs[f"{arch}{best_depth}"][0] for arch in ("tree", "flat"))
+        if getattr(a, "fast_adapt", False):
+            chosen.append(runs["fm1_adapt"][0])
+        return dict(policies=chosen, dev=stats, fast=best, within_margin=bool(eligible), budget=budget,
+                    timing=sha(paths[0]), timings=[sha(p) for p in paths], environment=env,
+                    timing_environment=timings[0]["environment"], dev_states=[[k[0],k[4]] for k in keys],
                     criterion=dict(noninferiority_lower_gt_pp=-3., draws=20000, seed=42, correction="Holm"))
     if selection:
         for result in stats.values():
@@ -115,14 +179,64 @@ def analyze(a):
     return dict(n=n, results=stats, left=left, comparisons=pairs, confirm=bool(selection))
 
 
+def export(args, data):
+    from robomimic_measurements import save_csv
+    from smolvla_prepare import write
+
+    out = args.artifacts
+    out.mkdir(parents=True, exist_ok=False)
+    plan = read(args.selection) if args.selection else dict(bank_sha256=sha(args.bank), selection_bank="dev")
+    write(out / "plan.json", plan)
+    timing_paths = args.timing or []
+    timings = [read(path) for path in timing_paths]
+    if any(t["status"] != "completed" for t in timings):
+        raise ValueError("Use only completed timing reports")
+    inventory = []
+    lines = ["# SmolVLA LIBERO-Long", "", "| Policy | Updates | Successes | SR | Plan p50 | Plan p95 |",
+             "|---|---:|---:|---:|---:|---:|"]
+    for label, r in data["results"].items():
+        sig = r["policy"]
+        step = sig.get("adaptation", {}).get("step", 0)
+        matched_time = [row["plan_ms"] for t in timings for row in t["results"]
+                        if row["policy"] == sig and row["report"] == r["sha256"]]
+        latency = r.get("plan_ms", matched_time[0] if matched_time else {})
+        inventory.append(dict(policy=label, step=step, depth=sig["depth"], fm_steps=sig["steps"], seed=sig["seed"],
+                              successes=r["successes"], episodes=data["n"], sr_pp=100 * r["sr"],
+                              weights_sha256=sig["weights"], report_sha256=r["sha256"],
+                              p50_ms=latency.get("p50"), p95_ms=latency.get("p95")))
+        lines.append(f"| {label} | {step} | {r['successes']}/{data['n']} | {100 * r['sr']:.2f}% | "
+                     f"{latency.get('p50', '—')} | {latency.get('p95', '—')} |")
+    (out / "results.md").write_text("\n".join(lines) + "\n")
+    save_csv(out / "inventory.csv", inventory)
+    save_csv(out / "paired.csv", [dict(contrast=k, **v) for k, v in data["comparisons"].items()])
+    with (out / "episodes.jsonl").open("w") as output:
+        for path in args.reports:
+            result = read(path)
+            sig = result["plan"]["policy"]
+            for row in result["episodes"]:
+                output.write(json.dumps(dict(policy=report_name(sig, args.by_step),
+                                             weights_sha256=sig["weights"], **row)) + "\n")
+    if timings:
+        write(out / "latency.json", {str(path): t for path, t in zip(timing_paths, timings)})
+
+
 if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--bank", type=Path, required=True)
     p.add_argument("--reports", type=Path, nargs="+", required=True)
-    p.add_argument("--timing", type=Path)
+    p.add_argument("--timing", type=Path, nargs="+")
+    p.add_argument("--budget", type=int, choices=(4000,30000), default=4000)
+    p.add_argument("--by-step", action="store_true")
+    p.add_argument("--fast-adapt", action="store_true")
     p.add_argument("--selection", type=Path)
     p.add_argument("--freeze", action="store_true")
     p.add_argument("--early", action="store_true")
+    p.add_argument("--artifacts", type=Path)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
-    immutable(args.out, analyze(args))
+    if args.artifacts and args.freeze:
+        p.error("Export dev or confirmation results after the selection has been frozen")
+    result = analyze(args)
+    immutable(args.out, result)
+    if args.artifacts:
+        export(args, result)

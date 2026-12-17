@@ -2,6 +2,7 @@
 """Jointly train and evaluate the 8/16/24-layer K-34 Tree or Flat exits on Square/PH and Can/PH."""
 
 import argparse
+import hashlib
 import json
 import math
 from pathlib import Path
@@ -33,6 +34,7 @@ WEIGHTS = "exit_weights.pt"
 SHORT_RUNNER_SHA256 = "ae492c61d45f938eeae7466b8cf1a75d2a7d377c7f6a40f5b51e72ed68105811"
 LONG_RUNNER_SHA256 = "dcc96b5a5e3e86ea5a6a50fa8510820a8cfe277131b53d293e10f0cb95f289e8"
 CONTROL_RUNNER_SHA256 = "52940adbd5856172412dc9088c0906a0e584c667e9590454df2a97768fd70a53"
+PRE_TASK_REGISTRY_TREE_SHA256 = "caf22e33176b58a6e2223cf9cdd72e71d9920e987a9f3e88cfd961be6e4c258d"
 
 
 class ExitPolicy(TreePolicy):
@@ -54,9 +56,12 @@ def source_hashes():
 def compatible_sources(recorded):
     sources = source_hashes()
     previous_runners = (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256, CONTROL_RUNNER_SHA256, PRE_FLAT_SHA256,
-                        "60f21bbea7cffee41febc9e0e70d45423cd27b9a809a0646d95854d5cba077b0")
+                        "60f21bbea7cffee41febc9e0e70d45423cd27b9a809a0646d95854d5cba077b0",
+                        "020234dfaeb950aa72283cbef688a19cfa5ffd848601cd796869f824a6cad411")
+    # Only the task registry and evaluation entry points changed in these runners.
     return recorded == sources or recorded in (
-        {**sources, Path(__file__).name: old} for old in previous_runners
+        {**sources, Path(__file__).name: old, "robomimic_square_tree.py": PRE_TASK_REGISTRY_TREE_SHA256}
+        for old in previous_runners
     )
 
 
@@ -65,7 +70,7 @@ def load_source(args, path):
     parent_task = json.loads((base / "train.json").read_text(encoding="utf-8")).get("task")
     mode = snapshot["mode"]
     if parent_task not in DATASETS or snapshot.get("task", parent_task) != parent_task or mode not in k34_model.ARCH:
-        raise SystemExit("Expected a completed Square or Can K-26 checkpoint")
+        raise SystemExit("Expected a completed single-arm K-26 checkpoint")
     policy, parent = build_policy(args, base, mode, snapshot["seed"], model_builder=k34_model.build,
                                   policy_type=ExitPolicy)
     restore_trainable(policy.model, weights)
@@ -112,6 +117,20 @@ def check_initial_outputs(policy, inputs, states):
                 raise RuntimeError(f"The depth-{depth} exit differs from the joint pass or ran extra layers")
         if any(not torch.equal(source[k], joint[24][k]) for k in ("arm", "grip_logit")):
             raise RuntimeError("Attaching exits changed the source plan at depth 24")
+
+
+@torch.no_grad()
+def warmup_fingerprint(policy, windows, ids, *, verify_source=False):
+    digest = hashlib.sha256()
+    for index in ids:
+        inputs, states, _ = window_inputs(policy, windows, "valid", index)
+        if verify_source:
+            check_initial_outputs(policy, inputs, states)
+        with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
+            output = policy.model(inputs, POSITION_OFFSET, k21_model.state11(states), exit_depth=24)
+        for key in ("arm", "grip_logit"):
+            digest.update(output[key].detach().float().cpu().numpy().tobytes())
+    return digest.hexdigest()
 
 
 def exit_losses(policy, windows, split, index):
@@ -216,6 +235,9 @@ def train(args, *, stop_requested=None):
     check_initial_outputs(policy, inputs, states)
     print("Initial depth 24 matches K-26 exactly; all three exits stop at their selected layers", flush=True)
     del inputs, states
+    audit_count = getattr(args, "warm_audit", 0)
+    audit_ids = np.linspace(0, counts["valid"] - 1, min(audit_count, counts["valid"]), dtype=int)
+    before_warmup = warmup_fingerprint(policy, windows, audit_ids, verify_source=True) if audit_count else None
 
     model = policy.model.train()
     model.bar.vlm.vision_model.eval()
@@ -235,6 +257,8 @@ def train(args, *, stop_requested=None):
     control_of = getattr(args, "control_of", None)
     if control_of is not None:
         record_control(report, control_of)
+    if before_warmup is not None:
+        report["warmup_parity"] = {"windows": audit_ids.tolist(), "before": before_warmup}
     write_json(manifest, report)
     rng = np.random.default_rng(args.seed)
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=policy.dtype == torch.float16)
@@ -255,6 +279,15 @@ def train(args, *, stop_requested=None):
                 group["lr"] = joint_lr(step - args.warm_updates - 1, group["base"], args.main_updates)
         batch = rng.integers(counts["train"], size=args.accumulate)
         loss, norm = train_update(policy, windows, batch, optimizer, scaler, params, full_only=full_only)
+        if before_warmup is not None and step == args.warm_updates:
+            model.eval()
+            after_warmup = warmup_fingerprint(policy, windows, audit_ids)
+            report["warmup_parity"]["after"] = after_warmup
+            write_json(manifest, report)
+            if after_warmup != before_warmup:
+                raise RuntimeError("Frozen depth-24 output changed during warmup")
+            model.train()
+            model.bar.vlm.vision_model.eval()
         if step <= 4 or step % 20 == 0 or step == total:
             depths = (24,) if full_only else DEPTHS
             losses_text = ", ".join(f"L{depth}={value:.5f}" for depth, value in zip(depths, loss, strict=True))
@@ -295,7 +328,7 @@ def paired_outcomes(a, b):
     return dict(wins=diff.count(1), losses=diff.count(-1), delta_sr=sum(diff) / len(diff))
 
 
-def extend_prefix(path, prefix, policy, snapshot, bank):
+def extend_prefix(path, prefix, policy, snapshot, bank, *, reuse_full=False):
     """Seed a fresh result with completed, byte-compatible protocol rows."""
     if path.exists():
         return  # replay checks the full plan on resume
@@ -308,7 +341,8 @@ def extend_prefix(path, prefix, policy, snapshot, bank):
     expected.update(policy.rollout_metadata(), execute=policy.execute, temporal_ensemble=False,
                     reference_weights_sha256=ref["plan"]["checkpoint_sha256"],
                     reference_report_sha256=ref["report_sha256"])
-    if (old["status"] != "completed" or not 0 < n < len(starts)
+    valid_length = n == len(starts) if reuse_full else 0 < n < len(starts)
+    if (old["status"] != "completed" or not valid_length
             or old["plan"] != dict(expected, seeds=expected["seeds"][:n])
             or any((e["seed"],e["state_sha256"]) != (r["seed"],r["state_sha256"])
                    for e,r in zip(rows, starts))):
@@ -337,6 +371,11 @@ def evaluate(args):
         path = args.out / f"depth_{depth:02d}.json"
         if getattr(args, "prefix", None):
             extend_prefix(path, args.prefix / path.name, policy, snapshot, bank)
+        if getattr(args, "reuse", None) and (args.reuse / path.name).is_file():
+            extend_prefix(path, args.reuse / path.name, policy, snapshot, bank, reuse_full=True)
+    for depth in depths:
+        policy.model.exit_depth = depth
+        path = args.out / f"depth_{depth:02d}.json"
         summaries[depth] = replay(policy, parent, snapshot, bank, path)
         results[depth] = json.loads(path.read_text(encoding="utf-8"))
     write_json(args.out / "summary.json", dict(status="completed", weights_sha256=report["weights_sha256"],
@@ -390,8 +429,11 @@ def main():
     fit.add_argument("--checkpoint-steps", type=int, nargs="+", default=[],
                      help="Joint update numbers at which to save additional checkpoints")
     fit.add_argument("--control-of", type=Path, help="Match this completed joint run and train only L24 after warmup")
+    fit.add_argument("--warm-audit", type=int, default=0, help="Verify fixed validation plans before and after warmup")
     rollout = commands.add_parser("evaluate")
-    rollout.add_argument("--prefix", type=Path, help="Completed shorter evaluation on the same reference")
+    prior = rollout.add_mutually_exclusive_group()
+    prior.add_argument("--prefix", type=Path, help="Completed shorter evaluation on the same reference")
+    prior.add_argument("--reuse", type=Path, help="Completed full reports for any already evaluated depths")
     rollout.add_argument("--depths", type=int, choices=DEPTHS, nargs="+")
     rollout.add_argument("--reference", type=Path)
     rollout.add_argument("--count", type=int, default=32)
@@ -411,7 +453,7 @@ def main():
     if not args.device.startswith("cuda:"):
         parser.error("Expected an explicit CUDA device")
     if args.command == "train":
-        if args.warm_updates < 0 or min(args.main_updates, args.accumulate, args.val_windows, args.eval_every) < 1:
+        if args.warm_updates < 0 or args.warm_audit < 0 or min(args.main_updates, args.accumulate, args.val_windows, args.eval_every) < 1:
             parser.error("Invalid Square K-34 training settings")
         if len(set(args.checkpoint_steps)) != len(args.checkpoint_steps) or any(
             not 1 <= step < args.main_updates for step in args.checkpoint_steps
@@ -428,7 +470,8 @@ def main():
         with lock_output(args.out / "train.json"):
             train(args, stop_requested=lambda: stopped)
     elif args.command == "evaluate":
-        if args.prefix and args.prefix.resolve() == args.out.resolve():
+        previous = args.prefix or args.reuse
+        if previous and previous.resolve() == args.out.resolve():
             parser.error("Keep the original prefix intact")
         if args.count < 1:
             parser.error("Expected at least one paired start")

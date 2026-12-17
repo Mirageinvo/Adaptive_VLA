@@ -10,8 +10,8 @@ import numpy as np
 import torch
 from torch.nn import functional as F
 
-from smolvla_eval import compatible_env, environment
-from smolvla_policy import IMAGES, load
+from smolvla_eval import check_execution, environment
+from smolvla_policy import IMAGES, Policy, load
 from smolvla_prepare import H, ROOT, digest, immutable, read, sha, sources, write
 from smolvla_tree import DEPTHS, Temporal
 
@@ -112,7 +112,7 @@ def copy_weights(params, state):
             p.copy_(state[key])
 
 
-def restore(native, path, prepared):
+def checkpoint(path, prepared):
     sidecar = read(path.with_suffix(".json"))
     if sidecar["sha256"] != sha(path):
         raise ValueError("Invalid checkpoint hash")
@@ -122,12 +122,20 @@ def restore(native, path, prepared):
         raise ValueError("Different adaptation data or model")
     if digest(plan) != sidecar["plan"] or state["step"] != sidecar["step"]:
         raise ValueError("Mismatched checkpoint metadata")
+    return state
+
+
+def restore(native, path, prepared):
+    state = checkpoint(path, prepared)
+    plan = state["plan"]
     native.adaptation = {k:plan[k] for k in ("seed", "steps", "warm", "micro", "overfit", "schedule", "precision", "split", "sources")}
     native.adaptation["shared_init"] = digest({k:v for k,v in plan["initial_sha"].items()
                                                if k.startswith("heads.") or k in plan["expert"]})
     native.adaptation["expert_init"] = digest({k.removeprefix("native."): plan["initial_sha"][k]
                                                for k in plan["expert"]})
     native.adaptation.update(recipe=plan["recipe"], step=state["step"], applied=state["applied"])
+    if "continuation" in plan:
+        native.adaptation["continuation"] = plan["continuation"]
     fm = plan["mode"] == "fm"
     model = native if fm else Temporal(native, plan["mode"]).to(next(native.parameters()).device)
     a, b = groups(model, fm)
@@ -185,6 +193,66 @@ def validation(model, fm, windows, ids, pre, device, micro):
     return result
 
 
+def continuation(path, prepared, plan, batches):
+    state = checkpoint(path, prepared)
+    old = state["plan"]
+    keys = ("mode", "seed", "micro", "split", "sources", "precision", "new", "expert",
+            "frozen", "recipe", "initial_sha")
+    if (state["step"] != old["steps"] or old["steps"] != 4000 or old["overfit"]
+            or any(old[k] != plan[k] for k in keys)):
+        raise ValueError("Continuation requires matching completed 4k weights")
+    completed = batches[:4000]
+    if read(path.parent / "batches.json") != completed or digest(completed) != old["schedule"] or old["schedule"] != state["applied"]:
+        raise ValueError("The 4k sampling prefix changed")
+    return state["weights"], dict(weights=sha(path), plan=digest(old), step=4000, batches=old["schedule"])
+
+
+def learning_rate(step, budget, warmup):
+    if step <= warmup:
+        return step / warmup
+    return .55 + .45 * math.cos(math.pi * (step - warmup) / (budget - warmup))
+
+
+def verify_warm_start(native, model, pre, post, fm, args):
+    from smolvla_latency import frames
+
+    row = read(args.prepared / "bank.json")["dev"][0]
+    _, raw, _ = frames(args.frames, 0, row)
+    expected = {16} if fm else set(DEPTHS)
+    audit = {}
+    source_hash = sha(args.continue_from)
+    current_env = environment(args.device)
+    known_policy = None
+    for path in args.verify_start:
+        report = read(path)
+        sig = report["plan"]["policy"]
+        depth = sig["depth"]
+        if (report["status"] != "completed" or sig["weights"] != source_hash
+                or sig["architecture"] != args.mode or depth not in expected or depth in audit
+                or sig["steps"] != (10 if fm else None)
+                or any(report["episodes"][0][key] != value for key, value in row.items())):
+            raise ValueError(f"Wrong 4k parity reference: {path}")
+        policy = Policy(native, pre, post, None if fm else model, depth)
+        audit[depth] = check_execution(policy, raw[0], row)
+        original_env = report["plan"]["environment"]
+        original_hash = report["episodes"][0]["plan_hashes"][0]
+        audit[depth]["original_plan_sha256"] = original_hash
+        if any(current_env[k] != original_env[k] for k in ("gpu", "packages", "cuda", "precision", "tf32")):
+            if known_policy is None:
+                baseline, before, after = load(args.root, args.device)
+                loaded = restore(baseline, args.continue_from, args.prepared)
+                if (loaded is None) != fm:
+                    raise ValueError("Wrong continuation architecture")
+                known_policy = baseline, before, after, None if fm else loaded
+            original_hash = check_execution(Policy(*known_policy, depth), raw[0], row)["plan_sha256"]
+        audit[depth]["reference_plan_sha256"] = original_hash
+        if audit[depth]["plan_sha256"] != original_hash:
+            raise ValueError(f"Initial continuation plan differs from 4k rollout: {path}")
+    if set(audit) != expected:
+        raise ValueError("Provide the original reports of all enabled exits")
+    immutable(args.out / "warm_start_parity.json", {str(d): v for d, v in audit.items()})
+
+
 def train(a):
     torch.cuda.set_device(a.device)
     torch.manual_seed(a.seed)
@@ -193,7 +261,7 @@ def train(a):
     if sources(a.root) != read(a.prepared / "sources.json"):
         raise ValueError("Source fingerprint changed")
     windows = Windows(a.root / "dataset", split)
-    native, pre, _ = load(a.root, a.device)
+    native, pre, post = load(a.root, a.device)
     torch.manual_seed(a.seed)
     model = native if fm else Temporal(native, a.mode).to(a.device)
     model.eval()  # disable stochastic layers in the shared backbone
@@ -210,16 +278,23 @@ def train(a):
                 initial_sha={k:hashlib.sha256(p.detach().cpu().numpy().tobytes()).hexdigest() for k,p in params.items()})
     plan.update(recipe=dict(betas=[.9,.95], decay=.01, clip=1., warm_lr=.0003, expert_lr=.00002,
                             new_lr=.0001, lr_warm=200, floor=.1, batch=8))
+    origin = 0
+    if a.continue_from:
+        initial, plan["continuation"] = continuation(a.continue_from, a.prepared, plan, schedule_rows)
+        origin = plan["continuation"]["step"]
+        copy_weights(params, initial)
+        del initial
+        verify_warm_start(native, model, pre, post, fm, a)
     immutable(a.out/"batches.json", schedule_rows)
     plan_path = a.out / "plan.json"
     current_commit = plan["environment"]["commit"]
     if plan_path.exists():
         previous = read(plan_path)
-        if compatible_env(plan["environment"], previous["environment"]):
+        if {**plan["environment"], "commit": None} == {**previous["environment"], "commit": None}:
             plan["environment"] = previous["environment"]
     immutable(plan_path, plan)
     scaler = torch.amp.GradScaler("cuda", enabled=a.precision == "fp16")
-    start, history, skipped = 0, [], 0
+    start, history, skipped = origin, [], 0
     resume = a.out/"resume.pt"
     if resume.exists():
         state = torch.load(resume, map_location="cpu", weights_only=True)
@@ -236,10 +311,10 @@ def train(a):
     t0 = perf_counter()
     for step in range(start+1, a.steps+1):
         warm = step <= a.warm
-        if step in (1, a.warm + 1):
+        if step in (origin + 1, a.warm + 1):
             opt = optimizer(new, expert, warm)
-        j = step - a.warm
-        ratio = 1. if warm else (j / 200 if j <= 200 else .55 + .45*math.cos(math.pi*(j-200)/(a.steps-a.warm-200)))
+        phase_start = max(a.warm, origin)
+        ratio = 1. if warm else learning_rate(step - phase_start, a.steps - phase_start, 200)
         for group in opt.param_groups:
             group["lr"] = group["peak"] * ratio
         ids = schedule_rows[step-1]
@@ -271,16 +346,17 @@ def train(a):
         for key, tensors in (("expert", expert), ("new", new)):
             norms = [p.grad.detach().norm() for p in tensors.values() if p.grad is not None]
             group_norms[key] = float(torch.stack(norms).norm()) if norms else 0.
-        if step <= 4 or step % 20 == 0:
+        if step <= origin + 4 or step % 20 == 0:
             print(f"train {step}/{a.steps} loss={total:.6f} grad={float(norm):.4f} elapsed={perf_counter()-t0:.1f}s",
                   flush=True)
         if step % 500 == 0 or step in (a.warm, a.steps, a.stop_at):
             metrics = validation(model, fm, windows, split["validation"] if not a.overfit else ids,
                                  pre, a.device, a.micro)
-            history.append(dict(step=step, commit=current_commit, valid=metrics, train=total, grad=float(norm), clipped_groups=group_norms, elapsed=perf_counter()-t0))
+            history.append(dict(step=step, commit=current_commit, valid=metrics, train=total, grad=float(norm), clipped_groups=group_norms, lr=[g["lr"] for g in opt.param_groups], elapsed=perf_counter()-t0))
             data = dict(plan=plan, step=step, applied=digest(schedule_rows[:step]), skipped=skipped, history=history)
             snapshot = {**data, "weights":{k:p.detach() for k,p in params.items()}}
-            if step in (a.warm, a.steps, 1000, 2000, 3000, a.stop_at):
+            milestone = step % 2000 == 0 if origin else step in (1000, 2000, 3000)
+            if milestone or step in (a.warm, a.steps, a.stop_at):
                 path = a.out / f"step_{step:06d}.pt"
                 atomic_torch(path, snapshot)
                 write(path.with_suffix(".json"), dict(step=step, sha256=sha(path), plan=digest(plan)))
@@ -307,10 +383,20 @@ if __name__ == "__main__":
     p.add_argument("--micro", type=int, choices=[1,2,4,8], default=2)
     p.add_argument("--stop-at", type=int)
     p.add_argument("--overfit", action="store_true")
+    p.add_argument("--continue-from", type=Path, help="Warm-start the joint phase from exact 4k weights")
+    p.add_argument("--verify-start", type=Path, action="append", default=[])
+    p.add_argument("--frames", type=Path)
     args = p.parse_args()
     if args.stop_at is not None and not 1 <= args.stop_at <= args.steps:
         p.error("Invalid stop point")
-    if not 0 < args.warm < args.steps:
+    if args.continue_from:
+        if args.steps != 30000 or args.warm != 0 or args.overfit or (args.stop_at and args.stop_at <= 4000):
+            p.error("Continuation uses --steps 30000 --warm 0 and a new output directory")
+        if not args.verify_start or not args.frames:
+            p.error("Use the original dev reports and timing frames to check warm-start parity")
+        if args.out.resolve() == args.continue_from.parent.resolve():
+            p.error("Keep the original training directory intact")
+    elif not 0 < args.warm < args.steps:
         p.error("Both phases must contain updates")
     args.out.mkdir(parents=True, exist_ok=True)
     with (args.out/"train.lock").open("a") as lock:

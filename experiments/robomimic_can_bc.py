@@ -237,7 +237,7 @@ def train_policy(config, device, weights):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--task", choices=TASK_ENVS, default="can")
+    parser.add_argument("--task", choices=("can", "square"), default="can")
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--manifest", type=Path)
     parser.add_argument("--output", type=Path)

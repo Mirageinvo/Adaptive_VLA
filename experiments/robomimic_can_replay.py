@@ -16,18 +16,19 @@ import subprocess
 import sys
 
 
+from robomimic_tasks import CAMERAS, TASK_ENVS, TASKS, camera_keys, task_from_env, task_paths
+
+
 ROOT = Path("data/robomimic/can_ph_v15")
 SOURCE = ROOT / "source/demo_v15.hdf5"
 REPORTS = Path("reports/robomimic/can_ph_v15")
 REPLAY_REPORT = REPORTS / "replay.json"
 MINI = ROOT / "mini_image.hdf5"
 FULL = ROOT / "full_image.hdf5"
-CAN_SHA256 = "86961df85af1b9c6b9d4182a3755a8a4db6d0660cd550e45cca1f7accdb6d73d"
-SQUARE_SHA256 = "3d9d6cadfa9395c5b368c029582dd73f1d4f699c1d82f78f0875e9bded61e596"
-TASK_ENVS = {"can": "PickPlaceCan", "square": "NutAssemblySquare"}
+CAN_SHA256 = TASKS["can"].source_sha256
+SQUARE_SHA256 = TASKS["square"].source_sha256
 SQUARE_ROOT = ROOT.with_name("square_ph_v15")
 SQUARE_REPORTS = REPORTS.with_name("square_ph_v15")
-CAMERAS = ("agentview", "robot0_eye_in_hand")
 PROPRIO = ("robot0_eef_pos", "robot0_eef_quat", "robot0_gripper_qpos")
 PREFIX = (0, 4, 8)
 
@@ -116,11 +117,11 @@ def require_passed_replay(report, dataset, *, source_sha256=None, task="can"):
         raise SystemExit(f"{report}: current replay has not passed")
     if source_sha256 is not None and result.get("source_sha256") != source_sha256:
         raise SystemExit(f"{report}: replay belongs to a different raw dataset")
-    if task == "square" or result.get("source_sha256") == SQUARE_SHA256:
+    if task != "can" or result.get("source_sha256") == SQUARE_SHA256:
         validation = result.get("validation_raw", {})
         if (result.get("fresh_prefix_bitwise") is not True or len(validation) != 20
                 or not all(raw_success(row) for row in validation.values())):
-            raise SystemExit(f"{report}: Square needs all 20 raw validation successes and a matching fresh prefix")
+            raise SystemExit(f"{report}: {task} needs all 20 raw validation successes and a matching fresh prefix")
     mini = result.get("mini")
     expected = mini.get("sha256") if isinstance(mini, dict) else None
     if not isinstance(expected, str) or not re.fullmatch(r"[0-9a-f]{64}", expected):
@@ -132,7 +133,7 @@ def require_passed_replay(report, dataset, *, source_sha256=None, task="can"):
     if actual != expected:
         raise SystemExit(f"{dataset}: SHA-256 does not match the passed replay in {report}")
     evidence = dict(report=str(report.resolve()), report_sha256=hashlib.sha256(payload).hexdigest(), mini_sha256=expected)
-    if task == "square" or result.get("source_sha256") == SQUARE_SHA256:
+    if task != "can" or result.get("source_sha256") == SQUARE_SHA256:
         evidence["validation"] = list(validation)
     return evidence
 
@@ -185,7 +186,7 @@ def environment(env_meta, seed, image_size=None):
                                                  render_offscreen=False, use_image_obs=False)
     else:
         env = env_utils.create_env_for_data_processing(
-            env_meta=env_meta, camera_names=list(CAMERAS), camera_height=image_size,
+            env_meta=env_meta, camera_names=list(TASKS[task_from_env(env_meta)].cameras), camera_height=image_size,
             camera_width=image_size, reward_shaping=False,
         )
     try:
@@ -291,7 +292,7 @@ def export_images(path, source, env_meta, chosen, seed, size, digest, conversion
         data.attrs["source_sha256"] = digest
         if conversion is not None:
             data.attrs["conversion"] = json.dumps(conversion, sort_keys=True)
-        selected_keys = (*PROPRIO, *(f"{c}_image" for c in CAMERAS))
+        selected_keys = (*PROPRIO, *camera_keys(task_from_env(env_meta)))
         for split, names in chosen.items():
             for name in names:
                 actions, states, initial = episode(source["data"], name)
@@ -366,14 +367,14 @@ def run(args):
             packages={p: metadata.version(p) for p in ("numpy", "h5py", "robomimic", "robosuite", "mujoco", "torch")},
             freeze=subprocess.check_output([sys.executable, "-m", "pip", "freeze"], text=True).splitlines(),
             renderer={name: os.environ.get(name) for name in ("MUJOCO_GL", "PYOPENGL_PLATFORM", "CUDA_VISIBLE_DEVICES")},
-            render_size=args.image_size, cameras=CAMERAS, state_atol=args.state_atol, seed=args.seed,
+            render_size=args.image_size, cameras=TASKS[args.task].cameras, state_atol=args.state_atol, seed=args.seed,
             split_source=split_source, split=split, mini_split=chosen))
         replay = dict(raw={}, prefix={}, passed=False, status="incomplete",
                       source_sha256=digest, state_atol=args.state_atol)
-        validation = split["valid"] if args.task == "square" else []
-        if args.task == "square":
+        validation = split["valid"] if args.task != "can" else []
+        if args.task != "can":
             if len(validation) != 20:
-                raise SystemExit("Square needs 20 validation demonstrations for the replay check")
+                raise SystemExit(f"{args.task} needs 20 validation demonstrations for the replay check")
             replay["validation_raw"] = {}
         selected_set = set(selected)
         for name in dict.fromkeys([*selected, *validation]):
@@ -395,10 +396,10 @@ def run(args):
         fresh_ok = all(v["bitwise"] for step in fresh.values() for v in step.values())
         replay.update(raw_successes=sum(r["success"] for r in replay["raw"].values()),
                       fresh_prefix_bitwise=fresh_ok)
-        if args.task == "square":
+        if args.task != "can":
             required = replay["validation_raw"]
             replay["validation_raw_successes"] = sum(map(raw_success, required.values()))
-            print(f"Square validation raw replay: {replay['validation_raw_successes']}/20", flush=True)
+            print(f"{args.task} validation raw replay: {replay['validation_raw_successes']}/20", flush=True)
         else:
             required = replay["raw"]
         raw_ok = all(map(raw_success, required.values()))
@@ -430,10 +431,10 @@ def convert(args):
     with (lock_output(args.out), lock_output(report),
           checked_source(args.source, args.source_sha256, args.task) as (f, env_meta, digest)):
         split, split_source = source_splits(f, args.seed)
-        if args.task == "square" and set(auth["validation"]) != set(split["valid"]):
-            raise SystemExit("Square replay did not cover the conversion validation split")
+        if args.task != "can" and set(auth["validation"]) != set(split["valid"]):
+            raise SystemExit("Replay did not cover the conversion validation split")
         identity = dict(source_sha256=digest, split=split, split_source=split_source,
-                        image_size=args.image_size, cameras=list(CAMERAS), seed=args.seed,
+                        image_size=args.image_size, cameras=list(TASKS[args.task].cameras), seed=args.seed,
                         robosuite=robosuite_version(env_meta), mujoco=metadata.version("mujoco"))
         manifest = dict(input=identity, replay=auth, dataset=dict(path=str(args.out.resolve())))
         if args.out.is_file():
@@ -501,11 +502,10 @@ def main():
         command.add_argument("--task", choices=TASK_ENVS, default="can")
     args = parser.parse_args()
     if args.handler in (run, convert, show_metadata):
-        square = args.task == "square"
-        root, reports = (SQUARE_ROOT, SQUARE_REPORTS) if square else (ROOT, REPORTS)
+        root, reports = task_paths(args.task)
         args.source = args.source or root / "source/demo_v15.hdf5"
         if args.handler in (run, convert):
-            args.source_sha256 = args.source_sha256 or (SQUARE_SHA256 if square else CAN_SHA256)
+            args.source_sha256 = args.source_sha256 or TASKS[args.task].source_sha256
             args.reports = args.reports or reports
             args.mini = args.mini or root / "mini_image.hdf5"
         if args.handler is convert:

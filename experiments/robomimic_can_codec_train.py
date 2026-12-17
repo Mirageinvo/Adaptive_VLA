@@ -8,6 +8,7 @@ import sys
 
 import numpy as np
 
+from robomimic_tasks import TASKS, task_paths
 from robomimic_actions import (
     CODEC_SPECS, CONTRACT, DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, action_spec, padded_action_windows,
 )
@@ -271,9 +272,9 @@ def main():
     parser.add_argument("--seed", type=int, default=0)
     parser.add_argument("--split-seed", type=int, default=101)
     args = parser.parse_args()
-    root = SQUARE_ROOT if args.task == "square" else ROOT
+    root, _ = task_paths(args.task)
     args.source = args.source or root / "source/demo_v15.hdf5"
-    args.source_sha256 = args.source_sha256 or (SQUARE_SHA256 if args.task == "square" else CAN_SHA256)
+    args.source_sha256 = args.source_sha256 or TASKS[args.task].source_sha256
     args.out = args.out or root / (f"codec_{args.task}_vq8_s0" if args.codec_profile == "vq8" else f"codec_{args.task}_s0")
     if min(args.steps, args.eval_every, args.batch_size) < 1 or not np.isfinite(args.lr) or args.lr <= 0:
         parser.error("Expected positive steps, evaluation interval, batch size and learning rate")
