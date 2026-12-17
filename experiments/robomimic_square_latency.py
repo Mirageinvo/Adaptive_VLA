@@ -11,7 +11,7 @@ import numpy as np
 
 from robomimic_actions import DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, action_spec
 from robomimic_can_bar_eval import ChunkPolicy, checked_bar_run, load_bar_models
-from robomimic_can_replay import CAMERAS, PROPRIO, SQUARE_ROOT, lock_output, sha256, source_metadata, write_json
+from robomimic_can_replay import CAMERAS, PROPRIO, SQUARE_ROOT, TASK_ENVS, lock_output, sha256, source_metadata, write_json
 from robomimic_square_tree import checked_tree_run, load_tree_policy
 
 
@@ -66,15 +66,18 @@ def checked_selection(runs, reports):
 def observation_bank(dataset, base):
     import h5py
 
+    task = base.get("task", "square")
+    if task not in TASK_ENVS:
+        raise SystemExit(f"Unsupported timing task: {task}")
     if sha256(dataset) != base["dataset_sha256"]:
-        raise SystemExit(f"{dataset}: expected the exact Square validation dataset from training")
+        raise SystemExit(f"{dataset}: expected the exact {task} validation dataset from training")
     demos = base["episode_splits"]["valid"]
     if len(demos) != 20 or len(set(demos)) != 20:
         raise SystemExit("Expected 20 distinct validation demonstrations")
     keys = (*PROPRIO, *(f"{camera}_image" for camera in CAMERAS))
     bank = []
     with h5py.File(dataset, "r") as source:
-        source_metadata(source, "square")
+        source_metadata(source, task)
         for demo in demos:
             episode = source["data"][demo]
             last = len(episode["actions"]) - EXECUTE
