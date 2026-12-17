@@ -6,20 +6,22 @@ from pathlib import Path
 
 import numpy as np
 
+from robomimic_actions import EXECUTE, HORIZON, action_spec
 from robomimic_can_replay import sha256, write_json
+from robomimic_tasks import TASKS
 
 
 def read(path):
     return json.loads(path.read_text())
 
 
-def named(values):
+def named(values, convert=Path):
     items = {}
     for value in values:
         name, sep, path = value.partition("=")
         if not sep or not name or not path or name in items:
-            raise ValueError(f"Expected a unique label=path, received {value}")
-        items[name] = Path(path)
+            raise ValueError(f"Expected a unique label=value, received {value}")
+        items[name] = convert(path)
     return items
 
 
@@ -35,6 +37,29 @@ def checkpoint(path):
                 seed=m["seed"], task=m["task"], mode=m.get("architecture", m.get("mode", "fullbar")))
 
 
+def policy_contract(plan):
+    spec = action_spec(plan)
+    mode = plan.get("policy_mode", "fullbar")
+    return dict(architecture=plan.get("architecture", "fullbar" if mode == "fullbar" else "k26"),
+                policy_mode=mode, exit_depth=plan.get("exit_depth"), execute=plan.get("execute", spec.execute),
+                plan_horizon=plan.get("plan_horizon", spec.horizon),
+                temporal_ensemble=plan.get("temporal_ensemble", False))
+
+
+def freeze_arm(path, exit_depth):
+    entry, m = checkpoint(path), read(path)
+    arch = m.get("architecture", "")
+    contract = policy_contract(dict(m, policy_mode=m.get("policy_mode", m.get("mode", "fullbar"))))
+    if arch.startswith("k34_"):
+        if exit_depth is None or exit_depth not in m.get("depths", (8, 16, 24)):
+            raise ValueError(f"{path}: select a trained K-34 exit with --exit-depth LABEL=DEPTH")
+        contract.update(exit_depth=exit_depth, policy_mode=m.get("mode", "parents_attn24"),
+                        execute=m.get("execute", EXECUTE), plan_horizon=HORIZON)
+    elif exit_depth is not None:
+        raise ValueError(f"{path}: this policy does not have selectable exits")
+    return dict(entry, policy=contract, episode_horizon=TASKS[entry["task"]].horizon)
+
+
 def episodes(path):
     r = read(path)
     rows, p = r["episodes"], r["plan"]
@@ -43,11 +68,17 @@ def episodes(path):
     if (r["status"] != "completed" or not rows or p["seeds"] != seeds or len(set(seeds)) != len(rows)
             or len(set(states)) != len(rows) or any(e["success"] not in (0, 1) for e in rows)):
         raise ValueError(f"{path}: incomplete or invalid rollout")
+    if any("first_success_step" in row and row["first_success_step"] != (row["steps"] if row["success"] else None)
+           for row in rows):
+        raise ValueError(f"{path}: first success disagrees with the terminal outcome")
     return p, rows
 
 
 def freeze(args):
-    arms = {key: checkpoint(path) for key, path in named(args.arm).items()}
+    paths, exits = named(args.arm), named(args.exit_depth, int)
+    if not exits.keys() <= paths.keys():
+        raise ValueError("Unknown arm in --exit-depth")
+    arms = {key: freeze_arm(path, exits.get(key)) for key, path in paths.items()}
     if len({a["task"] for a in arms.values()}) != 1 or args.count <= 0:
         raise ValueError("Freeze a nonempty bank for a single task")
     seeds = list(range(args.seed_start, args.seed_start + args.count))
@@ -108,9 +139,12 @@ def analyze(args):
         if pinned or paths.keys() != frozen["arms"].keys():
             raise ValueError("Report labels must match the frozen plan")
         pinned = frozen["arms"]
+        if any("policy" not in entry or "episode_horizon" not in entry for entry in pinned.values()):
+            raise ValueError("The frozen plan predates policy pinning. Freeze the intended configuration before inspecting confirmation.")
     if not set(pinned).issubset(paths) or not set(times).issubset(paths):
         raise ValueError("Unknown arm")
     data, inventory, records = {}, [], []
+    at700 = {}
     bank = protocol = None
     for label, path in paths.items():
         p, rows = episodes(path)
@@ -127,6 +161,8 @@ def analyze(args):
         entry = pinned.get(label, {})
         if entry and (p["train_sha256"] != entry["train_sha256"] or weights != entry["weights_sha256"]):
             raise ValueError(f"{path}: checkpoint differs from pinned entry")
+        if frozen and (policy_contract(p) != entry["policy"] or p["horizon"] != entry["episode_horizon"]):
+            raise ValueError(f"{path}: rollout policy differs from the frozen architecture, exit or execution settings")
         data[label] = np.array([r["success"] for r in rows], dtype=int)
         row = dict(arm=label, step=entry.get("step"), seed=entry.get("seed"), mode=p.get("policy_mode", "fullbar"),
                    depth=p.get("exit_depth"), successes=int(data[label].sum()), episodes=len(rows),
@@ -134,6 +170,9 @@ def analyze(args):
                    train_sha256=p["train_sha256"], weights_sha256=weights)
         if label in times:
             row.update(timing(times[label], weights, row["depth"]))
+        if entry.get("task") == "tool_hang" and p["horizon"] == 800:
+            at700[label] = np.array([bool(e["success"]) and e["steps"] <= 700 for e in rows], dtype=int)
+            row.update(successes_at_700=int(at700[label].sum()), sr_at_700=100 * float(at700[label].mean()))
         inventory.append(row)
         records.extend(dict(arm=label, task=entry.get("task"), training_seed=row["seed"],
                             checkpoint_step=row["step"], depth=row["depth"],
@@ -145,10 +184,16 @@ def analyze(args):
         f"{name}:{next(iter(paths))}" for name in list(paths)[1:]
     ]
     for spec in requested:
-        a, b = (data[label] for label in spec.split(":"))
+        left, right = spec.split(":")
+        a, b = data[left], data[right]
         pairs.append(dict(contrast=spec, n=len(bank), sr_left_pp=100 * a.mean(), sr_right_pp=100 * b.mean(),
                           both_success=int((a & b).sum()), both_failure=int(((1 - a) & (1 - b)).sum()),
                           **summarize_diff(a - b, draws)))
+        if left in at700 and right in at700:
+            a, b = at700[left], at700[right]
+            pairs.append(dict(contrast=f"{spec} @700", n=len(bank), sr_left_pp=100 * a.mean(),
+                              sr_right_pp=100 * b.mean(), both_success=int((a & b).sum()),
+                              both_failure=int(((1 - a) & (1 - b)).sum()), **summarize_diff(a - b, draws)))
     if args.interaction:
         a, b, c, d = (data[key] for key in args.interaction)
         pairs.append(dict(contrast=" - ".join(("joint gain tree", "joint gain flat")),
@@ -172,6 +217,10 @@ def analyze(args):
              "|---|---:|---:|---:|---:|"]
     lines.extend(f'| {r["arm"]} | {r["successes"]}/{r["episodes"]} | {r["sr"]:.2f}% | '
                  f'{r.get("latency_p50_ms", "—")} | {r.get("latency_p95_ms", "—")} |' for r in inventory)
+    if at700:
+        lines.extend(("", "| Tool Hang policy | SR@700 | SR@800 |", "|---|---:|---:|"))
+        lines.extend(f'| {r["arm"]} | {r["sr_at_700"]:.2f}% | {r["sr"]:.2f}% |'
+                     for r in inventory if r["arm"] in at700)
     lines.extend(("", "| Contrast | ΔSR (pp) | 95% paired CI | W/L |", "|---|---:|---:|---:|"))
     lines.extend(f'| {r["contrast"]} | {r["delta_pp"]:+.2f} | [{r["ci95_pp"][0]:+.2f}, '
                  f'{r["ci95_pp"][1]:+.2f}] | {r["wins"]}/{r["losses"]} |' for r in pairs)
@@ -236,6 +285,7 @@ if __name__ == "__main__":
     freeze_cli.add_argument("--seed-start", type=int, required=True)
     freeze_cli.add_argument("--count", type=int, default=256)
     freeze_cli.add_argument("--exclude", type=Path, action="append", default=[])
+    freeze_cli.add_argument("--exit-depth", action="append", default=[], metavar="LABEL=DEPTH")
     analysis = modes.add_parser("analyze")
     analysis.set_defaults(run_command=analyze)
     analysis.add_argument("--train", action="append", default=[])

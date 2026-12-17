@@ -104,7 +104,7 @@ confirm() {
     call robomimic_measurements freeze --seed-start "$confirm_seeds" --count 256 \
       --exclude "$bar_checkpoint/replay_dev32.json" --pair tree:flat --pair tree:bar \
       --arm "bar=$bar_checkpoint/train.json" --arm "tree=$root/tree/k34/train.json" \
-      --arm "flat=$root/flat/k34/train.json" --out "$out/plan.json"
+      --arm "flat=$root/flat/k34/train.json" --exit-depth tree=24 --exit-depth flat=24 --out "$out/plan.json"
   fi
   if ! status "$out/bar.json"; then
     call robomimic_can_bar_eval --run "$bar_checkpoint" --seed-start "$confirm_seeds" --count 256 --device "$dev" --out "$out/bar.json"

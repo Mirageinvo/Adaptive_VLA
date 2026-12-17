@@ -1,6 +1,5 @@
 """Freeze LIBERO-Long dev choices and compare paired outcomes."""
 import argparse
-import csv
 import json
 import math
 from pathlib import Path
@@ -9,6 +8,10 @@ import numpy as np
 
 from smolvla_eval import compatible_env, identity
 from smolvla_prepare import digest, immutable, read, sha
+
+
+DEV_STEPS = (4000, 8000, 12000, 16000, 20000, 24000, 28000, 30000)
+FULL_ADAPTATIONS = ("tree16", "flat16", "fm10_adapt")
 
 
 def contrast(a, b, tasks):
@@ -45,6 +48,12 @@ def shared_adaptation(recipe):
     return {**recipe, "continuation": {k: parent[k] for k in ("step", "batches")} if parent else None}
 
 
+def common_recipe(left, right):
+    return {k: v for k, v in shared_adaptation(left).items() if k != "shared_init"} == {
+        k: v for k, v in shared_adaptation(right).items() if k != "shared_init"
+    }
+
+
 def checked(paths, bank, selection, *, by_step=False):
     split = "confirm" if selection else "dev"
     records = {}
@@ -79,11 +88,60 @@ def checked(paths, bank, selection, *, by_step=False):
     return records, env, keys
 
 
+def best_candidates(paths, bank):
+    runs, env, keys = checked(paths, bank, None, by_step=True)
+    if len(keys) != 100:
+        raise ValueError("Checkpoint selection requires the complete dev100 bank")
+    by_signature = {report_name(read(path)["plan"]["policy"], True): path for path in paths}
+    grids = {name: {} for name in FULL_ADAPTATIONS}
+    for key, (sig, outcomes, checksum) in runs.items():
+        arm, recipe = arm_name(sig), sig.get("adaptation", {})
+        step = recipe.get("step")
+        if (arm not in grids or step not in DEV_STEPS or step in grids[arm] or recipe.get("overfit")
+                or recipe.get("steps") != (4000 if step == 4000 else 30000)):
+            raise ValueError("Expected one non-overfit full-depth candidate per arm and dev checkpoint")
+        grids[arm][step] = dict(policy=sig, successes=sum(outcomes), sha256=checksum,
+                                path=str(by_signature[key]), step=step)
+    for name, grid in grids.items():
+        if sorted(grid) != list(DEV_STEPS):
+            raise ValueError(f"{name}: incomplete checkpoint selection grid")
+        base = grid[4000]["policy"]
+        for step in DEV_STEPS[1:]:
+            recipe = grid[step]["policy"]["adaptation"]
+            origin = recipe.get("continuation", {})
+            if (origin.get("weights") != base["weights"] or origin.get("step") != 4000
+                    or origin.get("batches") != base["adaptation"]["applied"]):
+                raise ValueError(f"{name}: candidate is from a different 4k parent")
+    for step in DEV_STEPS:
+        tree, flat, fm = (grids[name][step]["policy"]["adaptation"] for name in FULL_ADAPTATIONS)
+        if shared_adaptation(tree) != shared_adaptation(flat) or not common_recipe(tree, fm):
+            raise ValueError(f"Different training recipes at step {step}")
+    best = {name: min(grid.values(), key=lambda row: (-row["successes"], row["step"]))
+            for name, grid in grids.items()}
+    return best, grids, env, keys
+
+
+def table_comparisons(runs, tasks, arms):
+    left = "tree16" if "tree16" in arms else "fm10"
+    pairs = {name: contrast(runs[arms[left]][1], runs[key][1], tasks) for name, key in arms.items() if name != left}
+    if "flat16" in pairs and "fm10" in pairs:
+        low, high = sorted(("flat16", "fm10"), key=lambda k: pairs[k]["p_exact"])
+        pairs[low]["holm"] = min(1., 2 * pairs[low]["p_exact"])
+        pairs[high]["holm"] = max(pairs[low]["holm"], pairs[high]["p_exact"])
+        pairs["fm10"]["lower_gt_minus3"] = pairs["fm10"]["ci95_pp"][0] > -3
+    return left, pairs
+
+
 def analyze(a):
     bank = read(a.bank)
     selection = read(a.selection) if a.selection else None
     by_step = getattr(a, "by_step", False)
-    runs, env, keys = checked(a.reports, bank, selection, by_step=by_step)
+    if getattr(a, "select_best", False):
+        best, grids, _, _ = best_candidates(a.reports, bank)
+        return dict(bank_sha256=digest(bank), rule="max dev100 successes, then earliest checkpoint",
+                    selected=best, grid={name: {str(step): row for step, row in g.items()} for name, g in grids.items()})
+    groups = selection.get("groups") if selection else None
+    runs, env, keys = checked(a.reports, bank, selection, by_step=by_step or bool(groups))
     n = len(keys)
     tasks = [k[0] for k in keys]
     stats = {k:dict(sr=sum(v)/n, successes=sum(v), sha256=checksum, policy=sig,
@@ -103,11 +161,8 @@ def analyze(a):
                 same_depth = sig["depth"] == ref["depth"]
                 own_4k = step and step > 4000 and ref_step == 4000 and arm_name(sig) == arm_name(ref)
                 equal_budget = step and step == ref_step and sig["architecture"] == "tree" and ref_name != name and same_depth
-                if equal_budget:
-                    left = shared_adaptation(sig["adaptation"])
-                    right = shared_adaptation(ref["adaptation"])
-                    if any(left[key] != right[key] for key in left if key != "shared_init"):
-                        raise ValueError("Different training recipes for a matched budget")
+                if equal_budget and not common_recipe(sig["adaptation"], ref["adaptation"]):
+                    raise ValueError("Different training recipes for a matched budget")
                 if own_4k or equal_budget:
                     pairs[f"{name} - {ref_name}"] = contrast(outcomes, reference, tasks)
         return dict(n=n, results=stats, comparisons=pairs)
@@ -160,22 +215,51 @@ def analyze(a):
                 chosen.extend(runs[f"{arch}{best_depth}"][0] for arch in ("tree", "flat"))
         if getattr(a, "fast_adapt", False):
             chosen.append(runs["fm1_adapt"][0])
-        return dict(policies=chosen, dev=stats, fast=best, within_margin=bool(eligible), budget=budget,
-                    timing=sha(paths[0]), timings=[sha(p) for p in paths], environment=env,
-                    timing_environment=timings[0]["environment"], dev_states=[[k[0],k[4]] for k in keys],
-                    criterion=dict(noninferiority_lower_gt_pp=-3., draws=20000, seed=42, correction="Holm"))
+        result = dict(policies=chosen, dev=stats, fast=best, within_margin=bool(eligible), budget=budget,
+                      timing=sha(paths[0]), timings=[sha(p) for p in paths], environment=env,
+                      timing_environment=timings[0]["environment"], dev_states=[[k[0],k[4]] for k in keys],
+                      criterion=dict(noninferiority_lower_gt_pp=-3., draws=20000, seed=42, correction="Holm"))
+        grid_paths = getattr(a, "best_grid", None)
+        if grid_paths:
+            if budget != 30000:
+                raise ValueError("Joint confirmation requires the 30k fixed budget")
+            best_arms, grid, grid_env, grid_keys = best_candidates(grid_paths, bank)
+            if not compatible_env(env, grid_env) or keys != grid_keys or any(
+                    grid[name][budget]["policy"] != runs[name][0] or grid[name][budget]["sha256"] != runs[name][2]
+                    for name in FULL_ADAPTATIONS):
+                raise ValueError("Best-checkpoint selection and fixed-budget reports differ")
+            best_groups = {name: runs[name][0] for name in ("fm10", best)}
+            result["groups"] = {"fixed_budget": {arm_name(sig): sig for sig in chosen.copy()},
+                                "best_dev100": best_groups}
+            result["best_grid"] = {name: {str(step): row for step, row in g.items()} for name, g in grid.items()}
+            result["best_rule"] = "max dev100 successes, then earliest checkpoint"
+            for name, entry in best_arms.items():
+                sig = entry["policy"]
+                best_groups[name] = sig
+                if sig in chosen:
+                    continue
+                match = [r for timing in timings for r in timing["results"]
+                         if r["policy"] == sig and r["report"] == entry["sha256"]]
+                if len(match) != 1:
+                    raise ValueError(f"Missing or duplicated timing for selected {name} step {entry['step']}")
+                chosen.append(sig)
+                stats[report_name(sig, True)] = dict(entry, plan_ms=match[0]["plan_ms"], ten_ms=match[0]["ten_ms"])
+        return result
     if selection:
         for result in stats.values():
             timing = next((r for r in selection["dev"].values() if r["policy"] == result["policy"]), None)
             if timing:
                 result.update(plan_ms=timing["plan_ms"], ten_ms=timing["ten_ms"])
-    left = "tree16" if "tree16" in runs else "fm10"
-    pairs = {k:contrast(runs[left][1], v[1], tasks) for k,v in runs.items() if k != left}
-    if "flat16" in pairs and "fm10" in pairs:
-        low, high = sorted(("flat16","fm10"), key=lambda k:pairs[k]["p_exact"])
-        pairs[low]["holm"] = min(1., 2*pairs[low]["p_exact"])
-        pairs[high]["holm"] = max(pairs[low]["holm"], pairs[high]["p_exact"])
-        pairs["fm10"]["lower_gt_minus3"] = pairs["fm10"]["ci95_pp"][0] > -3
+    if groups:
+        tables = {}
+        for group, signatures in groups.items():
+            arms = {name: report_name(sig, True) for name, sig in signatures.items()}
+            left, pairs = table_comparisons(runs, tasks, arms)
+            tables[group] = dict(left=left, comparisons=pairs, results={name: stats[key] for name, key in arms.items()})
+        return dict(n=n, results=stats, comparisons={f"{group}/{name}": row for group, table in tables.items()
+                                                     for name, row in table["comparisons"].items()},
+                    confirm=True, tables=tables)
+    left, pairs = table_comparisons(runs, tasks, {name: name for name in runs})
     return dict(n=n, results=stats, left=left, comparisons=pairs, confirm=bool(selection))
 
 
@@ -206,6 +290,14 @@ def export(args, data):
                               p50_ms=latency.get("p50"), p95_ms=latency.get("p95")))
         lines.append(f"| {label} | {step} | {r['successes']}/{data['n']} | {100 * r['sr']:.2f}% | "
                      f"{latency.get('p50', '—')} | {latency.get('p95', '—')} |")
+    for group, table in data.get("tables", {}).items():
+        lines.extend(("", f"## {group.replace('_', ' ').title()}", "",
+                      "| Policy | Updates | Successes | SR | Plan p50 | Plan p95 |", "|---|---:|---:|---:|---:|---:|"))
+        for label, row in table["results"].items():
+            step = row["policy"].get("adaptation", {}).get("step", 0)
+            ms = row.get("plan_ms", {})
+            lines.append(f"| {label} | {step} | {row['successes']}/{data['n']} | {100 * row['sr']:.2f}% | "
+                         f"{ms.get('p50', '—')} | {ms.get('p95', '—')} |")
     (out / "results.md").write_text("\n".join(lines) + "\n")
     save_csv(out / "inventory.csv", inventory)
     save_csv(out / "paired.csv", [dict(contrast=k, **v) for k, v in data["comparisons"].items()])
@@ -214,7 +306,7 @@ def export(args, data):
             result = read(path)
             sig = result["plan"]["policy"]
             for row in result["episodes"]:
-                output.write(json.dumps(dict(policy=report_name(sig, args.by_step),
+                output.write(json.dumps(dict(policy=report_name(sig, args.by_step or bool(plan.get("groups"))),
                                              weights_sha256=sig["weights"], **row)) + "\n")
     if timings:
         write(out / "latency.json", {str(path): t for path, t in zip(timing_paths, timings)})
@@ -227,6 +319,8 @@ if __name__ == "__main__":
     p.add_argument("--timing", type=Path, nargs="+")
     p.add_argument("--budget", type=int, choices=(4000,30000), default=4000)
     p.add_argument("--by-step", action="store_true")
+    p.add_argument("--select-best", action="store_true")
+    p.add_argument("--best-grid", type=Path, nargs="+")
     p.add_argument("--fast-adapt", action="store_true")
     p.add_argument("--selection", type=Path)
     p.add_argument("--freeze", action="store_true")

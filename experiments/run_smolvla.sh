@@ -17,6 +17,20 @@ export TOKENIZERS_PARALLELISM=false
 args=(--prepared "$out" --device "$device")
 evaluate() { "$py" -u experiments/smolvla_eval.py "${args[@]}" "$@"; }
 fit() { "$py" -u experiments/smolvla_train.py "${args[@]}" "$@"; }
+timing_call() {
+    local report=$1 extra=()
+    shift
+    if [[ -n ${SMOLVLA_TIMING_REFERENCE:-} ]]; then extra=(--reference-plans "$SMOLVLA_TIMING_REFERENCE"); fi
+    "$py" -u experiments/smolvla_latency.py "${args[@]}" --frames "$data/frames" --out "$report" "${extra[@]}" "$@"
+}
+dev_grid() {
+    local step padded
+    grid=()
+    for step in 4000 8000 12000 16000 20000 24000 28000 30000; do
+      printf -v padded '%06d' "$step"
+      grid+=("$out"/{tree,flat,fm}_"$padded".json)
+    done
+}
 continue_fit() {
     local mode=$1
     shift
@@ -135,6 +149,13 @@ PYTHON
     for step in "${steps[@]}"; do
       printf -v padded '%06d' "$step"
       snapshot=$data/${mode}_30k/step_$padded.pt
+      if (( ${SMOLVLA_WAIT_SECONDS:-0} > 0 )); then
+        deadline=$((SECONDS + SMOLVLA_WAIT_SECONDS))
+        until [[ -s $snapshot && -s ${snapshot%.pt}.json ]]; do
+          if (( SECONDS >= deadline )); then printf 'Checkpoint unavailable: %s\n' "$snapshot" >&2; exit 1; fi
+          sleep 10
+        done
+      fi
       evaluate --checkpoint "$snapshot" --reference "$out/fm10.json" \
         --count 100 --out "$out/${mode}_$padded.json"
       if [[ $mode != fm && $step =~ ^(12000|24000|30000)$ ]]; then
@@ -154,18 +175,58 @@ PYTHON
     done
     "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --by-step \
       --reports "${reports[@]}" --out "$out/dev_curve_$padded.json" ;;
- timing|timing-early|timing30)
+ timing-reference)
+    "$py" -u experiments/smolvla_latency.py "${args[@]}" --frames "$data/frames" \
+      --out "$out/fm10_timing_reference.json" --reports "$out/fm10.json" --write-reference ;;
+ timing30)
+    anchor=$out/fm10.json
+    if [[ ! -f $out/timing30_native.json ]]; then
+      timing_call "$out/timing30_native.json" --reports "$anchor" "$out"/fm{5,2,1}.json
+    fi
+    for mode in tree flat fm; do
+      if [[ -f $out/timing30_${mode}.json ]]; then continue; fi
+      reports=("$anchor" "$out/${mode}_030000.json")
+      if [[ $mode != fm ]]; then
+        reports+=("$out"/"${mode}_030000_early"{6,10}.json)
+      fi
+      timing_call "$out/timing30_${mode}.json" --reports "${reports[@]}" \
+        --checkpoint "$data/${mode}_30k/step_030000.pt"
+    done ;;
+ timing-adapted)
+    timing_call "$out/timing30_adapted_fast.json" --reports "$out/fm10.json" "$out/fm1_adapt_030000.json" \
+      --checkpoint "$data/fm_30k/step_030000.pt" ;;
+ select-best)
+    dev_grid
+    "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --reports "${grid[@]}" \
+      --select-best --out "$out/selection_best_dev.json" ;;
+ timing-best)
+    selected=$("$py" - "$out/selection_best_dev.json" <<'PY'
+import json, sys
+selection = json.load(open(sys.argv[1]))
+for name, mode in (("tree16", "tree"), ("flat16", "flat"), ("fm10_adapt", "fm")):
+    row = selection["selected"][name]
+    if row["step"] != 30000:
+        print(mode, row["step"], row["path"], sep="\t")
+PY
+)
+    if [[ -z $selected || -f $out/timing30_best.json ]]; then exit 0; fi
+    reports=("$out/fm10.json")
+    weights=()
+    while IFS=$'\t' read -r mode step report; do
+      printf -v padded '%06d' "$step"
+      phase=${mode}_30k
+      if [[ $step == 4000 ]]; then phase=$mode; fi
+      reports+=("$report")
+      weights+=(--checkpoint "$data/$phase/step_$padded.pt")
+    done <<< "$selected"
+    timing_call "$out/timing30_best.json" --reports "${reports[@]}" "${weights[@]}" ;;
+ timing|timing-early)
     reports=("$out"/fm{10,5,2,1}.json)
     weights=()
     name=timing
     if [[ $stage == timing-early ]]; then reports=("$out/fm10.json"); fi
     for mode in tree flat fm; do
       case "$stage" in
-        timing30)
-          name=timing30
-          reports+=("$out/${mode}_030000.json")
-          weights+=(--checkpoint "$data/${mode}_30k/step_030000.pt")
-          if [[ $mode != fm ]]; then reports+=("$out"/"${mode}_030000_early"{6,10}.json); fi ;;
         timing-early)
           name=timing_early
           if [[ $mode == fm ]]; then continue; fi
@@ -176,9 +237,7 @@ PYTHON
           weights+=(--checkpoint "$data/$mode/step_004000.pt") ;;
       esac
     done
-    if [[ $stage == timing30 && -f "$out/fm1_adapt_030000.json" ]]; then reports+=("$out/fm1_adapt_030000.json"); fi
-    "$py" experiments/smolvla_latency.py "${args[@]}" --frames "$data/frames" --out "$out/$name.json" \
-      --reports "${reports[@]}" "${weights[@]}" ;;
+    timing_call "$out/$name.json" --reports "${reports[@]}" "${weights[@]}" ;;
  freeze)
     budget=${3:-30000}
     extra=()
@@ -187,10 +246,13 @@ PYTHON
       30000)
         selection=$out/selection_30k.json
         reports=("$out"/{tree,flat,fm}_030000.json "$out"/{tree,flat}_030000_early{6,10}.json)
-        timing=("$out/timing30.json")
-        extra+=(--early)
+        timing=("$out"/timing30_{native,tree,flat,fm}.json)
+        if [[ -f $out/timing30_best.json ]]; then timing+=("$out/timing30_best.json"); fi
+        dev_grid
+        extra+=(--early --best-grid "${grid[@]}")
         if [[ ${CONFIRM_FAST_ADAPT:-0} == 1 ]]; then
             reports+=("$out/fm1_adapt_030000.json")
+            timing+=("$out/timing30_adapted_fast.json")
             extra+=(--fast-adapt)
         fi ;;
       4000)

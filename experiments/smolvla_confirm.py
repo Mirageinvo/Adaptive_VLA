@@ -4,7 +4,7 @@ from pathlib import Path
 import subprocess
 import sys
 
-from smolvla_analyze import arm_name
+from smolvla_analyze import arm_name, report_name
 from smolvla_prepare import read, sha
 
 
@@ -31,7 +31,7 @@ def main():
             raise ValueError("Frozen checkpoint changed")
     reports = []
     for sig in policies:
-        name = arm_name(sig)
+        name = report_name(sig, bool(selection.get("groups")))
         path = output / f"{name}.json"
         command = [sys.executable, "-u", "experiments/smolvla_eval.py", "--prepared", str(args.reports),
                    "--device", args.device, "--split", "confirm", "--selection", str(selection_file),
@@ -42,9 +42,11 @@ def main():
             command.extend(("--reference", str(reports[0])))
         subprocess.run(command, check=True)
         reports.append(path)
-    subprocess.run([sys.executable, "experiments/smolvla_analyze.py",
-                    "--bank", str(args.reports / "bank.json"), "--selection", str(selection_file),
-                    "--out", str(output / "summary.json"), "--reports", *map(str, reports)], check=True)
+    command = [sys.executable, "experiments/smolvla_analyze.py", "--bank", str(args.reports / "bank.json"),
+               "--selection", str(selection_file), "--out", str(output / "summary.json"), "--reports", *map(str, reports)]
+    if not (output / "tables").exists():
+        command.extend(("--artifacts", str(output / "tables")))
+    subprocess.run(command, check=True)
 
 
 if __name__ == "__main__":

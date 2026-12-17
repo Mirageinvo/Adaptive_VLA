@@ -16,6 +16,25 @@ from smolvla_prepare import H, ROOT, digest, immutable, read, sha, sources, writ
 from smolvla_tree import DEPTHS, Temporal
 
 
+# The only change to the 6feee5a training loop is its completed-stop guard.
+PRE_STOP_GUARD_CODE = "fb40c7ecf179b2d61416d9591bb3d94fcc7a8a1480591c5ab78c2c0f374ee0ac"
+STOP_GUARD_SOURCE = "a11551c39cee17c323931c4eb64db1094da7a3848432b91d414687be926a4ff1"
+
+
+def resume_environment(previous, current):
+    if {**previous, "commit": None} == {**current, "commit": None}:
+        return True
+    if digest(previous.get("code")) != PRE_STOP_GUARD_CODE:
+        return False
+    source = Path(__file__).read_text().replace(f'"{STOP_GUARD_SOURCE}"', '""', 1)
+    if digest(source) != STOP_GUARD_SOURCE:
+        return False
+    ignored = {"smolvla_train.py", "smolvla_latency.py", "smolvla_analyze.py", "smolvla_confirm.py"}
+    def contract(env):
+        return {**env, "commit": None, "code": {name: value for name, value in env["code"].items() if name not in ignored}}
+    return contract(previous) == contract(current)
+
+
 def schedule(split, steps, seed):
     rng = np.random.default_rng(seed)
     indexes = [np.concatenate([np.arange(e["start"], e["start"] + e["length"]) for e in g["train"]])
@@ -290,7 +309,7 @@ def train(a):
     current_commit = plan["environment"]["commit"]
     if plan_path.exists():
         previous = read(plan_path)
-        if {**plan["environment"], "commit": None} == {**previous["environment"], "commit": None}:
+        if resume_environment(previous["environment"], plan["environment"]):
             plan["environment"] = previous["environment"]
     immutable(plan_path, plan)
     scaler = torch.amp.GradScaler("cuda", enabled=a.precision == "fp16")
@@ -301,6 +320,9 @@ def train(a):
         if state["plan"] != plan or state["applied"] != digest(schedule_rows[:state["step"]]):
             raise ValueError("Resume plan changed")
         start, history, skipped = state["step"], state["history"], state["skipped"]
+        if start >= (a.stop_at or a.steps):
+            print(f"Already reached step {start}", flush=True)
+            return
         copy_weights(params, state["weights"])
         opt = optimizer(new, expert, start <= a.warm)
         opt.load_state_dict(state["optimizer"])

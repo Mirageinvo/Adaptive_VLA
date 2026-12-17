@@ -66,6 +66,7 @@ case "$stage" in
       call robomimic_measurements freeze --seed-start "$start" --count "$count" "${exclusions[@]}" \
         --arm "tree101=$square_tree101/train.json" --arm "flat101=$square_flat101/train.json" \
         --arm "tree$seed=$replica/seed$seed/tree/k34/train.json" --arm "flat$seed=$replica/seed$seed/flat/k34/train.json" \
+        --exit-depth tree101=24 --exit-depth flat101=24 --exit-depth "tree$seed=24" --exit-depth "flat$seed=24" \
         --pair tree101:flat101 --pair "tree$seed:flat$seed" --out "$out/plan.json"
     fi
     reports=()

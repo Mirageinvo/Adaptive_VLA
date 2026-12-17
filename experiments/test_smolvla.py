@@ -3,6 +3,7 @@ import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -11,15 +12,17 @@ from torch import nn
 import k21_tree
 import k26_model
 import k34_model
+import robomimic_measurements
 from robomimic_square_diversity import capture_live, diversity
 from robomimic_square_factorial import estimates
 from robomimic_square_tree_exits import (ExitPolicy, check_initial_outputs, compatible_sources, source_hashes,
                                          PRE_FLAT_SHA256, PRE_TASK_REGISTRY_TREE_SHA256)
-from smolvla_analyze import analyze, contrast, checked
+from smolvla_analyze import DEV_STEPS, analyze, contrast, checked, report_name
 from smolvla_eval import compatible_env, match_start_frames, save_start_frame
 from smolvla_inputs import canonical_state, camera_distances
 from smolvla_prepare import array_hash, sha
-from smolvla_train import validation
+from smolvla_latency import plan_agreement
+from smolvla_train import train, validation
 from smolvla_prepare import bank, make_split, digest, write
 from smolvla_train import objective, schedule, window
 from smolvla_tree import Temporal, children, roots
@@ -78,6 +81,80 @@ class Protocol(unittest.TestCase):
         a = np.array([1,0,1,0])
         self.assertEqual(estimates(dict(tree_joint=a,tree_only=1-a,flat_joint=a,flat_only=1-a))
                          ["interaction"]["ci95_pp"],[0.,0.])
+
+    def test_already_completed_smoke(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            prepared = root / "prepared"
+            write(prepared / "sources.json", {})
+            write(prepared / "split.json", {})
+            (root / "resume.pt").touch()
+            rows = [[0]] * 30000
+            saved = dict(step=4010, history=[], skipped=0, applied=digest(rows[:4010]))
+
+            def save_plan(path, plan):
+                if path.name == "plan.json":
+                    saved["plan"] = plan
+
+            a = SimpleNamespace(root=root, out=root, prepared=prepared, device="cuda:0", seed=101,
+                                mode="fm", steps=30000, warm=0, micro=2, overfit=False, precision="fp32",
+                                continue_from=None, stop_at=4005)
+            with (patch("torch.cuda.set_device"), patch("torch.load", return_value=saved),
+                  patch.multiple("smolvla_train", sources=lambda *_: {}, schedule=lambda *_: rows,
+                                 Windows=lambda *_: None, load=lambda *_: (nn.Linear(1, 1), None, None),
+                                 environment=lambda *_: {"commit": "test"}, groups=lambda *_: ({}, {}),
+                                 immutable=save_plan), patch("smolvla_train.optimizer") as optimizer):
+                train(a)
+                optimizer.assert_not_called()
+
+    def test_frozen_robomimic_policy_contract(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(arm=[], exit_depth=["tree=24", "flat=24"], count=4, seed_start=1,
+                                   exclude=[], out=root / "plan.json", pair=["tree:flat"])
+            reports = []
+            for label, mode in (("tree", "parents_attn24"), ("flat", "flat_attn24")):
+                run = root / label
+                run.mkdir()
+                weights = run / "weights.pt"
+                weights.write_text(label)
+                manifest = run / "train.json"
+                write(manifest, dict(status="completed", task="tool_hang", architecture=k34_model.ARCH[mode],
+                                     mode=mode, depths=[8,16,24], execute=8, weights=weights.name,
+                                     weights_sha256=sha(weights), step=4500, seed=101))
+                args.arm.append(f"{label}={manifest}")
+                p = dict(seeds=list(range(1,5)), horizon=800, checkpoint_sha256=sha(weights), train_sha256=sha(manifest),
+                         architecture=k34_model.ARCH[mode], policy_mode=mode, exit_depth=24, execute=8,
+                         plan_horizon=20, temporal_ensemble=False)
+                rows = [dict(seed=i, state_sha256=str(i), success=i < 4, steps=step,
+                             first_success_step=step if i < 4 else None)
+                        for i, step in enumerate((600,700,744,800), 1)]
+                replay = run / "depth_24.json"
+                write(replay, dict(status="completed", plan=p, episodes=rows))
+                reports.append(f"{label}={replay}")
+            robomimic_measurements.freeze(args)
+            a = SimpleNamespace(arm=reports, plan=args.out, train=[], timing=[], pair=[], interaction=None,
+                                seed_average=None, out=root/"analysis", plot=False)
+            robomimic_measurements.analyze(a)
+            self.assertIn("50.00% | 75.00%", (a.out/"results.md").read_text())
+            for name, value in (("exit_depth", 8), ("architecture", "wrong"), ("policy_mode", "wrong"),
+                                ("execute", 4), ("plan_horizon", 8), ("temporal_ensemble", True)):
+                write(replay, dict(status="completed", plan={**p, name:value}, episodes=rows))
+                with self.subTest(field=name), self.assertRaises(ValueError):
+                    robomimic_measurements.analyze(a)
+
+    def test_cross_gpu_plan_tolerance(self):
+        plan = np.ones((50,7), dtype=np.float32) * .1
+        other = plan.copy()
+        other[0, 0] += .001
+        self.assertTrue(plan_agreement(other, plan)["grip_sign_match"])
+        other[0, 0] += .003
+        with self.assertRaisesRegex(ValueError, "parity failed"):
+            plan_agreement(other, plan)
+        other = plan.copy()
+        plan[0, -1], other[0, -1] = .0001, -.0001
+        with self.assertRaisesRegex(ValueError, "grip_sign_match.*False"):
+            plan_agreement(other, plan)
 
     def test_start_frame_render_drift(self):
         row = dict(task_id=2, init_id=26, raw_init_sha256="init", env_seed=103026)
@@ -193,6 +270,60 @@ class Protocol(unittest.TestCase):
             args.reports.pop(3)
             with self.assertRaises(ValueError):
                 analyze(args)
+
+    def test_joint_fixed_and_best_confirmation(self):
+        env = dict(gpu="fixture")
+        data = bank([(str(i), str(i), np.arange(50)[:, None]) for i in range(10)])
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            args = SimpleNamespace(bank=root/"bank.json", reports=[], selection=None, freeze=True,
+                                   timing=[root/"timing.json"], early=False, budget=30000, best_grid=[])
+            write(args.bank, data)
+            timing = []
+
+            def report(sig, count, split="dev", selection=None):
+                rows = [dict(r, success=i < count, state_sha256=r["raw_init_sha256"],
+                             rgb_sha256=["a", "b"], proprio_sha256="c") for i,r in enumerate(data[split])]
+                path = root/f"{split}_{report_name(sig, True)}.json"
+                write(path, dict(status="completed", target=len(rows), episodes=rows,
+                                 plan=dict(policy=sig, environment=env, split=split, smoke=False, selection=selection)))
+                return path
+
+            def record_timing(sig, path):
+                timing.append(dict(report=sha(path), policy=sig, plan_ms=dict(p50=sig["steps"] or 1), ten_ms={}))
+
+            for steps in (10, 5, 2, 1):
+                sig = dict(architecture="fm", steps=steps, depth=16, weights="native", bank=digest(data))
+                path = report(sig, 50)
+                args.reports.append(path)
+                record_timing(sig, path)
+            best_steps = dict(tree=12000, flat=4000, fm=30000)
+            for step in DEV_STEPS:
+                for arch in best_steps:
+                    recipe = dict(steps=4000 if step == 4000 else 30000, step=step, overfit=False,
+                                  applied=f"batches_{step}", shared_init="fm" if arch == "fm" else "direct")
+                    if step > 4000:
+                        recipe["continuation"] = dict(weights=f"{arch}_4000", step=4000, batches="batches_4000")
+                    sig = dict(architecture=arch, steps=10 if arch == "fm" else None, depth=16,
+                               weights=f"{arch}_{step}", bank=digest(data), adaptation=recipe)
+                    path = report(sig, 70 if step == best_steps[arch] or (arch == "flat" and step == 12000) else 50)
+                    args.best_grid.append(path)
+                    if step == 30000:
+                        args.reports.append(path)
+                    if step in (30000, best_steps[arch]):
+                        record_timing(sig, path)
+            write(args.timing[0], dict(status="completed", environment=env, results=timing))
+            selection = analyze(args)
+            self.assertEqual(len(selection["policies"]), 7)
+            for label, step in (("tree16", 12000), ("flat16", 4000), ("fm10_adapt", 30000)):
+                self.assertEqual(selection["groups"]["best_dev100"][label]["adaptation"]["step"], step)
+            args.freeze, args.selection = False, root/"selection.json"
+            write(args.selection, selection)
+            args.reports = [report(sig, 170, "confirm", digest(selection)) for sig in selection["policies"]]
+            result = analyze(args)
+            self.assertEqual(result["n"], 300)
+            self.assertEqual(result["tables"]["fixed_budget"]["results"]["tree16"]["policy"]["adaptation"]["step"], 30000)
+            self.assertEqual(result["tables"]["best_dev100"]["results"]["tree16"]["policy"]["adaptation"]["step"], 12000)
 
     def test_windows(self):
         split = make_split([dict(task_id=i//10,episode=i,length=53,start=53*i) for i in range(100)])

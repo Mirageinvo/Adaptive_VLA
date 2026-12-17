@@ -235,6 +235,7 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
             result = rollout(policy, env, obs, plan["horizon"])
         signatures.add(signature)
         episode = dict(seed=seed, state_sha256=signature, chunk_ms=policy.chunk_ms,
+                       first_success_step=result["steps"] if result["success"] else None,
                        seconds=time.perf_counter() - episode_started, **result)
         if "success" in reference:
             episode["bc_success"] = reference["success"]
@@ -248,6 +249,10 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     report.update(status="completed", successes=successes, success_rate=successes / len(bank),
                   model_calls=len(latency),
                   chunk_ms_p50=float(np.median(latency)), chunk_ms_p95=float(np.percentile(latency, 95)))
+    if task_from_env(env_metadata) == "tool_hang" and plan["horizon"] == 800:
+        by_horizon = {limit: sum(row["success"] and row["steps"] <= limit for row in rows) for limit in (700, 800)}
+        report["success_by_horizon"] = {limit: dict(successes=count, success_rate=count / len(bank))
+                                        for limit, count in by_horizon.items()}
     if compare_bc:
         report.update(bc_successes=sum(row["bc_success"] for row in rows),
                       wins=sum(row["success"] and not row["bc_success"] for row in rows),
