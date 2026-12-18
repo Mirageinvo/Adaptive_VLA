@@ -7,7 +7,7 @@ from time import perf_counter_ns
 import numpy as np
 import torch
 
-from smolvla_eval import check_execution, compatible_env, environment
+from smolvla_eval import check_execution, compatible_env, environment, identity as start_identity
 from smolvla_policy import Policy, load
 from smolvla_prepare import H, R, ROOT, array_hash, digest, immutable, read, sha, sources, write
 
@@ -85,61 +85,56 @@ def audit(uuid):
 def plan_agreement(actual, expected):
     actual, expected = (np.asarray(x, dtype=np.float32) for x in (actual, expected))
     if any(x.shape != (H, 7) or not np.isfinite(x).all() for x in (actual, expected)):
-        raise ValueError("Invalid FM-10 parity plan")
+        raise ValueError("Invalid controller plan for parity")
     difference = actual - expected
     result = dict(max_abs=float(np.abs(difference).max()), rmse=float(np.sqrt(np.mean(difference**2))),
                   arm_rmse=float(np.sqrt(np.mean(difference[:, :6]**2))),
                   grip_sign_match=bool(np.array_equal(np.sign(actual[:, -1]), np.sign(expected[:, -1]))))
     if result["max_abs"] > MAX_COMMAND_ERROR or result["rmse"] > MAX_COMMAND_RMSE or not result["grip_sign_match"]:
-        raise ValueError(f"Cross-GPU FM-10 plan parity failed: {result}")
+        raise ValueError(f"Cross-GPU plan parity failed: {result}")
     return result
 
 
-def anchor_preflight(a, env, report, path, policy, observations):
+def policy_preflight(env, report, path, policy, observations, anchor, reference=None, *, export=False):
     reference_env = report["plan"]["environment"]
     same_environment = compatible_env(reference_env, env)
     indices = np.linspace(0, len(observations) - 1, PREFLIGHT_FRAGMENTS, dtype=int).tolist()
     identity = dict(report_sha256=sha(path), observation_sha256=digest([o[2] for o in observations]),
                     indices=indices)
-    for i, (_, _, meta) in enumerate(observations):
-        ep = report["episodes"][i]
-        if (ep["state_sha256"] != meta["state"] or ep["plan_hashes"][0] != meta["plan"]):
-            raise ValueError("The timing observations do not belong to the FM-10 rollout")
-    reference = None
+    for i, (start, _, meta) in enumerate(observations):
+        baseline, ep = anchor["episodes"][i], report["episodes"][i]
+        if (start_identity(ep) != start_identity(baseline) or baseline["state_sha256"] != meta["state"]
+                or baseline["plan_hashes"][0] != meta["plan"] or any(ep[k] != v for k, v in start.items())):
+            raise ValueError(f"{path}: timing observations and rollout starts differ")
     if not same_environment:
-        if not a.reference_plans:
-            raise ValueError("Export the ten FM-10 reference plans on the original GPU before cross-GPU timing")
-        reference = read(a.reference_plans)
+        if export:
+            raise ValueError(f"{path}: export reference plans on the rollout GPU")
+        if reference is None:
+            raise ValueError(f"{path}: export reference plans for this policy on its rollout GPU before cross-GPU timing")
         if (reference["identity"] != identity or not compatible_env(reference_env, reference["environment"])
                 or len(reference["plans"]) != len(indices)):
-            raise ValueError("FM-10 parity reference does not match the rollout or timing bank")
-    elif a.reference_plans:
-        raise ValueError("A numerical reference is only needed when timing in a different GPU environment")
+            raise ValueError(f"{path}: parity reference does not match the rollout or timing bank")
     plans, rows = [], []
     for j, i in enumerate(indices):
         row, raw, meta = observations[i]
         execution = check_execution(policy, raw[0], row)
         commands = policy.last
-        if execution["fm_steps"] != 10:
-            raise ValueError("Expected ten FM calls in the timing preflight")
-        if reference is not None:
+        expected_hash = report["episodes"][i]["plan_hashes"][0]
+        if not same_environment:
             expected = np.asarray(reference["plans"][j], dtype=np.float32)
-            if array_hash(expected) != meta["plan"]:
-                raise ValueError("Reference commands differ from the archived FM-10 plan hash")
+            if array_hash(expected) != expected_hash:
+                raise ValueError(f"{path}: reference commands differ from the archived plan hash")
             metrics = plan_agreement(commands, expected)
         else:
-            if execution["plan_sha256"] != meta["plan"]:
-                raise ValueError("FM-10 did not reproduce its archived plan on the source GPU")
+            if execution["plan_sha256"] != expected_hash:
+                raise ValueError(f"{path}: plan did not reproduce its hash on the rollout GPU")
             metrics = plan_agreement(commands, commands)
-            plans.append(commands.tolist())
-        rows.append(dict(fragment=i, fm_steps=execution["fm_steps"], **metrics))
-    if a.write_reference:
-        if not same_environment:
-            raise ValueError("Export reference plans on the original FM-10 GPU")
-        immutable(a.out, dict(identity=identity, environment=env, plans=plans, preflight=rows))
-    return dict(mode="bitwise" if same_environment else "numeric", metrics=rows,
-                max_abs_allowed=MAX_COMMAND_ERROR, rmse_allowed=MAX_COMMAND_RMSE,
-                reference_sha256=sha(a.reference_plans) if reference else None)
+            if export:
+                plans.append(commands.tolist())
+        rows.append(dict(fragment=i, **execution, **metrics))
+    preflight = dict(mode="bitwise" if same_environment else "numeric", metrics=rows,
+                     max_abs_allowed=MAX_COMMAND_ERROR, rmse_allowed=MAX_COMMAND_RMSE)
+    return preflight, dict(identity=identity, environment=env, plans=plans, preflight=rows) if export else None
 
 
 def main():
@@ -164,7 +159,10 @@ def main():
     bank = read(a.prepared/"bank.json")
     observations = [frames(a.frames, i, row) for i,row in enumerate(bank["dev"][:80])]
     models, data, audits = [], [], []
-    preflight = None
+    bundle = read(a.reference_plans) if a.reference_plans else {}
+    references = bundle.get("references", {bundle["identity"]["report_sha256"]: bundle} if "identity" in bundle else {})
+    reference_sha = sha(a.reference_plans) if a.reference_plans else None
+    exported = {}
     weights = {sha(f):f for f in a.checkpoint}
     actual = sources(a.root, dataset=False)
     for i, path in enumerate(a.reports):
@@ -187,17 +185,23 @@ def main():
         if i == 0:
             if direct is not None or sig["steps"] != 10 or "adaptation" in sig:
                 raise ValueError("Time the native FM-10 anchor first in each series")
-            if a.write_reference and len(a.reports) != 1:
-                raise ValueError("Export reference plans using only the native FM-10 report")
-            preflight = anchor_preflight(a, env, report, path, policy, observations)
-            if a.write_reference:
-                return
-        execution = check_execution(policy, observations[0][1][0], observations[0][0])
+            anchor = report
+        checksum = sha(path)
+        preflight, export = policy_preflight(env, report, path, policy, observations, anchor,
+                                             references.get(checksum), export=a.write_reference)
+        preflight["reference_sha256"] = reference_sha if preflight["mode"] == "numeric" else None
+        if a.write_reference:
+            exported[checksum] = export
+            continue
         models.append(policy)
-        data.append(dict(policy=sig, report=sha(path), execution=execution, plan=[], ten=[]))
+        execution = preflight["metrics"][0]
+        data.append(dict(policy=sig, report=checksum, execution=execution, preflight=preflight, plan=[], ten=[]))
         for scenario in ("plan", "ten"):
             for frag in observations[:20]:
                 timed(policy, frag, scenario)
+    if a.write_reference:
+        immutable(a.out, next(iter(exported.values())) if len(exported) == 1 else dict(references=exported))
+        return
     orders = []
     for r in range(3):
         orders.append([(r+j) % len(models) for j in range(len(models))])
@@ -210,7 +214,7 @@ def main():
                 t, plan = timed(policy, frag, "plan")
                 u, ten = timed(policy, frag, "ten")
                 np.testing.assert_array_equal(plan, ten)
-                if idx == 0 and preflight["mode"] == "bitwise":
+                if idx == 0 and data[0]["preflight"]["mode"] == "bitwise":
                     if array_hash(policy.last) != frag[2]["plan"]:
                         raise ValueError("Different rollout plan")
                 data[idx]["plan"].append(t)
@@ -221,7 +225,7 @@ def main():
         for k in ("plan", "ten"):
             row[k+"_ms"] = dict(zip(("p50","p95"), np.percentile(row[k], [50,95]).tolist()))
     write(a.out, dict(status="completed", environment=env, processes=audits, results=data,
-                      fm10_preflight=preflight,
+                      fm10_preflight=data[0]["preflight"],
                       observations=[o[2] for o in observations],
                       observation_sha256=digest([o[2] for o in observations]), orders=orders,
                       warmup_fragments=20, rounds=3,

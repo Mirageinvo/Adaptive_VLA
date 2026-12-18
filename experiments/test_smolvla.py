@@ -25,7 +25,7 @@ from smolvla_analyze import DEV_STEPS, analyze, contrast, checked, report_name
 from smolvla_eval import compatible_env, match_start_frames, save_start_frame
 from smolvla_inputs import canonical_state, camera_distances
 from smolvla_prepare import array_hash, sha
-from smolvla_latency import plan_agreement
+from smolvla_latency import plan_agreement, policy_preflight
 from smolvla_train import train, validation
 from smolvla_prepare import bank, make_split, digest, write
 from smolvla_train import objective, schedule, window
@@ -196,6 +196,121 @@ class Protocol(unittest.TestCase):
         plan[0, -1], other[0, -1] = .0001, -.0001
         with self.assertRaisesRegex(ValueError, "grip_sign_match.*False"):
             plan_agreement(other, plan)
+
+    def test_square_freeze_legacy_chain_and_seed_averages(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+
+            def manifest(folder, **fields):
+                folder.mkdir(parents=True)
+                weights = folder / "weights.pt"
+                weights.write_text(str(folder))
+                path = folder / "train.json"
+                meta = dict(weights=weights.name, weights_sha256=sha(weights))
+                write(path, dict(status="completed", dataset_sha256="fixture", **fields,
+                                 **(dict(best=dict(meta, step=16000)) if folder == bar else meta)))
+                if folder == bar or fields.get("step") == 16000:
+                    write(folder / "replay_dev32.json", dict(status="completed", plan={"seeds": [54000]},
+                                                             episodes=[dict(seed=54000, state_sha256="dev", success=True)]))
+                return sha(path), sha(weights)
+
+            bar = root / "bar"
+            base_train, base_weights = manifest(bar, seed=101, task="square", image_size=224,
+                                                 env_metadata={"env_name": "NutAssemblySquare"})
+            profiles = {}
+            for seed in (101, 102):
+                for arch, mode in (("tree", "parents_attn24"), ("flat", "flat_attn24")):
+                    run = root / "replica" / f"seed{seed}" / arch
+                    source = run / "k26"
+                    task = {"task": "square"} if seed == 102 else {}
+                    source_train, source_weights = manifest(
+                        source, **task, step=16000, seed=seed, mode=mode, base_run=str(bar),
+                        base_train_sha256=base_train, base_weights_sha256=base_weights,
+                        dtype="half", accumulation=4, lr=3e-5, window_counts={}, valid_windows=[])
+                    identity = {} if (seed, arch) == (101, "tree") else dict(task="square", mode=mode)
+                    profile = profiles[arch, seed] = run / "k34"
+                    manifest(profile, **identity, architecture=k34_model.ARCH[mode], source=str(source),
+                             source_train_sha256=source_train, source_weights_sha256=source_weights,
+                             source_step=16000, step=4500, seed=seed, dtype="half", accumulation=4,
+                             warm_updates=500, main_updates=4000, loss="joint", warm_lr=.0003,
+                             joint_lr={}, joint_lr_warm=200, joint_lr_floor=.1, val_windows=[])
+            legacy = profiles["tree", 101] / "train.json"
+            original = legacy.read_bytes()
+            bank = root / "old_bank"
+            bank.mkdir()
+            (bank / "fullbar.json").write_bytes((bar / "replay_dev32.json").read_bytes())
+            out = root / "confirm"
+            env = dict(os.environ, ROBOMIMIC_PYTHON=sys.executable, FREEZE_ONLY="1", COUNT="2",
+                       SQUARE_BAR16=str(bar), SQUARE_TREE101=str(profiles["tree", 101]),
+                       SQUARE_FLAT101=str(profiles["flat", 101]), SQUARE_FRESH256=str(bank),
+                       SQUARE_FRESH32=str(bank / "fullbar.json"), SQUARE_FRESH64=str(bank / "fullbar.json"))
+            command = ["bash", "experiments/run_robomimic_measurements.sh", "square-confirm", str(out),
+                       str(root / "replica"), "102"]
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            plan = json.loads((out / "plan.json").read_text())
+            self.assertEqual(plan["arms"]["tree101"]["task"], "square")
+            self.assertEqual(plan["arms"]["tree101"]["policy"]["policy_mode"], "parents_attn24")
+            self.assertEqual(plan["arms"]["tree101"]["train_sha256"], sha(legacy))
+            self.assertEqual(plan["seed_averages"]["Tree vs bar16"], ["tree101:bar16", "tree102:bar16"])
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual(legacy.read_bytes(), original)
+            reports = {}
+            for label in ("bar16", "tree101_k26", "flat101_k26", "tree102_k26", "flat102_k26",
+                          "tree101", "flat101", "tree102", "flat102"):
+                arm = plan["arms"][label]
+                parent = plan["parents"].get(label)
+                report_plan = dict(arm["policy"], horizon=400, seeds=plan["seeds"],
+                                   train_sha256=arm["train_sha256"], checkpoint_sha256=arm["weights_sha256"])
+                if parent:
+                    report_plan["reference_report_sha256"] = sha(reports[parent])
+                rows = [dict(seed=seed, state_sha256=str(seed), rgb_sha256="rgb", proprio_sha256="prop",
+                             success=label == "tree101" and i == 0) for i, seed in enumerate(plan["seeds"])]
+                reports[label] = root / f"{label}.json"
+                write(reports[label], dict(status="completed", plan=report_plan, episodes=rows))
+            args = SimpleNamespace(arm=[f"{key}={p}" for key, p in reports.items()], plan=out/"plan.json",
+                                   timing=[], train=[], pair=[], interaction=None, seed_average=None,
+                                   named_seed_average=[], plot=False, out=root/"analysis")
+            robomimic_measurements.analyze(args)
+            self.assertIn("| Tree vs Flat | +25.00 |", (args.out/"results.md").read_text())
+            args.named_seed_average = ["Tree vs Flat=tree101:bar16,tree102:bar16"]
+            with self.assertRaisesRegex(ValueError, "averages differ"):
+                robomimic_measurements.analyze(args)
+            source = profiles["tree", 101].parent / "k26/train.json"
+            source.write_bytes(source.read_bytes() + b"\n")
+            rejected = subprocess.run(command, env=env, capture_output=True, text=True)
+            self.assertNotEqual(rejected.returncode, 0)
+            self.assertIn("signed source checkpoint does not match", rejected.stderr)
+
+    def test_tree_timing_reference_replays_exact_depth(self):
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "tree12_l10.json"
+            path.write_text("{}")
+            original = np.full((50, 7), .1, dtype=np.float32)
+            plan_hash = array_hash(original)
+            source = {"uuid": "a100"}
+            start = dict(task_id=0, init_id=7, raw_init_sha256="init", env_seed=101)
+            common = dict(start, state_sha256="state", rgb_sha256=["left", "right"], proprio_sha256="state")
+            rep = dict(plan=dict(environment=source), episodes=[dict(common, plan_hashes=[plan_hash])])
+            anchor = dict(episodes=[dict(common, plan_hashes=["anchor"])])
+            observations = [(start, [None], {"state": "state", "plan": "anchor"})]
+            policy = SimpleNamespace(last=original)
+
+            def execution(current, *_):
+                return dict(plan_sha256=array_hash(current.last), heads=[10], active=[4]*10, prefix_layers=16)
+
+            with patch("smolvla_latency.check_execution", side_effect=execution):
+                _, reference = policy_preflight(source, rep, path, policy, observations, anchor, export=True)
+                reference_env = {"uuid": "v100"}
+                policy.last = original.copy()
+                policy.last[0, 0] += .001
+                report, _ = policy_preflight(reference_env, rep, path, policy, observations, anchor, reference)
+                self.assertEqual(report["mode"], "numeric")
+                self.assertEqual(report["metrics"][0]["heads"], [10])
+                with self.assertRaisesRegex(ValueError, "export reference plans"):
+                    policy_preflight(reference_env, rep, path, policy, observations, anchor)
+                policy.last[0, 0] += .003
+                with self.assertRaisesRegex(ValueError, "parity failed"):
+                    policy_preflight(reference_env, rep, path, policy, observations, anchor, reference)
 
     def test_start_frame_render_drift(self):
         row = dict(task_id=2, init_id=26, raw_init_sha256="init", env_seed=103026)
@@ -379,6 +494,8 @@ class Protocol(unittest.TestCase):
             self.assertEqual(selection["groups"]["early12"]["tree16"], selection["groups"]["best_dev100"]["tree16"])
             self.assertEqual(selection["groups"]["early12"]["tree10"]["adaptation"]["step"], 12000)
             self.assertNotIn("flat10", selection["groups"]["early12"])
+            for name in ("fm10_adapt", "fm1_adapt"):
+                self.assertEqual(selection["groups"]["early12"][name], selection["groups"]["fixed_budget"][name])
             original = args.early12
             args.early12 = [args.reports[-1], original[1]]
             with self.assertRaisesRegex(ValueError, "Early12"):

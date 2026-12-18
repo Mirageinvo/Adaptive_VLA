@@ -110,7 +110,7 @@ verify_square_recipe(int(sys.argv[1]), *map(Path, sys.argv[2:]))
 ' "$s" "${run[tree$s]}" "${run[flat$s]}" "${run[tree${s}_k26]}" "${run[flat${s}_k26]}"
     done
     call robomimic_measurements freeze --seed-start "$start" --count "$count" --check-existing \
-      "${exclusions[@]}" "${arms[@]}" "${exits[@]}" "${parents[@]}" "${pairs[@]}" --out "$out/plan.json"
+      "${exclusions[@]}" "${arms[@]}" "${exits[@]}" "${parents[@]}" "${pairs[@]}" "${averages[@]}" --out "$out/plan.json"
     if [[ ${FREEZE_ONLY:-0} == 1 ]]; then exit 0; fi
     for label in "${bar_labels[@]}"; do
       if ! completed "$out/$label.json"; then
@@ -134,7 +134,7 @@ verify_square_recipe(int(sys.argv[1]), *map(Path, sys.argv[2:]))
       done
     done
     if [[ ! -f "$out/result/results.md" ]]; then
-      call robomimic_measurements analyze --plan "$out/plan.json" "${reports[@]}" "${averages[@]}" --out "$out/result"
+      call robomimic_measurements analyze --plan "$out/plan.json" "${reports[@]}" --out "$out/result"
     fi ;;
   can36|can-best)
     arch=${3:?tree or flat}

@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 task=${1:?tool_hang or lift}
-stage=${2:?mini, prepare, codec, codec20, codec40, bar, bar24, heads, exits or confirm}
+stage=${2:?mini, prepare, codec, codec20, codec40, bar, bar24, bar-budget, heads, exits or confirm}
 root=${3:?experiment directory}
 arm=${4:-both}
 can=data/robomimic/can_ph_v15
@@ -89,12 +89,51 @@ bar() {
     --eval-every 2000 --checkpoint-every 4000 --checkpoint-sr-count 32 --sr-seed-start "$dev_seeds" \
     --steps "$((target-initial))" --out "$folder" "${extra[@]}"
 }
+admitted_bar() {
+  "$py" -c 'import hashlib,json,sys
+from pathlib import Path
+replay, manifest = map(Path, sys.argv[1:])
+r = json.loads(replay.read_bytes())
+train = manifest.read_bytes()
+if (r["status"] != "completed" or len(r["episodes"]) != 32 or r["successes"] < 6
+        or r["plan"]["train_sha256"] != hashlib.sha256(train).hexdigest()
+        or r["plan"]["checkpoint_sha256"] != json.loads(train)["best"]["weights_sha256"]):
+    raise SystemExit("Review BAR dev32 before training the heads or the matched-budget control")
+' "$bar_checkpoint/replay_dev32.json" "$bar_checkpoint/train.json"
+}
 head() {
   local label=$1 mode=$2 dest=$root/$1
   local ref=$bar_checkpoint/replay_dev32.json
-  "$py" -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="completed" and r["successes"]>=6, "review BAR dev32 before training heads"' "$ref"
+  admitted_bar
   call robomimic_square_tree train --base-run "$bar_checkpoint" --reference "$ref" --mode "$mode" \
     --seed 101 --steps 16000 --checkpoint-every 4000 --device "$dev" --out "$dest"
+}
+matched_bar_step() {
+  "$py" -c 'import json,sys
+r=json.load(open(sys.argv[1]))
+if r["status"]!="completed" or r["task"]!="lift" or r["final_step"]!=r["best"]["step"]:
+    raise SystemExit("Use the exact admitted Lift BAR checkpoint")
+print(r["final_step"]+16000+500+4000)
+' "$bar_checkpoint/train.json"
+}
+check_matched_bar() {
+  "$py" - "$bar_checkpoint/train.json" "$1/train.json" "$(matched_bar_step)" <<'PY'
+import sys
+from pathlib import Path
+from robomimic_can_replay import sha256
+from robomimic_measurements import read
+
+parent_path, control_path = map(Path, sys.argv[1:3])
+target = int(sys.argv[3])
+parent, control = map(read, (parent_path, control_path))
+initial = control.get("initial_checkpoint") or {}
+if (control["status"] != "completed" or control["task"] != "lift"
+        or control["best"]["step"] != target or control["final_step"] != target
+        or control["initial_step"] != parent["final_step"] or control["steps"] != target - parent["final_step"]
+        or initial.get("train_sha256") != sha256(parent_path)
+        or initial.get("weights_sha256") != parent["best"]["weights_sha256"]):
+    raise SystemExit("Matched-budget BAR must continue the exact admitted Lift BAR to the tree budget")
+PY
 }
 exits() {
   local dest=$root/$1 source_run=$root/$1/checkpoints/step_016000
@@ -137,6 +176,14 @@ confirm_tree() {
   local exits=() parents=(--parent k26=bar)
   local pairs=(--pair t24:bar --pair t24:k26 --pair t16:t24 --pair t08:t24 --pair t16:bar --pair t08:bar)
   local exclusions=(--exclude "$bar_checkpoint/replay_dev32.json")
+  local matched=${BAR_BUDGET_CHECKPOINT:-}
+  if [[ -n $matched ]]; then
+    check_matched_bar "$matched"
+    arms+=(--arm "bar_budget=$matched/train.json")
+    reports+=(--arm "bar_budget=$out/bar_budget.json")
+    pairs+=(--pair t24:bar_budget)
+    exclusions+=(--exclude "$matched/replay_dev32.json")
+  fi
   for path in "$k26/replay_dev32.json" "$root/tree/dev32"/depth_*.json "$@"; do
     if [[ -f $path ]]; then exclusions+=(--exclude "$path");
     elif [[ $path != "$root/tree/dev32/depth_*.json" ]]; then
@@ -160,6 +207,12 @@ confirm_tree() {
     call robomimic_can_bar_eval --run "$bar_checkpoint" --seed-start "$confirm_seeds" --count "$count" --device "$dev" --out "$out/bar.json"
   fi
   verify_confirm "$out" bar "$out/bar.json"
+  if [[ -n $matched ]]; then
+    if ! status "$out/bar_budget.json"; then
+      call robomimic_can_bar_eval --run "$matched" --seed-start "$confirm_seeds" --count "$count" --device "$dev" --out "$out/bar_budget.json"
+    fi
+    verify_confirm "$out" bar_budget "$out/bar_budget.json"
+  fi
   if ! status "$out/k26.json"; then
     call robomimic_square_tree evaluate --run "$k26" --reference "$out/bar.json" --count "$count" --device "$dev" --out "$out/k26.json"
   fi
@@ -199,6 +252,15 @@ case "$stage" in
     bar 16000 "$previous" "${BAR_LR_CONTINUE:-3e-5}" "$root/bar_16k" ;;
   bar24)
     bar 24000 "$bar_checkpoint" "${BAR_LR_CONTINUE:-3e-5}" "$root/bar_24k" ;;
+  bar-budget)
+    admitted_bar
+    target=$(matched_bar_step)
+    dest=$root/bar_matched_$target
+    match=$dest/checkpoints/step_$(printf '%06d' "$target")
+    if ! status "$dest/train.json"; then
+      bar "$target" "$bar_checkpoint" "${BAR_LR_CONTINUE:-3e-5}" "$dest"
+    fi
+    check_matched_bar "$match" ;;
   heads)
     case "$arm" in
       tree) head tree parents_attn24 ;;

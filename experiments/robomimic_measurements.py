@@ -7,6 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
+from k34_model import ARCH as EXIT_ARCHITECTURES
 from robomimic_actions import EXECUTE, HORIZON, action_spec
 from robomimic_can_replay import sha256, write_json
 from robomimic_tasks import TASKS, camera_keys, task_from_env
@@ -26,16 +27,52 @@ def named(values, convert=Path):
     return items
 
 
-def checkpoint(path):
-    m = read(path)
+def linked_parent(path, manifest, field, prefix):
+    parent_path = Path(manifest[field]) / "train.json"
+    parent = read(parent_path)
+    weights = parent if "weights_sha256" in parent else parent["best"]
+    if (parent["status"] != "completed" or sha256(parent_path) != manifest.get(f"{prefix}_train_sha256")
+            or weights["weights_sha256"] != manifest.get(f"{prefix}_weights_sha256")
+            or parent.get("dataset_sha256") != manifest.get("dataset_sha256")):
+        raise ValueError(f"{path}: signed {prefix} checkpoint does not match")
+    return parent_path, parent
+
+
+def training_identity(path, manifest):
+    architecture = manifest.get("architecture")
+    task = manifest.get("task")
+    mode = manifest.get("mode")
+    if architecture in EXIT_ARCHITECTURES.values():
+        derived_mode = next(name for name, arch in EXIT_ARCHITECTURES.items() if arch == architecture)
+        if mode is not None and mode != derived_mode:
+            raise ValueError(f"{path}: K-34 architecture disagrees with mode")
+        mode = derived_mode
+        if task is None:
+            parent_path, parent = linked_parent(path, manifest, "source", "source")
+            if parent.get("mode") != mode or parent["step"] != manifest["source_step"]:
+                raise ValueError(f"{path}: K-34 architecture or step disagrees with the source")
+            task, _ = training_identity(parent_path, parent)
+    elif task is None and "base_run" in manifest:
+        parent_path, parent = linked_parent(path, manifest, "base_run", "base")
+        task = parent.get("task")
+        if task is not None and task_from_env(parent["env_metadata"]) != task:
+            raise ValueError(f"{parent_path}: task and environment disagree")
+    if task not in TASKS:
+        raise ValueError(f"{path}: no verified Robomimic task")
+    return task, mode or "fullbar"
+
+
+def checkpoint(path, manifest=None):
+    m = read(path) if manifest is None else manifest
     if m["status"] != "completed":
         raise ValueError(f"{path}: incomplete checkpoint")
     weights = m if "weights_sha256" in m else m["best"]
     if sha256(path.parent / weights["weights"]) != weights["weights_sha256"]:
         raise ValueError(f"{path}: weights changed")
+    task, mode = training_identity(path, m)
     return dict(manifest=str(path.resolve()), train_sha256=sha256(path),
                 weights_sha256=weights["weights_sha256"], step=m.get("step", weights.get("step")),
-                seed=m["seed"], task=m["task"], mode=m.get("architecture", m.get("mode", "fullbar")))
+                seed=m["seed"], task=task, mode=m.get("architecture", mode))
 
 
 def policy_contract(plan):
@@ -48,13 +85,15 @@ def policy_contract(plan):
 
 
 def freeze_arm(path, exit_depth):
-    entry, m = checkpoint(path), read(path)
+    m = read(path)
+    entry = checkpoint(path, m)
     arch = m.get("architecture", "")
     contract = policy_contract(dict(m, policy_mode=m.get("policy_mode", m.get("mode", "fullbar"))))
-    if arch.startswith("k34_"):
+    if arch in EXIT_ARCHITECTURES.values():
         if exit_depth is None or exit_depth not in m.get("depths", (8, 16, 24)):
             raise ValueError(f"{path}: select a trained K-34 exit with --exit-depth LABEL=DEPTH")
-        contract.update(exit_depth=exit_depth, policy_mode=m.get("mode", "parents_attn24"),
+        _, mode = training_identity(path, m)
+        contract.update(exit_depth=exit_depth, policy_mode=mode,
                         execute=m.get("execute", EXECUTE), plan_horizon=HORIZON)
     elif exit_depth is not None:
         raise ValueError(f"{path}: this policy does not have selectable exits")
@@ -65,9 +104,9 @@ def verify_square_recipe(seed, tree, flat, tree_parent, flat_parent):
     for depth, (tree_run, flat_run) in enumerate(((tree_parent, flat_parent), (tree, flat))):
         tree_m, flat_m = (read(run / "train.json") for run in (tree_run, flat_run))
         expected = 4500 if depth else 16000
-        for manifest, mode in ((tree_m, "parents_attn24"), (flat_m, "flat_attn24")):
+        for run, manifest, mode in ((tree_run, tree_m, "parents_attn24"), (flat_run, flat_m, "flat_attn24")):
             if (manifest.get("seed") != seed or manifest.get("step") != expected
-                    or manifest.get("task") != "square" or manifest.get("mode", "parents_attn24") != mode
+                    or training_identity(run / "train.json", manifest) != ("square", mode)
                     or (depth and (manifest["warm_updates"], manifest["main_updates"]) != (500, 4000))):
                 raise ValueError(f"Expected Square seed {seed}, {mode}, {expected} updates")
         keys = ("dataset_sha256", "dtype", "accumulation")
@@ -101,10 +140,17 @@ def freeze(args):
     if not exits.keys() <= paths.keys():
         raise ValueError("Unknown arm in --exit-depth")
     arms = {key: freeze_arm(path, exits.get(key)) for key, path in paths.items()}
+    averages = named(getattr(args, "named_seed_average", []), lambda spec: spec.split(","))
     for pair in args.pair:
         left, sep, right = pair.partition(":")
         if not sep or left == right or left not in arms or right not in arms:
             raise ValueError(f"Unknown or invalid frozen contrast {pair}")
+    for name, comparisons in averages.items():
+        if len(comparisons) < 2 or len(set(comparisons)) != len(comparisons) or not set(comparisons) <= set(args.pair):
+            raise ValueError(f"{name}: seed averages require distinct contrasts already in the plan")
+        seeds = [arms[pair.split(":")[0]]["seed"] for pair in comparisons]
+        if len(set(seeds)) != len(seeds):
+            raise ValueError(f"{name}: seed average repeats a training seed")
     parents = named(getattr(args, "parent", []), str)
     manifests = {name: read(path) for name, path in paths.items()} if parents else {}
     for child, parent in parents.items():
@@ -125,6 +171,8 @@ def freeze(args):
         exclusions[str(path.resolve())] = dict(sha256=sha256(path), states=[e["state_sha256"] for e in rows])
     plan = dict(arms=arms, seeds=seeds, exclusions=exclusions, bootstrap_draws=20000,
                 bootstrap_seed=42, primary_pair=args.pair)
+    if averages:
+        plan["seed_averages"] = averages
     if parents:
         plan["parents"] = parents
         inputs = []
@@ -232,6 +280,8 @@ def analyze(args):
         pinned = frozen["arms"]
         if any("policy" not in entry or "episode_horizon" not in entry for entry in pinned.values()):
             raise ValueError("The frozen plan predates policy pinning. Freeze the intended configuration before inspecting confirmation.")
+        if "seed_averages" in frozen and args.pair and args.pair != frozen["primary_pair"]:
+            raise ValueError("Requested contrasts differ from the frozen plan")
     if not set(pinned).issubset(paths) or not set(times).issubset(paths):
         raise ValueError("Unknown arm")
     data, inventory, records = {}, [], []
@@ -265,7 +315,9 @@ def analyze(args):
                             checkpoint_step=row["step"], depth=row["depth"],
                             model_calls=len(r.get("chunk_ms", [])),
                             timeout=not r["success"] and r.get("steps") == p["horizon"], **r) for r in rows)
-    draws = np.random.default_rng(42).integers(0, len(bank), (20000, len(bank)))
+    protocol = frozen or {}
+    draws = np.random.default_rng(protocol.get("bootstrap_seed", 42)).integers(
+        0, len(bank), (protocol.get("bootstrap_draws", 20000), len(bank)))
     pairs = []
     requested = args.pair or (frozen or {}).get("primary_pair") or [
         f"{name}:{next(iter(paths))}" for name in list(paths)[1:]
@@ -288,6 +340,10 @@ def analyze(args):
     averages = named(getattr(args, "named_seed_average", []), lambda spec: spec.split(","))
     if args.seed_average:
         averages["mean over training seeds"] = args.seed_average
+    if "seed_averages" in protocol:
+        if averages and averages != protocol["seed_averages"]:
+            raise ValueError("Requested seed averages differ from the frozen plan")
+        averages = protocol["seed_averages"]
     for name, comparisons in averages.items():
         diff = []
         for spec in comparisons:
@@ -391,7 +447,8 @@ if __name__ == "__main__":
     analysis.add_argument("--plan", type=Path)
     analysis.add_argument("--interaction", nargs=4)
     analysis.add_argument("--seed-average", nargs="+")
-    analysis.add_argument("--named-seed-average", action="append", default=[], metavar="NAME=LEFT:RIGHT,...")
+    for cli in (analysis, freeze_cli):
+        cli.add_argument("--named-seed-average", action="append", default=[], metavar="NAME=LEFT:RIGHT,...")
     analysis.add_argument("--plot", action="store_true")
     for cli in (analysis, freeze_cli):
         cli.add_argument("--arm", action="append", required=True)

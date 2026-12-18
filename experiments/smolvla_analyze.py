@@ -7,6 +7,7 @@ from pathlib import Path
 import numpy as np
 
 from smolvla_eval import compatible_env, identity
+from smolvla_latency import MAX_COMMAND_ERROR, MAX_COMMAND_RMSE, PREFLIGHT_FRAGMENTS
 from smolvla_prepare import digest, immutable, read, sha
 
 
@@ -139,6 +140,25 @@ def table_comparisons(runs, tasks, arms, *, primary=True, left=None, primary_ref
     return left, pairs
 
 
+def matched_timings(timings, env, policy, checksum):
+    matches = []
+    for timing in timings:
+        for row in timing["results"]:
+            if row["policy"] != policy or row["report"] != checksum:
+                continue
+            if policy["architecture"] == "tree" and not compatible_env(timing["environment"], env):
+                preflight = row.get("preflight", {})
+                checks = preflight.get("metrics", [])
+                if (preflight.get("mode") != "numeric" or not preflight.get("reference_sha256")
+                        or len({r["fragment"] for r in checks}) != PREFLIGHT_FRAGMENTS
+                        or any(not r["grip_sign_match"] or not 0 <= r["max_abs"] <= MAX_COMMAND_ERROR
+                               or not 0 <= r["rmse"] <= MAX_COMMAND_RMSE or r.get("heads") != [policy["depth"]]
+                               for r in checks)):
+                    raise ValueError("Cross-GPU Tree timings need plan parity at the selected exit depth")
+            matches.append(row)
+    return matches
+
+
 def analyze(a):
     bank = read(a.bank)
     selection = read(a.selection) if a.selection else None
@@ -206,7 +226,7 @@ def analyze(a):
             print(f"FM-10 p50 spread is {spread:.2f}% across timing series. Recheck timing before interpretation.", flush=True)
         primary = runs["tree16"][0]["adaptation"]
         for k, (sig, _, checksum) in runs.items():
-            match = [r for timing in timings for r in timing["results"] if r["policy"] == sig and r["report"] == checksum]
+            match = matched_timings(timings, env, sig, checksum)
             if not match or (len(match) > 1 and k != "fm10"):
                 raise ValueError(f"Missing or duplicated timing for {k}")
             row = match[0]
@@ -276,10 +296,10 @@ def analyze(a):
                 if (full != pinned12["policy"] or full_checksum != pinned12["sha256"]
                         or shallow != dict(full, depth=10)):
                     raise ValueError("Early12 exits must use the exact Tree 12k weights from the dev grid")
-                early_group = result["groups"]["early12"] = {name: runs[name][0] for name in ("fm10", best)}
+                controls = ("fm10", best, "fm10_adapt", "fm1_adapt")
+                early_group = result["groups"]["early12"] = {name: runs[name][0] for name in controls}
                 for name, (sig, outcomes, checksum) in early_runs.items():
-                    matches = [r for timing in timings for r in timing["results"]
-                               if r["policy"] == sig and r["report"] == checksum]
+                    matches = matched_timings(timings, env, sig, checksum)
                     if not matches:
                         raise ValueError(f"Missing timing for Early12 {name}")
                     row = matches[0]
@@ -293,8 +313,7 @@ def analyze(a):
                 best_groups[name] = sig
                 if sig in chosen:
                     continue
-                match = [r for timing in timings for r in timing["results"]
-                         if r["policy"] == sig and r["report"] == entry["sha256"]]
+                match = matched_timings(timings, env, sig, entry["sha256"])
                 if len(match) != 1:
                     raise ValueError(f"Missing or duplicated timing for selected {name} step {entry['step']}")
                 chosen.append(sig)

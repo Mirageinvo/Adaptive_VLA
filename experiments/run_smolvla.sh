@@ -20,8 +20,20 @@ fit() { "$py" -u experiments/smolvla_train.py "${args[@]}" "$@"; }
 timing_call() {
     local report=$1 extra=()
     shift
-    if [[ -n ${SMOLVLA_TIMING_REFERENCE:-} ]]; then extra=(--reference-plans "$SMOLVLA_TIMING_REFERENCE"); fi
+    if [[ ${SMOLVLA_WRITE_TIMING_REFERENCE:-0} == 1 ]]; then
+      report=${report%.json}.reference.json
+      extra=(--write-reference)
+    elif [[ -f ${report%.json}.reference.json ]]; then
+      extra=(--reference-plans "${report%.json}.reference.json")
+    elif [[ -n ${SMOLVLA_TIMING_REFERENCE:-} ]]; then
+      extra=(--reference-plans "$SMOLVLA_TIMING_REFERENCE")
+    fi
     "$py" -u experiments/smolvla_latency.py "${args[@]}" --frames "$data/frames" --out "$report" "${extra[@]}" "$@"
+}
+timing_done() {
+    local report=$1
+    if [[ ${SMOLVLA_WRITE_TIMING_REFERENCE:-0} == 1 ]]; then report=${report%.json}.reference.json; fi
+    [[ -f $report ]]
 }
 dev_grid() {
     local step padded
@@ -180,11 +192,11 @@ PYTHON
       --out "$out/fm10_timing_reference.json" --reports "$out/fm10.json" --write-reference ;;
  timing30)
     anchor=$out/fm10.json
-    if [[ ! -f $out/timing30_native.json ]]; then
+    if ! timing_done "$out/timing30_native.json"; then
       timing_call "$out/timing30_native.json" --reports "$anchor" "$out"/fm{5,2,1}.json
     fi
     for mode in tree flat fm; do
-      if [[ -f $out/timing30_${mode}.json ]]; then continue; fi
+      if timing_done "$out/timing30_${mode}.json"; then continue; fi
       reports=("$anchor" "$out/${mode}_030000.json")
       if [[ $mode != fm ]]; then
         reports+=("$out"/"${mode}_030000_early"{6,10}.json)
@@ -193,12 +205,16 @@ PYTHON
         --checkpoint "$data/${mode}_30k/step_030000.pt"
     done ;;
  timing-adapted)
-    timing_call "$out/timing30_adapted_fast.json" --reports "$out/fm10.json" "$out/fm1_adapt_030000.json" \
-      --checkpoint "$data/fm_30k/step_030000.pt" ;;
+    if ! timing_done "$out/timing30_adapted_fast.json"; then
+      timing_call "$out/timing30_adapted_fast.json" --reports "$out/fm10.json" "$out/fm1_adapt_030000.json" \
+        --checkpoint "$data/fm_30k/step_030000.pt"
+    fi ;;
  timing-early12)
-    timing_call "$out/timing_early12.json" --reports "$out/fm10.json" \
-      "$out/tree_012000_early10.json" "$out/tree_012000.json" \
-      --checkpoint "$data/tree_30k/step_012000.pt" ;;
+    if ! timing_done "$out/timing_early12.json"; then
+      timing_call "$out/timing_early12.json" --reports "$out/fm10.json" \
+        "$out/tree_012000_early10.json" "$out/tree_012000.json" \
+        --checkpoint "$data/tree_30k/step_012000.pt"
+    fi ;;
  select-best)
     dev_grid
     "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --reports "${grid[@]}" \
@@ -213,7 +229,7 @@ for name, mode in (("tree16", "tree"), ("flat16", "flat"), ("fm10_adapt", "fm"))
         print(mode, row["step"], row["path"], sep="\t")
 PY
 )
-    if [[ -z $selected || -f $out/timing30_best.json ]]; then exit 0; fi
+    if [[ -z $selected ]] || timing_done "$out/timing30_best.json"; then exit 0; fi
     reports=("$out/fm10.json")
     weights=()
     while IFS=$'\t' read -r mode step report; do
@@ -225,17 +241,17 @@ PY
     done <<< "$selected"
     timing_call "$out/timing30_best.json" --reports "${reports[@]}" "${weights[@]}" ;;
  timing)
-    if [[ ! -f $out/timing4k_native.json ]]; then
+    if ! timing_done "$out/timing4k_native.json"; then
       timing_call "$out/timing4k_native.json" --reports "$out"/fm{10,5,2,1}.json
     fi
-    if [[ ! -f $out/timing4k_adapted.json ]]; then
+    if ! timing_done "$out/timing4k_adapted.json"; then
       timing_call "$out/timing4k_adapted.json" --reports "$out/fm10.json" "$out"/{tree,flat,fm}_004000.json \
         --checkpoint "$data/tree/step_004000.pt" --checkpoint "$data/flat/step_004000.pt" \
         --checkpoint "$data/fm/step_004000.pt"
     fi ;;
  timing-early)
     for mode in tree flat; do
-      if [[ -f $out/timing4k_early_${mode}.json ]]; then continue; fi
+      if timing_done "$out/timing4k_early_${mode}.json"; then continue; fi
       timing_call "$out/timing4k_early_${mode}.json" --reports "$out/fm10.json" "$out"/"${mode}_early"{6,10}_dev100.json \
         --checkpoint "$data/$mode/step_004000.pt"
     done ;;
