@@ -16,18 +16,21 @@ from smolvla_prepare import H, ROOT, digest, immutable, read, sha, sources, writ
 from smolvla_tree import DEPTHS, Temporal
 
 
-# The only change to the 6feee5a training loop is its completed-stop guard.
-PRE_STOP_GUARD_CODE = "fb40c7ecf179b2d61416d9591bb3d94fcc7a8a1480591c5ab78c2c0f374ee0ac"
-STOP_GUARD_SOURCE = "a11551c39cee17c323931c4eb64db1094da7a3848432b91d414687be926a4ff1"
+# Training math is identical on 6feee5a and ef40ae0. The latter adds the stop guard.
+COMPATIBLE_TRAINING_CODE = (
+    "fb40c7ecf179b2d61416d9591bb3d94fcc7a8a1480591c5ab78c2c0f374ee0ac",
+    "21d8b61113f0a7194ea1497cb44259c3a80001d84583468761099e05f43bb72e",
+)
+COMPATIBLE_TRAINER_SOURCE = "60a0702b3c27776134313029835b17e406c34aef366f5ac3174cd00513a683c3"
 
 
 def resume_environment(previous, current):
     if {**previous, "commit": None} == {**current, "commit": None}:
         return True
-    if digest(previous.get("code")) != PRE_STOP_GUARD_CODE:
+    if digest(previous.get("code")) not in COMPATIBLE_TRAINING_CODE:
         return False
-    source = Path(__file__).read_text().replace(f'"{STOP_GUARD_SOURCE}"', '""', 1)
-    if digest(source) != STOP_GUARD_SOURCE:
+    source = Path(__file__).read_text().replace(f'"{COMPATIBLE_TRAINER_SOURCE}"', '""', 1)
+    if digest(source) != COMPATIBLE_TRAINER_SOURCE:
         return False
     ignored = {"smolvla_train.py", "smolvla_latency.py", "smolvla_analyze.py", "smolvla_confirm.py"}
     def contract(env):

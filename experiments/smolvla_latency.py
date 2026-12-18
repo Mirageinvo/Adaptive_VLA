@@ -155,6 +155,8 @@ def main():
     reference.add_argument("--write-reference", action="store_true")
     reference.add_argument("--reference-plans", type=Path)
     a = p.parse_args()
+    if len(a.reports) > 4:
+        p.error("A timing series supports at most four policies including the FM-10 anchor")
     if a.out.exists():
         p.error("Choose a new timing report")
     torch.cuda.set_device(a.device)

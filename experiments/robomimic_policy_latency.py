@@ -88,10 +88,12 @@ def main(args):
                     time_calls(policy, frames[:1])
                     time_calls(policy, frames)
                 for demo, start, frames in bank:
+                    plan_ms = time_calls(policy, frames[:1])
+                    plan_calls = len(policy.chunk_ms)
+                    eight_calls_ms = time_calls(policy, frames)
                     report["samples"].append(dict(round=repeat, policy=label, demo=demo, start=start,
-                                                   calls=len(policy.chunk_ms),
-                                                   plan_ms=time_calls(policy, frames[:1]),
-                                                   eight_calls_ms=time_calls(policy, frames)))
+                                                   plan_calls=plan_calls, eight_calls=len(policy.chunk_ms),
+                                                   plan_ms=plan_ms, eight_calls_ms=eight_calls_ms))
             report["audits"].append(audit(str(props.uuid)))
             del policy
             torch.cuda.empty_cache()

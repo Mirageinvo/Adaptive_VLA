@@ -1,6 +1,7 @@
 """Pin Robomimic checkpoints before evaluation and export matched-scene results."""
 import argparse
 import csv
+import hashlib
 import json
 from pathlib import Path
 
@@ -8,7 +9,7 @@ import numpy as np
 
 from robomimic_actions import EXECUTE, HORIZON, action_spec
 from robomimic_can_replay import sha256, write_json
-from robomimic_tasks import TASKS
+from robomimic_tasks import TASKS, camera_keys, task_from_env
 
 
 def read(path):
@@ -60,12 +61,33 @@ def freeze_arm(path, exit_depth):
     return dict(entry, policy=contract, episode_horizon=TASKS[entry["task"]].horizon)
 
 
-def episodes(path):
+def verify_square_recipe(seed, tree, flat, tree_parent, flat_parent):
+    for depth, (tree_run, flat_run) in enumerate(((tree_parent, flat_parent), (tree, flat))):
+        tree_m, flat_m = (read(run / "train.json") for run in (tree_run, flat_run))
+        expected = 4500 if depth else 16000
+        for manifest, mode in ((tree_m, "parents_attn24"), (flat_m, "flat_attn24")):
+            if (manifest.get("seed") != seed or manifest.get("step") != expected
+                    or manifest.get("task") != "square" or manifest.get("mode", "parents_attn24") != mode
+                    or (depth and (manifest["warm_updates"], manifest["main_updates"]) != (500, 4000))):
+                raise ValueError(f"Expected Square seed {seed}, {mode}, {expected} updates")
+        keys = ("dataset_sha256", "dtype", "accumulation")
+        if depth:
+            keys += ("loss", "warm_lr", "joint_lr", "joint_lr_warm", "joint_lr_floor", "val_windows")
+        else:
+            keys += ("lr", "window_counts", "valid_windows")
+        if any(tree_m[key] != flat_m[key] for key in keys):
+            raise ValueError(f"Square seed {seed}: Tree and Flat used different training recipes")
+
+
+def episodes(path, *, allow_partial=False):
     r = read(path)
     rows, p = r["episodes"], r["plan"]
     seeds = [e["seed"] for e in rows]
     states = [e["state_sha256"] for e in rows]
-    if (r["status"] != "completed" or not rows or p["seeds"] != seeds or len(set(seeds)) != len(rows)
+    incomplete = allow_partial and r["status"] == "incomplete"
+    planned = p["seeds"][:len(rows)] if incomplete else p["seeds"]
+    if (not (r["status"] == "completed" or incomplete) or (not rows and not incomplete)
+            or planned != seeds or len(set(seeds)) != len(rows)
             or len(set(states)) != len(rows) or any(e["success"] not in (0, 1) for e in rows)):
         raise ValueError(f"{path}: incomplete or invalid rollout")
     if any("first_success_step" in row and row["first_success_step"] != (row["steps"] if row["success"] else None)
@@ -79,19 +101,81 @@ def freeze(args):
     if not exits.keys() <= paths.keys():
         raise ValueError("Unknown arm in --exit-depth")
     arms = {key: freeze_arm(path, exits.get(key)) for key, path in paths.items()}
+    for pair in args.pair:
+        left, sep, right = pair.partition(":")
+        if not sep or left == right or left not in arms or right not in arms:
+            raise ValueError(f"Unknown or invalid frozen contrast {pair}")
+    parents = named(getattr(args, "parent", []), str)
+    manifests = {name: read(path) for name, path in paths.items()} if parents else {}
+    for child, parent in parents.items():
+        m = manifests[child]
+        prefix = "source" if arms[child]["policy"]["exit_depth"] is not None else "base"
+        if (m.get(f"{prefix}_train_sha256") != arms[parent]["train_sha256"]
+                or m.get(f"{prefix}_weights_sha256") != arms[parent]["weights_sha256"]
+                or m.get("dataset_sha256") != manifests[parent].get("dataset_sha256")):
+            raise ValueError(f"{child}: training parent differs from {parent}")
     if len({a["task"] for a in arms.values()}) != 1 or args.count <= 0:
         raise ValueError("Freeze a nonempty bank for a single task")
     seeds = list(range(args.seed_start, args.seed_start + args.count))
     exclusions = {}
     for path in args.exclude:
-        _, rows = episodes(path)
-        if set(seeds).intersection(e["seed"] for e in rows):
+        previous, rows = episodes(path, allow_partial=True)
+        if set(seeds).intersection(previous["seeds"]):
             raise ValueError(f"Frozen seeds overlap {path}")
         exclusions[str(path.resolve())] = dict(sha256=sha256(path), states=[e["state_sha256"] for e in rows])
+    plan = dict(arms=arms, seeds=seeds, exclusions=exclusions, bootstrap_draws=20000,
+                bootstrap_seed=42, primary_pair=args.pair)
+    if parents:
+        plan["parents"] = parents
+        inputs = []
+        for name in arms.keys() - parents.keys():
+            m = manifests[name]
+            task = task_from_env(m["env_metadata"])
+            if task != m["task"]:
+                raise ValueError(f"{name}: declared task and environment differ")
+            inputs.append(dict(task=task, dataset_sha256=m["dataset_sha256"], env_metadata=m["env_metadata"],
+                               cameras=camera_keys(task), image_size=m["image_size"]))
+        if not inputs or any(item != inputs[0] for item in inputs):
+            raise ValueError("Root checkpoints must share the controller and observations")
+        protocol = inputs[0]
+        payload = json.dumps(protocol, sort_keys=True, separators=(",", ":")).encode()
+        plan["protocol_sha256"] = hashlib.sha256(payload).hexdigest()
+        plan["protocol"] = json.loads(payload)
+    if args.out.is_file() and getattr(args, "check_existing", False):
+        if read(args.out) != plan:
+            raise ValueError("Requested checkpoint, bank, or contrasts differ from the frozen plan")
+        return
     if args.out.exists():
         raise ValueError("Use a fresh frozen plan")
-    write_json(args.out, dict(arms=arms, seeds=seeds, exclusions=exclusions, bootstrap_draws=20000,
-                              bootstrap_seed=42, primary_pair=args.pair))
+    write_json(args.out, plan)
+
+
+def verify_rollout(path, frozen, label, reference=None):
+    entry = frozen["arms"][label]
+    p, rows = episodes(path)
+    if (p["seeds"] != frozen["seeds"] or any(
+            set(r["state_sha256"] for r in rows).intersection(exclusion["states"])
+            for exclusion in frozen["exclusions"].values())):
+        raise ValueError(f"{path}: differs from frozen bank or overlaps an earlier bank")
+    if p["train_sha256"] != entry["train_sha256"] or p["checkpoint_sha256"] != entry["weights_sha256"]:
+        raise ValueError(f"{path}: checkpoint differs from pinned entry")
+    if (policy_contract(p) != entry["policy"] or p["horizon"] != entry["episode_horizon"]
+            or p.get("task", entry["task"]) != entry["task"]):
+        raise ValueError(f"{path}: rollout policy differs from the frozen architecture, exit or execution settings")
+    if frozen.get("parents") and entry["task"] == "tool_hang" and any("first_success_step" not in row for row in rows):
+        raise ValueError(f"{path}: Tool Hang confirmation requires first_success_step")
+    if frozen.get("protocol") and any(not {"rgb_sha256", "proprio_sha256"} <= row.keys() for row in rows):
+        raise ValueError(f"{path}: the frozen protocol requires initial observation fingerprints")
+    if reference is not None:
+        prior, prior_rows = episodes(reference)
+        if (p["reference_report_sha256"] != sha256(reference) or signature(p) != signature(prior)
+                or start_keys(rows, bool(frozen.get("protocol"))) != start_keys(prior_rows, bool(frozen.get("protocol")))):
+            raise ValueError(f"{path}: rollout is from another reference or simulator protocol")
+    return p, rows
+
+
+def verify(args):
+    verify_rollout(args.report, read(args.plan), args.label, args.reference)
 
 
 def signature(plan):
@@ -99,6 +183,13 @@ def signature(plan):
         ("simulator_versions", None), ("horizon", None), ("plan_horizon", 20),
         ("execute", 8), ("temporal_ensemble", False),
     )]
+
+
+def start_keys(rows, observations=False):
+    fields = ("seed", "state_sha256")
+    if observations:
+        fields += ("rgb_sha256", "proprio_sha256")
+    return [tuple(row[key] for key in fields) for row in rows]
 
 
 def summarize_diff(diff, ids):
@@ -147,22 +238,18 @@ def analyze(args):
     at700 = {}
     bank = protocol = None
     for label, path in paths.items():
-        p, rows = episodes(path)
-        keys = [(r["seed"], r["state_sha256"]) for r in rows]
+        parent = frozen.get("parents", {}).get(label) if frozen else None
+        p, rows = (verify_rollout(path, frozen, label, paths[parent] if parent else None)
+                   if frozen else episodes(path))
+        keys = start_keys(rows, bool(frozen and frozen.get("protocol")))
         if bank is None:
             bank, protocol = keys, signature(p)
         if bank != keys or protocol != signature(p):
             raise ValueError(f"{path}: starts or simulator protocol differ")
-        if frozen and (p["seeds"] != frozen["seeds"] or any(
-                set(r["state_sha256"] for r in rows).intersection(exclusion["states"])
-                for exclusion in frozen["exclusions"].values())):
-            raise ValueError(f"{path}: differs from frozen bank or overlaps an earlier bank")
         weights = p["checkpoint_sha256"]
         entry = pinned.get(label, {})
         if entry and (p["train_sha256"] != entry["train_sha256"] or weights != entry["weights_sha256"]):
             raise ValueError(f"{path}: checkpoint differs from pinned entry")
-        if frozen and (policy_contract(p) != entry["policy"] or p["horizon"] != entry["episode_horizon"]):
-            raise ValueError(f"{path}: rollout policy differs from the frozen architecture, exit or execution settings")
         data[label] = np.array([r["success"] for r in rows], dtype=int)
         row = dict(arm=label, step=entry.get("step"), seed=entry.get("seed"), mode=p.get("policy_mode", "fullbar"),
                    depth=p.get("exit_depth"), successes=int(data[label].sum()), episodes=len(rows),
@@ -198,13 +285,16 @@ def analyze(args):
         a, b, c, d = (data[key] for key in args.interaction)
         pairs.append(dict(contrast=" - ".join(("joint gain tree", "joint gain flat")),
                           **summarize_diff((a - b) - (c - d), draws)))
+    averages = named(getattr(args, "named_seed_average", []), lambda spec: spec.split(","))
     if args.seed_average:
+        averages["mean over training seeds"] = args.seed_average
+    for name, comparisons in averages.items():
         diff = []
-        for spec in args.seed_average:
+        for spec in comparisons:
             a, b = spec.split(":")
             diff.append(data[a] - data[b])
         # Each resample keeps all training seeds together for each physical scene.
-        pairs.append(dict(contrast="mean over training seeds", **summarize_diff(np.mean(diff, axis=0), draws)))
+        pairs.append(dict(contrast=name, **summarize_diff(np.mean(diff, axis=0), draws)))
     args.out.mkdir(parents=True, exist_ok=False)
     if args.plan:
         (args.out / "plan.json").write_bytes(args.plan.read_bytes())
@@ -286,6 +376,14 @@ if __name__ == "__main__":
     freeze_cli.add_argument("--count", type=int, default=256)
     freeze_cli.add_argument("--exclude", type=Path, action="append", default=[])
     freeze_cli.add_argument("--exit-depth", action="append", default=[], metavar="LABEL=DEPTH")
+    freeze_cli.add_argument("--parent", action="append", default=[], metavar="CHILD=PARENT")
+    freeze_cli.add_argument("--check-existing", action="store_true")
+    verification = modes.add_parser("verify")
+    verification.set_defaults(run_command=verify)
+    verification.add_argument("--plan", type=Path, required=True)
+    verification.add_argument("--report", type=Path, required=True)
+    verification.add_argument("--label", required=True)
+    verification.add_argument("--reference", type=Path)
     analysis = modes.add_parser("analyze")
     analysis.set_defaults(run_command=analyze)
     analysis.add_argument("--train", action="append", default=[])
@@ -293,6 +391,7 @@ if __name__ == "__main__":
     analysis.add_argument("--plan", type=Path)
     analysis.add_argument("--interaction", nargs=4)
     analysis.add_argument("--seed-average", nargs="+")
+    analysis.add_argument("--named-seed-average", action="append", default=[], metavar="NAME=LEFT:RIGHT,...")
     analysis.add_argument("--plot", action="store_true")
     for cli in (analysis, freeze_cli):
         cli.add_argument("--arm", action="append", required=True)

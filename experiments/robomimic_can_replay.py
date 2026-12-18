@@ -16,7 +16,8 @@ import subprocess
 import sys
 
 
-from robomimic_tasks import CAMERAS, TASK_ENVS, TASKS, camera_keys, task_from_env, task_paths
+from robomimic_actions import DIM
+from robomimic_tasks import CAMERAS, TASK_ENVS, TASKS, task_from_env, task_paths
 
 
 ROOT = Path("data/robomimic/can_ph_v15")
@@ -157,12 +158,12 @@ def read_masks(dataset, demos, seed):
     return {"train": [d for d in demos if d not in valid], "valid": [d for d in demos if d in valid]}, "hash"
 
 
-def episode(data, name):
+def episode(data, name, *, action_dim=DIM):
     import numpy as np
     from robomimic_actions import recorded_actions
 
     demo = data[name]
-    actions, states = recorded_actions(demo["actions"][:]), demo["states"][:]
+    actions, states = recorded_actions(demo["actions"][:], dimension=action_dim), demo["states"][:]
     if (actions.ndim != 2 or states.ndim != 2 or len(actions) != len(states)
             or not np.isfinite(states).all()):
         raise ValueError(f"{name}: invalid actions or states")
@@ -173,7 +174,7 @@ def episode(data, name):
 
 
 @contextmanager
-def environment(env_meta, seed, image_size=None):
+def environment(env_meta, seed, image_size=None, *, cameras=None, proprio=PROPRIO):
     import numpy as np
     import robomimic.utils.env_utils as env_utils
     import robomimic.utils.obs_utils as obs_utils
@@ -181,12 +182,12 @@ def environment(env_meta, seed, image_size=None):
     random.seed(seed)
     np.random.seed(seed)
     if image_size is None:
-        obs_utils.initialize_obs_modality_mapping_from_dict({"low_dim": list(PROPRIO), "rgb": []})
+        obs_utils.initialize_obs_modality_mapping_from_dict({"low_dim": list(proprio), "rgb": []})
         env = env_utils.create_env_from_metadata(env_meta=env_meta, render=False,
                                                  render_offscreen=False, use_image_obs=False)
     else:
         env = env_utils.create_env_for_data_processing(
-            env_meta=env_meta, camera_names=list(TASKS[task_from_env(env_meta)].cameras), camera_height=image_size,
+            env_meta=env_meta, camera_names=list(cameras or TASKS[task_from_env(env_meta)].cameras), camera_height=image_size,
             camera_width=image_size, reward_shaping=False,
         )
     try:
@@ -277,7 +278,8 @@ def prefix_audit(env_meta, actions, initial, seed, image_size):
     return dict(fresh_fresh=compare_traces(a, b), fresh_reused=compare_traces(a, reused))
 
 
-def export_images(path, source, env_meta, chosen, seed, size, digest, conversion=None):
+def export_images(path, source, env_meta, chosen, seed, size, digest, conversion=None, *,
+                  cameras=None, proprio=PROPRIO, action_dim=DIM):
     """Observe archived state t before action t, with rewards from reachable t+1."""
     import h5py
     import numpy as np
@@ -286,16 +288,17 @@ def export_images(path, source, env_meta, chosen, seed, size, digest, conversion
     tmp = path.with_name(f".{path.name}.tmp")
     total = 0
     label = path.stem
-    with environment(env_meta, seed, size) as env, h5py.File(tmp, "w") as target:
+    cameras = cameras or TASKS[task_from_env(env_meta)].cameras
+    with environment(env_meta, seed, size, cameras=cameras, proprio=proprio) as env, h5py.File(tmp, "w") as target:
         data = target.create_group("data")
         data.attrs["env_args"] = json.dumps(env.serialize())
         data.attrs["source_sha256"] = digest
         if conversion is not None:
             data.attrs["conversion"] = json.dumps(conversion, sort_keys=True)
-        selected_keys = (*PROPRIO, *camera_keys(task_from_env(env_meta)))
+        selected_keys = (*proprio, *(f"{camera}_image" for camera in cameras))
         for split, names in chosen.items():
             for name in names:
-                actions, states, initial = episode(source["data"], name)
+                actions, states, initial = episode(source["data"], name, action_dim=action_dim)
                 env.reset()
                 obs = env.reset_to(initial)
                 rows = data.create_group(name)

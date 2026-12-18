@@ -19,7 +19,14 @@ reports=reports/robomimic/${task}_ph_v15
 source=$data/source/demo_v15.hdf5
 replay=$reports/replay.json
 export PYTHONPATH="experiments${PYTHONPATH:+:$PYTHONPATH}"
-export HF_HUB_OFFLINE=1 MUJOCO_GL=egl PYOPENGL_PLATFORM=egl
+render=egl
+case "$stage" in codec|codec20|codec40) render=disable ;; esac
+export HF_HUB_OFFLINE=1 MUJOCO_GL=${MUJOCO_GL:-$render}
+if [[ $MUJOCO_GL == disable ]]; then
+  unset PYOPENGL_PLATFORM
+else
+  export PYOPENGL_PLATFORM=${PYOPENGL_PLATFORM:-$MUJOCO_GL}
+fi
 export OMP_NUM_THREADS=${OMP_NUM_THREADS:-4} MKL_NUM_THREADS=${MKL_NUM_THREADS:-4}
 
 call() { "$py" -u "experiments/$1.py" "${@:2}"; }
@@ -75,6 +82,7 @@ bar() {
   fi
   call robomimic_can_bar_train --task "$task" --device "$dev" --codec-run "$codec_run" \
     --codec-replay "$codec_run/replay_valid.json" --min-codec-retained-successes 14 \
+    --base-fitcheck "${BAR_FITCHECK:-reports/robomimic/can_ph_v15/bar_fitcheck/fitcheck.json}" \
     --vlm-snapshot "${VLM_SNAPSHOT:-$can/a100_vlm}" \
     --vlm-reference "${VLM_REFERENCE:-$can/bar_uniform_a100_300k.EF7wAq/preserved/step_008000/train.json}" \
     --action-hidden-size "${BAR_WIDTH:-1024}" --accumulate 4 --val-windows 160 --seed "$seed" --lr "$lr" \
@@ -84,7 +92,7 @@ bar() {
 head() {
   local label=$1 mode=$2 dest=$root/$1
   local ref=$bar_checkpoint/replay_dev32.json
-  "$py" -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="completed" and r["successes"]>=6, "review BAR dev32 before training both heads"' "$ref"
+  "$py" -c 'import json,sys; r=json.load(open(sys.argv[1])); assert r["status"]=="completed" and r["successes"]>=6, "review BAR dev32 before training heads"' "$ref"
   call robomimic_square_tree train --base-run "$bar_checkpoint" --reference "$ref" --mode "$mode" \
     --seed 101 --steps 16000 --checkpoint-every 4000 --device "$dev" --out "$dest"
 }
@@ -97,7 +105,7 @@ exits() {
   call robomimic_square_tree_exits evaluate --run "$dest/k34" --reference "$source_run/replay_dev32.json" \
     --count 32 --device "$dev" --out "$dest/dev32"
 }
-confirm() {
+confirm_both() {
   local out=$root/confirm256
   mkdir -p "$out"
   if [[ ! -f "$out/plan.json" ]]; then
@@ -119,6 +127,65 @@ confirm() {
   done
   call robomimic_measurements analyze --plan "$out/plan.json" --arm "bar=$out/bar.json" \
     --arm "tree=$out/tree/depth_24.json" --arm "flat=$out/flat/depth_24.json" --out "$out/results"
+}
+confirm_tree() {
+  local out=$root/confirm_tree_256 count=${COUNT:-256}
+  local k26=$root/tree/checkpoints/step_016000 k34=$root/tree/k34
+  local depth label
+  local arms=(--arm "bar=$bar_checkpoint/train.json" --arm "k26=$k26/train.json")
+  local reports=(--arm "bar=$out/bar.json" --arm "k26=$out/k26.json")
+  local exits=() parents=(--parent k26=bar)
+  local pairs=(--pair t24:bar --pair t24:k26 --pair t16:t24 --pair t08:t24 --pair t16:bar --pair t08:bar)
+  local exclusions=(--exclude "$bar_checkpoint/replay_dev32.json")
+  for path in "$k26/replay_dev32.json" "$root/tree/dev32"/depth_*.json "$@"; do
+    if [[ -f $path ]]; then exclusions+=(--exclude "$path");
+    elif [[ $path != "$root/tree/dev32/depth_*.json" ]]; then
+      echo "Missing exclusion $path" >&2; return 1
+    fi
+  done
+  for depth in 08 16 24; do
+    label=t$depth
+    arms+=(--arm "$label=$k34/train.json")
+    reports+=(--arm "$label=$out/tree/depth_$depth.json")
+    exits+=(--exit-depth "$label=$((10#$depth))")
+    parents+=(--parent "$label=k26")
+  done
+  mkdir -p "$out"
+  exec 9>"$out/.confirm.lock"
+  flock -n 9
+  call robomimic_measurements freeze --seed-start "$confirm_seeds" --count "$count" --check-existing \
+    "${exclusions[@]}" "${arms[@]}" "${exits[@]}" "${parents[@]}" "${pairs[@]}" --out "$out/plan.json"
+  if [[ ${FREEZE_ONLY:-0} == 1 ]]; then return; fi
+  if ! status "$out/bar.json"; then
+    call robomimic_can_bar_eval --run "$bar_checkpoint" --seed-start "$confirm_seeds" --count "$count" --device "$dev" --out "$out/bar.json"
+  fi
+  verify_confirm "$out" bar "$out/bar.json"
+  if ! status "$out/k26.json"; then
+    call robomimic_square_tree evaluate --run "$k26" --reference "$out/bar.json" --count "$count" --device "$dev" --out "$out/k26.json"
+  fi
+  verify_confirm "$out" k26 "$out/k26.json" --reference "$out/bar.json"
+  local pending=(24)
+  local needs_rollout=0
+  for depth in 08 16 24; do
+    if status "$out/tree/depth_$depth.json"; then
+      verify_confirm "$out" "t$depth" "$out/tree/depth_$depth.json" --reference "$out/k26.json"
+    else
+      needs_rollout=1
+      if [[ $depth != 24 ]]; then pending+=("$((10#$depth))"); fi
+    fi
+  done
+  if (( needs_rollout )); then
+    call robomimic_square_tree_exits evaluate --run "$k34" --reference "$out/k26.json" \
+      --count "$count" --depths "${pending[@]}" --device "$dev" --out "$out/tree"
+  fi
+  if [[ ! -f "$out/results/results.md" ]]; then
+    call robomimic_measurements analyze --plan "$out/plan.json" "${reports[@]}" --out "$out/results"
+  fi
+}
+verify_confirm() {
+  local out=$1 label=$2 report=$3
+  shift 3
+  call robomimic_measurements verify --plan "$out/plan.json" --label "$label" --report "$report" "$@"
 }
 bar_checkpoint=${BAR_CHECKPOINT:-$root/bar_16k/checkpoints/step_016000}
 case "$stage" in
@@ -145,6 +212,11 @@ case "$stage" in
       both) exits tree; exits flat ;;
       *) exit 2 ;;
     esac ;;
-  confirm) confirm ;;
+  confirm)
+    case "$arm" in
+      both) confirm_both ;;
+      tree) confirm_tree "${@:5}" ;;
+      *) exit 2 ;;
+    esac ;;
   *) exit 2 ;;
 esac

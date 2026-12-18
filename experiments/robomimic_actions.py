@@ -53,12 +53,12 @@ def check_codec_spec(path, embodiment, spec):
         raise SystemExit(f"{path}: codec configuration does not match the recorded action spec")
 
 
-def recorded_actions(value):
+def recorded_actions(value, *, dimension=DIM):
     """Keep the recorded precision, order and gripper sign for raw replay."""
     actions = np.asarray(value)
-    if (actions.ndim < 1 or actions.shape[-1] != DIM or not actions.size
+    if (actions.ndim < 1 or actions.shape[-1] != dimension or not actions.size
             or actions.dtype.kind != "f" or not np.isfinite(actions).all()):
-        raise ValueError("Expected finite floating robosuite actions with seven channels")
+        raise ValueError(f"Expected finite floating robosuite actions with {dimension} channels")
     return actions
 
 

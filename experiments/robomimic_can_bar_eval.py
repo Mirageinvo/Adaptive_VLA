@@ -3,6 +3,7 @@
 
 import argparse
 from collections import deque
+import hashlib
 from importlib import metadata
 import json
 from pathlib import Path
@@ -200,12 +201,23 @@ def evaluation_plan(bank, horizon, device, gpu, weights_sha, train_path, bc_sha,
                 simulator_versions=simulator_versions)
 
 
+def observation_fingerprint(observation, cameras):
+    def digest(keys):
+        value = hashlib.sha256()
+        for key in keys:
+            array = np.ascontiguousarray(observation[key])
+            value.update(str((key, array.shape, array.dtype.str)).encode())
+            value.update(array.tobytes())
+        return value.hexdigest()
+
+    return dict(rgb_sha256=digest(cameras), proprio_sha256=digest(PROPRIO))
+
+
 def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     from robomimic.utils import env_utils, obs_utils
 
-    obs_utils.initialize_obs_modality_mapping_from_dict({
-        "low_dim": list(PROPRIO), "rgb": list(camera_keys(task_from_env(env_metadata))),
-    })
+    cameras = camera_keys(task_from_env(env_metadata))
+    obs_utils.initialize_obs_modality_mapping_from_dict({"low_dim": list(PROPRIO), "rgb": list(cameras)})
 
     def make_env():
         env = env_utils.create_env_from_metadata(env_meta=env_metadata, render=False,
@@ -232,11 +244,12 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
                 raise RuntimeError(f"Seed {seed} does not reproduce the stored BC initial state")
             if signature in signatures:
                 raise RuntimeError(f"Seed {seed} duplicated an earlier initial physics state")
+            observation = observation_fingerprint(obs, cameras)
             result = rollout(policy, env, obs, plan["horizon"])
         signatures.add(signature)
         episode = dict(seed=seed, state_sha256=signature, chunk_ms=policy.chunk_ms,
                        first_success_step=result["steps"] if result["success"] else None,
-                       seconds=time.perf_counter() - episode_started, **result)
+                       seconds=time.perf_counter() - episode_started, **observation, **result)
         if "success" in reference:
             episode["bc_success"] = reference["success"]
         rows.append(episode)

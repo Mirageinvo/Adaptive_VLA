@@ -79,12 +79,14 @@ def observation_bank(dataset, base):
     bank = []
     with h5py.File(dataset, "r") as source:
         source_metadata(source, task)
+        lengths = [len(source["data"][demo]["actions"]) for demo in demos]
+        fragments = min(4, min(lengths) // EXECUTE)
+        if fragments < 1:
+            raise SystemExit(f"Each validation demonstration needs at least {EXECUTE} observations")
         for demo in demos:
             episode = source["data"][demo]
             last = len(episode["actions"]) - EXECUTE
-            if last < 3 * EXECUTE:
-                raise SystemExit(f"{demo}: need four disjoint {EXECUTE}-observation fragments")
-            for start in np.linspace(0, last, 4, dtype=int):
+            for start in np.linspace(0, last, fragments, dtype=int):
                 start = int(start)
                 values = {key: episode["obs"][key][start:start + EXECUTE] for key in keys}
                 frames = tuple({key: value[i] for key, value in values.items()} for i in range(EXECUTE))
@@ -111,7 +113,8 @@ def verify_rollout_calls(policy, frames):
     expected = np.stack((first, *policy.pending))
     policy.start_episode()
     actual = np.stack([policy(ob=observation) for observation in frames])
-    if expected.shape != (EXECUTE, 7) or not np.array_equal(expected, actual) or len(policy.chunk_ms) != 1:
+    if (expected.ndim != 2 or expected.shape[0] != policy.execute
+            or not np.array_equal(expected, actual) or len(policy.chunk_ms) != 1):
         raise RuntimeError("The timing path does not reproduce the commands served by the rollout queue")
 
 

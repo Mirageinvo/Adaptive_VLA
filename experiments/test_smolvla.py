@@ -1,4 +1,8 @@
 """CPU-only checks. No LeRobot install, GPU, simulation assets or network required."""
+import json
+import os
+import subprocess
+import sys
 import tempfile
 from pathlib import Path
 from types import SimpleNamespace
@@ -142,6 +146,43 @@ class Protocol(unittest.TestCase):
                 write(replay, dict(status="completed", plan={**p, name:value}, episodes=rows))
                 with self.subTest(field=name), self.assertRaises(ValueError):
                     robomimic_measurements.analyze(a)
+
+    def test_ph_tree_confirmation_reuses_frozen_graph(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            bar = root / "bar_16k/checkpoints/step_016000"
+            k26 = root / "tree/checkpoints/step_016000"
+            k34 = root / "tree/k34"
+
+            def manifest(folder, **fields):
+                folder.mkdir(parents=True)
+                weights = folder / "weights"
+                weights.write_text(str(folder))
+                path = folder / "train.json"
+                weight_hash = sha(weights)
+                write(path, dict(status="completed", task="lift", seed=101, dataset_sha256="fixture",
+                                 weights=weights.name, weights_sha256=weight_hash, **fields))
+                return sha(path), weight_hash
+
+            bar_train, bar_weights = manifest(bar, step=16000, image_size=224, env_metadata={"env_name": "Lift"})
+            k26_train, k26_weights = manifest(k26, step=16000, mode="parents_attn24",
+                                              base_train_sha256=bar_train, base_weights_sha256=bar_weights)
+            manifest(k34, step=4500, mode="parents_attn24", architecture=k34_model.ARCH["parents_attn24"],
+                     source_train_sha256=k26_train, source_weights_sha256=k26_weights)
+            for folder in (bar, k26):
+                write(folder / "replay_dev32.json", dict(status="completed", plan={"seeds": [63000]},
+                                                        episodes=[dict(seed=63000, state_sha256="dev", success=True)]))
+            command = ["bash", "experiments/run_robomimic_ph.sh", "lift", "confirm", str(root), "tree"]
+            env = dict(os.environ, ROBOMIMIC_PYTHON=sys.executable, FREEZE_ONLY="1", COUNT="2")
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            plan_path = root / "confirm_tree_256/plan.json"
+            payload = plan_path.read_bytes()
+            plan = json.loads(payload)
+            self.assertEqual(set(plan["arms"]), {"bar", "k26", "t08", "t16", "t24"})
+            self.assertEqual(plan["parents"], {"k26": "bar", "t08": "k26", "t16": "k26", "t24": "k26"})
+            subprocess.run(command, env=env, check=True, capture_output=True)
+            self.assertEqual(plan_path.read_bytes(), payload)
+            self.assertNotEqual(subprocess.run(command, env=dict(env, COUNT="3"), capture_output=True).returncode, 0)
 
     def test_cross_gpu_plan_tolerance(self):
         plan = np.ones((50,7), dtype=np.float32) * .1
@@ -290,7 +331,8 @@ class Protocol(unittest.TestCase):
                 return path
 
             def record_timing(sig, path):
-                timing.append(dict(report=sha(path), policy=sig, plan_ms=dict(p50=sig["steps"] or 1), ten_ms={}))
+                p50 = sig["steps"] or (1 if sig["depth"] == 16 else .75)
+                timing.append(dict(report=sha(path), policy=sig, plan_ms=dict(p50=p50), ten_ms={}))
 
             for steps in (10, 5, 2, 1):
                 sig = dict(architecture="fm", steps=steps, depth=16, weights="native", bank=digest(data))
@@ -312,9 +354,39 @@ class Protocol(unittest.TestCase):
                         args.reports.append(path)
                     if step in (30000, best_steps[arch]):
                         record_timing(sig, path)
-            write(args.timing[0], dict(status="completed", environment=env, results=timing))
+                    if step == 12000 and arch == "tree":
+                        early = dict(sig, depth=10)
+                        early_path = report(early, 80)
+                        args.early12 = [early_path, path]
+                        record_timing(early, early_path)
+                    if step == 30000 and arch in ("tree", "flat"):
+                        early = dict(sig, depth=10)
+                        path = report(early, 70)
+                        args.reports.append(path)
+                        record_timing(early, path)
+                    if step == 30000 and arch == "fm":
+                        fm1 = dict(sig, steps=1)
+                        path = report(fm1, 60)
+                        args.reports.append(path)
+                        record_timing(fm1, path)
+            args.early = True
+            args.timing.append(root/"timing_extra.json")
+            write(args.timing[0], dict(status="completed", environment=env, results=timing[:-1], observation_sha256="archive"))
+            write(args.timing[1], dict(status="completed", environment=env, observation_sha256="archive",
+                                      results=[dict(timing[0], plan_ms={"p50":10.6}), timing[-1]]))
             selection = analyze(args)
-            self.assertEqual(len(selection["policies"]), 7)
+            self.assertEqual(len(selection["policies"]), 11)
+            self.assertEqual(selection["groups"]["early12"]["tree16"], selection["groups"]["best_dev100"]["tree16"])
+            self.assertEqual(selection["groups"]["early12"]["tree10"]["adaptation"]["step"], 12000)
+            self.assertNotIn("flat10", selection["groups"]["early12"])
+            original = args.early12
+            args.early12 = [args.reports[-1], original[1]]
+            with self.assertRaisesRegex(ValueError, "Early12"):
+                analyze(args)
+            args.early12 = original
+            self.assertTrue(selection["timing_stability"]["needs_review"])
+            self.assertAlmostEqual(selection["timing_stability"]["spread_pct"], 6.)
+            self.assertEqual(selection["primary_group"], "fixed_budget")
             for label, step in (("tree16", 12000), ("flat16", 4000), ("fm10_adapt", 30000)):
                 self.assertEqual(selection["groups"]["best_dev100"][label]["adaptation"]["step"], step)
             args.freeze, args.selection = False, root/"selection.json"
@@ -322,6 +394,15 @@ class Protocol(unittest.TestCase):
             args.reports = [report(sig, 170, "confirm", digest(selection)) for sig in selection["policies"]]
             result = analyze(args)
             self.assertEqual(result["n"], 300)
+            self.assertEqual(result["tables"]["early12"]["left"], "tree10")
+            self.assertIn("fm1_adapt", result["tables"]["fixed_budget"]["results"])
+            primary = result["tables"]["fixed_budget"]["comparisons"]
+            for pair in ("tree10_vs_flat10", "tree10_vs_tree16", "flat10_vs_flat16"):
+                self.assertEqual(primary[pair]["role"], "secondary")
+            self.assertNotIn("holm", primary["flat16"])
+            for control in ("fm10", "fm10_adapt", "fm1", "fm1_adapt"):
+                self.assertIn("holm", primary[control])
+            self.assertNotIn("holm", result["tables"]["best_dev100"]["comparisons"]["flat16"])
             self.assertEqual(result["tables"]["fixed_budget"]["results"]["tree16"]["policy"]["adaptation"]["step"], 30000)
             self.assertEqual(result["tables"]["best_dev100"]["results"]["tree16"]["policy"]["adaptation"]["step"], 12000)
 

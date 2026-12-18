@@ -58,34 +58,84 @@ case "$stage" in
     seed=${4:-102}
     start=${START_SEED:-60000}
     count=${COUNT:-256}
+    if [[ ! $seed =~ ^[0-9]+$ || $seed == 101 ]]; then echo "Use a distinct integer replica seed" >&2; exit 2; fi
     mkdir -p "$out"
-    if [[ ! -f "$out/plan.json" ]]; then
-      exclusions=(--exclude "$base/replay_dev32.json" --exclude "$square_bank/fullbar.json" \
-        --exclude "${SQUARE_FRESH64:?path to the original fresh64 BAR report}" \
-        --exclude "${SQUARE_FRESH32:?path to the original fresh32 BAR report}")
-      call robomimic_measurements freeze --seed-start "$start" --count "$count" "${exclusions[@]}" \
-        --arm "tree101=$square_tree101/train.json" --arm "flat101=$square_flat101/train.json" \
-        --arm "tree$seed=$replica/seed$seed/tree/k34/train.json" --arm "flat$seed=$replica/seed$seed/flat/k34/train.json" \
-        --exit-depth tree101=24 --exit-depth flat101=24 --exit-depth "tree$seed=24" --exit-depth "flat$seed=24" \
-        --pair tree101:flat101 --pair "tree$seed:flat$seed" --out "$out/plan.json"
+    exec 9>"$out/.confirm.lock"
+    flock -n 9
+    bar_labels=(bar16)
+    declare -A run=([bar16]="$base" [tree101]="$square_tree101" [flat101]="$square_flat101"
+      ["tree$seed"]="${SQUARE_TREE_REPLICA:-$replica/seed$seed/tree/k34}"
+      ["flat$seed"]="${SQUARE_FLAT_REPLICA:-$replica/seed$seed/flat/k34}")
+    if [[ -n ${SQUARE_BAR32:-} ]]; then
+      bar_labels+=(bar32)
+      run[bar32]=$SQUARE_BAR32
     fi
+    exclusions=(--exclude "$base/replay_dev32.json" --exclude "$square_bank/fullbar.json"
+      --exclude "${SQUARE_FRESH64:?path to the original fresh64 BAR report}"
+      --exclude "${SQUARE_FRESH32:?path to the original fresh32 BAR report}")
+    for path in "${@:5}"; do exclusions+=(--exclude "$path"); done
+    pairs=(--pair tree101:flat101 --pair "tree$seed:flat$seed")
+    averages=(--named-seed-average "Tree vs Flat=tree101:flat101,tree$seed:flat$seed")
+    arms=()
     reports=()
+    exits=()
+    parents=()
+    for label in "${bar_labels[@]}"; do
+      "$py" -c 'import json,sys
+r=json.load(open(sys.argv[1]))
+if r["task"]!="square" or r["best"]["step"]!=int(sys.argv[2]):
+    raise SystemExit("Use the exact Square BAR checkpoint for this reference")
+' "${run[$label]}/train.json" "$((${label#bar} * 1000))"
+      arms+=(--arm "$label=${run[$label]}/train.json")
+      reports+=(--arm "$label=$out/$label.json")
+      pairs+=(--pair "tree101:$label" --pair "tree$seed:$label")
+      averages+=(--named-seed-average "Tree vs $label=tree101:$label,tree$seed:$label")
+    done
     for s in 101 "$seed"; do
       for arch in tree flat; do
-        run=$replica/seed$s/$arch/k34
-        if [[ $s == 101 && $arch == tree ]]; then run=$square_tree101; fi
-        if [[ $s == 101 && $arch == flat ]]; then run=$square_flat101; fi
         label=$arch$s
-        parent=$("$py" -c 'import json,sys; print(json.load(open(sys.argv[1]))["source"])' "$run/train.json")
+        parent=$("$py" -c 'import json,sys; print(json.load(open(sys.argv[1]))["source"])' "${run[$label]}/train.json")
+        run[${label}_k26]=$parent
+        arms+=(--arm "$label=${run[$label]}/train.json" --arm "${label}_k26=$parent/train.json")
+        reports+=(--arm "$label=$out/$label/depth_24.json" --arm "${label}_k26=$out/${label}_k26.json")
+        exits+=(--exit-depth "$label=24")
+        parents+=(--parent "$label=${label}_k26" --parent "${label}_k26=bar16")
+        exclusions+=(--exclude "$parent/replay_dev32.json")
+      done
+      PYTHONPATH="experiments${PYTHONPATH:+:$PYTHONPATH}" "$py" -c '
+import sys
+from pathlib import Path
+from robomimic_measurements import verify_square_recipe
+verify_square_recipe(int(sys.argv[1]), *map(Path, sys.argv[2:]))
+' "$s" "${run[tree$s]}" "${run[flat$s]}" "${run[tree${s}_k26]}" "${run[flat${s}_k26]}"
+    done
+    call robomimic_measurements freeze --seed-start "$start" --count "$count" --check-existing \
+      "${exclusions[@]}" "${arms[@]}" "${exits[@]}" "${parents[@]}" "${pairs[@]}" --out "$out/plan.json"
+    if [[ ${FREEZE_ONLY:-0} == 1 ]]; then exit 0; fi
+    for label in "${bar_labels[@]}"; do
+      if ! completed "$out/$label.json"; then
+        call robomimic_can_bar_eval --run "${run[$label]}" --seed-start "$start" --count "$count" --device "$dev" --out "$out/$label.json"
+      fi
+      call robomimic_measurements verify --plan "$out/plan.json" --label "$label" --report "$out/$label.json"
+    done
+    for s in 101 "$seed"; do
+      for arch in tree flat; do
+        label=$arch$s
         if ! completed "$out/${label}_k26.json"; then
-          k26 evaluate --run "$parent" --seed-start "$start" --count "$count" --out "$out/${label}_k26.json"
+          k26 evaluate --run "${run[${label}_k26]}" --reference "$out/bar16.json" --count "$count" --out "$out/${label}_k26.json"
         fi
-        k34 evaluate --run "$run" --reference "$out/${label}_k26.json" --count "$count" --depths 24 --out "$out/$label"
-        reports+=(--arm "$label=$out/$label/depth_24.json")
+        call robomimic_measurements verify --plan "$out/plan.json" --label "${label}_k26" \
+          --report "$out/${label}_k26.json" --reference "$out/bar16.json"
+        if ! completed "$out/$label/depth_24.json"; then
+          k34 evaluate --run "${run[$label]}" --reference "$out/${label}_k26.json" --count "$count" --depths 24 --out "$out/$label"
+        fi
+        call robomimic_measurements verify --plan "$out/plan.json" --label "$label" \
+          --report "$out/$label/depth_24.json" --reference "$out/${label}_k26.json"
       done
     done
-    call robomimic_measurements analyze --plan "$out/plan.json" "${reports[@]}" \
-      --seed-average tree101:flat101 "tree$seed:flat$seed" --out "$out/result" ;;
+    if [[ ! -f "$out/result/results.md" ]]; then
+      call robomimic_measurements analyze --plan "$out/plan.json" "${reports[@]}" "${averages[@]}" --out "$out/result"
+    fi ;;
   can36|can-best)
     arch=${3:?tree or flat}
     case "$arch" in

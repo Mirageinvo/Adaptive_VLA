@@ -195,6 +195,10 @@ PYTHON
  timing-adapted)
     timing_call "$out/timing30_adapted_fast.json" --reports "$out/fm10.json" "$out/fm1_adapt_030000.json" \
       --checkpoint "$data/fm_30k/step_030000.pt" ;;
+ timing-early12)
+    timing_call "$out/timing_early12.json" --reports "$out/fm10.json" \
+      "$out/tree_012000_early10.json" "$out/tree_012000.json" \
+      --checkpoint "$data/tree_30k/step_012000.pt" ;;
  select-best)
     dev_grid
     "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --reports "${grid[@]}" \
@@ -220,24 +224,21 @@ PY
       weights+=(--checkpoint "$data/$phase/step_$padded.pt")
     done <<< "$selected"
     timing_call "$out/timing30_best.json" --reports "${reports[@]}" "${weights[@]}" ;;
- timing|timing-early)
-    reports=("$out"/fm{10,5,2,1}.json)
-    weights=()
-    name=timing
-    if [[ $stage == timing-early ]]; then reports=("$out/fm10.json"); fi
-    for mode in tree flat fm; do
-      case "$stage" in
-        timing-early)
-          name=timing_early
-          if [[ $mode == fm ]]; then continue; fi
-          reports+=("$out"/"${mode}_early"{6,10}_dev100.json)
-          weights+=(--checkpoint "$data/$mode/step_004000.pt") ;;
-        timing)
-          reports+=("$out/${mode}_004000.json")
-          weights+=(--checkpoint "$data/$mode/step_004000.pt") ;;
-      esac
-    done
-    timing_call "$out/$name.json" --reports "${reports[@]}" "${weights[@]}" ;;
+ timing)
+    if [[ ! -f $out/timing4k_native.json ]]; then
+      timing_call "$out/timing4k_native.json" --reports "$out"/fm{10,5,2,1}.json
+    fi
+    if [[ ! -f $out/timing4k_adapted.json ]]; then
+      timing_call "$out/timing4k_adapted.json" --reports "$out/fm10.json" "$out"/{tree,flat,fm}_004000.json \
+        --checkpoint "$data/tree/step_004000.pt" --checkpoint "$data/flat/step_004000.pt" \
+        --checkpoint "$data/fm/step_004000.pt"
+    fi ;;
+ timing-early)
+    for mode in tree flat; do
+      if [[ -f $out/timing4k_early_${mode}.json ]]; then continue; fi
+      timing_call "$out/timing4k_early_${mode}.json" --reports "$out/fm10.json" "$out"/"${mode}_early"{6,10}_dev100.json \
+        --checkpoint "$data/$mode/step_004000.pt"
+    done ;;
  freeze)
     budget=${3:-30000}
     extra=()
@@ -250,14 +251,17 @@ PY
         if [[ -f $out/timing30_best.json ]]; then timing+=("$out/timing30_best.json"); fi
         dev_grid
         extra+=(--early --best-grid "${grid[@]}")
-        if [[ ${CONFIRM_FAST_ADAPT:-0} == 1 ]]; then
-            reports+=("$out/fm1_adapt_030000.json")
-            timing+=("$out/timing30_adapted_fast.json")
-            extra+=(--fast-adapt)
+        reports+=("$out/fm1_adapt_030000.json")
+        timing+=("$out/timing30_adapted_fast.json")
+        extra+=(--fast-adapt)
+        if [[ ${CONFIRM_EARLY12:-0} == 1 ]]; then
+          extra+=(--early12 "$out/tree_012000_early10.json" "$out/tree_012000.json")
+          timing+=("$out/timing_early12.json")
         fi ;;
       4000)
         reports=("$out"/{tree,flat,fm}_004000.json)
-        timing=("$out/timing.json") ;;
+        timing=("$out"/timing4k_{native,adapted}.json)
+        if [[ -f $out/timing.json && ( ! -f ${timing[0]} || ! -f ${timing[1]} ) ]]; then timing=("$out/timing.json"); fi ;;
       *) exit 2 ;;
     esac
     "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --reports "$out"/fm{10,5,2,1}.json \

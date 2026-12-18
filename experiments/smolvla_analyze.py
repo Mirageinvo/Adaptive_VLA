@@ -121,14 +121,21 @@ def best_candidates(paths, bank):
     return best, grids, env, keys
 
 
-def table_comparisons(runs, tasks, arms):
-    left = "tree16" if "tree16" in arms else "fm10"
+def table_comparisons(runs, tasks, arms, *, primary=True, left=None, primary_refs=("fm10", "flat16")):
+    left = left or ("tree16" if "tree16" in arms else "fm10")
     pairs = {name: contrast(runs[arms[left]][1], runs[key][1], tasks) for name, key in arms.items() if name != left}
-    if "flat16" in pairs and "fm10" in pairs:
-        low, high = sorted(("flat16", "fm10"), key=lambda k: pairs[k]["p_exact"])
-        pairs[low]["holm"] = min(1., 2 * pairs[low]["p_exact"])
-        pairs[high]["holm"] = max(pairs[low]["holm"], pairs[high]["p_exact"])
-        pairs["fm10"]["lower_gt_minus3"] = pairs["fm10"]["ci95_pp"][0] > -3
+    for name, row in pairs.items():
+        row["role"] = "primary" if primary and left == "tree16" and name in primary_refs else "secondary"
+    tested = sorted((row for row in pairs.values() if row["role"] == "primary"), key=lambda row: row["p_exact"])
+    adjusted = 0.
+    for remaining, row in zip(range(len(tested), 0, -1), tested):
+        adjusted = max(adjusted, min(1., remaining * row["p_exact"]))
+        row.update(holm=adjusted, lower_gt_minus3=row["ci95_pp"][0] > -3)
+    for depth in (6, 10):
+        for a, b in ((f"tree{depth}", f"flat{depth}"), (f"tree{depth}", "tree16"), (f"flat{depth}", "flat16")):
+            if a in arms and b in arms and (left != "tree10" or a != left):
+                pairs[f"{a}_vs_{b}"] = dict(contrast(runs[arms[a]][1], runs[arms[b]][1], tasks),
+                                            left=a, right=b, role="secondary")
     return left, pairs
 
 
@@ -170,19 +177,33 @@ def analyze(a):
     if a.freeze:
         budget = getattr(a, "budget", 4000)
         required = {"tree16", "flat16", "fm10", "fm5", "fm2", "fm1", "fm10_adapt"}
+        fast_adapt = budget == 30000 or getattr(a, "fast_adapt", False)
+        if fast_adapt:
+            required.add("fm1_adapt")
         if selection or not a.timing or n != 100 or not required <= runs.keys():
-            raise ValueError("Freeze requires seven dev100 arms and timings")
+            raise ValueError(f"Freeze requires complete dev100 reports and timings for {', '.join(sorted(required))}")
         paths = a.timing if isinstance(a.timing, list) else [a.timing]
         timings = [read(p) for p in paths]
         anchor = runs["fm10"][0]
-        for timing in timings:
+        anchors = {}
+        for path, timing in zip(paths, timings, strict=True):
             if (timing["status"] != "completed"
                     or not compatible_env(timing["environment"], env, separate_timing=True)
                     or not compatible_env(timing["environment"], timings[0]["environment"])
                     or timing.get("observation_sha256") != timings[0].get("observation_sha256")):
                 raise ValueError("Different timing environment or input bank")
-            if len(timings) > 1 and (not timing.get("observation_sha256") or not any(r["policy"] == anchor and r["report"] == runs["fm10"][2] for r in timing["results"])):
+            matches = [r for r in timing["results"] if r["policy"] == anchor and r["report"] == runs["fm10"][2]]
+            if len(matches) != 1 or (len(timings) > 1 and not timing.get("observation_sha256")):
                 raise ValueError("Separate timing batches need the same FM-10 anchor")
+            p50 = matches[0]["plan_ms"]["p50"]
+            if not math.isfinite(p50) or p50 <= 0:
+                raise ValueError("Invalid FM-10 timing anchor")
+            anchors[str(path)] = p50
+        spread = 100 * (max(anchors.values()) - min(anchors.values())) / min(anchors.values())
+        timing_stability = dict(fm10_p50_ms=anchors, spread_pct=spread, review_threshold_pct=5.,
+                                needs_review=spread > 5.)
+        if timing_stability["needs_review"]:
+            print(f"FM-10 p50 spread is {spread:.2f}% across timing series. Recheck timing before interpretation.", flush=True)
         primary = runs["tree16"][0]["adaptation"]
         for k, (sig, _, checksum) in runs.items():
             match = [r for timing in timings for r in timing["results"] if r["policy"] == sig and r["report"] == checksum]
@@ -201,6 +222,8 @@ def analyze(a):
                 if budget == 30000 and (not origin or not expected or origin.get("step") != 4000
                                         or origin.get("batches") != expected.get("batches")):
                     raise ValueError("Expected a shared 4k prefix for the continued arms")
+        if fast_adapt and runs["fm1_adapt"][0]["weights"] != runs["fm10_adapt"][0]["weights"]:
+            raise ValueError("Adapted FM-1 and FM-10 must use the same control weights")
         fast = ["fm5","fm2","fm1"]
         eligible = [k for k in fast if stats[k]["successes"] >= stats["fm10"]["successes"]-3]
         best = (min(eligible, key=lambda k:stats[k]["p50"]) if eligible else
@@ -213,13 +236,17 @@ def analyze(a):
             if options:
                 best_depth = min(options, key=lambda d: stats[f"tree{d}"]["p50"])
                 chosen.extend(runs[f"{arch}{best_depth}"][0] for arch in ("tree", "flat"))
-        if getattr(a, "fast_adapt", False):
+        if fast_adapt:
             chosen.append(runs["fm1_adapt"][0])
         result = dict(policies=chosen, dev=stats, fast=best, within_margin=bool(eligible), budget=budget,
                       timing=sha(paths[0]), timings=[sha(p) for p in paths], environment=env,
+                      timing_stability=timing_stability,
                       timing_environment=timings[0]["environment"], dev_states=[[k[0],k[4]] for k in keys],
                       criterion=dict(noninferiority_lower_gt_pp=-3., draws=20000, seed=42, correction="Holm"))
         grid_paths = getattr(a, "best_grid", None)
+        early_paths = getattr(a, "early12", None)
+        if early_paths and (budget != 30000 or not grid_paths):
+            raise ValueError("Early12 is a secondary group of the 30k confirmation")
         if grid_paths:
             if budget != 30000:
                 raise ValueError("Joint confirmation requires the 30k fixed budget")
@@ -229,10 +256,38 @@ def analyze(a):
                     for name in FULL_ADAPTATIONS):
                 raise ValueError("Best-checkpoint selection and fixed-budget reports differ")
             best_groups = {name: runs[name][0] for name in ("fm10", best)}
+            if fast_adapt:
+                best_groups["fm1_adapt"] = runs["fm1_adapt"][0]
             result["groups"] = {"fixed_budget": {arm_name(sig): sig for sig in chosen.copy()},
                                 "best_dev100": best_groups}
+            result["primary_group"] = "fixed_budget"
+            result["primary_references"] = ["fm10", "fm10_adapt", best]
+            if fast_adapt:
+                result["primary_references"].append("fm1_adapt")
             result["best_grid"] = {name: {str(step): row for step, row in g.items()} for name, g in grid.items()}
             result["best_rule"] = "max dev100 successes, then earliest checkpoint"
+            if early_paths:
+                early_runs, early_env, early_keys = checked(early_paths, bank, None)
+                if set(early_runs) != {"tree10", "tree16"} or not compatible_env(env, early_env) or early_keys != keys:
+                    raise ValueError("Early12 requires Tree L10/L16 on the same dev100 bank")
+                full, _, full_checksum = early_runs["tree16"]
+                shallow = early_runs["tree10"][0]
+                pinned12 = grid["tree16"][12000]
+                if (full != pinned12["policy"] or full_checksum != pinned12["sha256"]
+                        or shallow != dict(full, depth=10)):
+                    raise ValueError("Early12 exits must use the exact Tree 12k weights from the dev grid")
+                early_group = result["groups"]["early12"] = {name: runs[name][0] for name in ("fm10", best)}
+                for name, (sig, outcomes, checksum) in early_runs.items():
+                    matches = [r for timing in timings for r in timing["results"]
+                               if r["policy"] == sig and r["report"] == checksum]
+                    if not matches:
+                        raise ValueError(f"Missing timing for Early12 {name}")
+                    row = matches[0]
+                    stats[report_name(sig, True)] = dict(policy=sig, successes=sum(outcomes), sha256=checksum,
+                                                         plan_ms=row["plan_ms"], ten_ms=row["ten_ms"])
+                    early_group[name] = sig
+                    if sig not in chosen:
+                        chosen.append(sig)
             for name, entry in best_arms.items():
                 sig = entry["policy"]
                 best_groups[name] = sig
@@ -254,11 +309,15 @@ def analyze(a):
         tables = {}
         for group, signatures in groups.items():
             arms = {name: report_name(sig, True) for name, sig in signatures.items()}
-            left, pairs = table_comparisons(runs, tasks, arms)
-            tables[group] = dict(left=left, comparisons=pairs, results={name: stats[key] for name, key in arms.items()})
+            primary = group == selection.get("primary_group", "fixed_budget")
+            left, pairs = table_comparisons(runs, tasks, arms, primary=primary,
+                                            left="tree10" if group == "early12" else None,
+                                            primary_refs=selection.get("primary_references", ("fm10", "flat16")))
+            tables[group] = dict(left=left, role="primary" if primary else "secondary",
+                                 comparisons=pairs, results={name: stats[key] for name, key in arms.items()})
         return dict(n=n, results=stats, comparisons={f"{group}/{name}": row for group, table in tables.items()
                                                      for name, row in table["comparisons"].items()},
-                    confirm=True, tables=tables)
+                    confirm=True, tables=tables, timing_stability=selection.get("timing_stability"))
     left, pairs = table_comparisons(runs, tasks, {name: name for name in runs})
     return dict(n=n, results=stats, left=left, comparisons=pairs, confirm=bool(selection))
 
@@ -291,13 +350,16 @@ def export(args, data):
         lines.append(f"| {label} | {step} | {r['successes']}/{data['n']} | {100 * r['sr']:.2f}% | "
                      f"{latency.get('p50', '—')} | {latency.get('p95', '—')} |")
     for group, table in data.get("tables", {}).items():
-        lines.extend(("", f"## {group.replace('_', ' ').title()}", "",
+        lines.extend(("", f"## {group.replace('_', ' ').title()} ({table['role']})", "",
                       "| Policy | Updates | Successes | SR | Plan p50 | Plan p95 |", "|---|---:|---:|---:|---:|---:|"))
         for label, row in table["results"].items():
             step = row["policy"].get("adaptation", {}).get("step", 0)
             ms = row.get("plan_ms", {})
             lines.append(f"| {label} | {step} | {row['successes']}/{data['n']} | {100 * row['sr']:.2f}% | "
                          f"{ms.get('p50', '—')} | {ms.get('p95', '—')} |")
+    if stability := data.get("timing_stability"):
+        note = " Review the timings before interpreting latency." if stability["needs_review"] else ""
+        lines.extend(("", f"FM-10 median plan latency spread across timing series is {stability['spread_pct']:.2f}%.{note}"))
     (out / "results.md").write_text("\n".join(lines) + "\n")
     save_csv(out / "inventory.csv", inventory)
     save_csv(out / "paired.csv", [dict(contrast=k, **v) for k, v in data["comparisons"].items()])
@@ -325,6 +387,7 @@ if __name__ == "__main__":
     p.add_argument("--selection", type=Path)
     p.add_argument("--freeze", action="store_true")
     p.add_argument("--early", action="store_true")
+    p.add_argument("--early12", type=Path, nargs=2, metavar=("TREE10_DEV", "TREE16_DEV"))
     p.add_argument("--artifacts", type=Path)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()
