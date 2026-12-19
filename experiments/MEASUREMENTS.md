@@ -241,3 +241,45 @@ The LIBERO BAR K-34 paired rollout on cds2 saved 28 complete five-episode blocks
 - The LIBERO BAR K-34 queue on cds2 resumed from the same frozen plan and 28 saved blocks. The evaluation uses CUDA 1 and the sole EGL device, indexed 0 inside the container. The resume wrapper revalidates existing blocks and retries individual worker failures by rerunning the queue from the first unfinished block. It stops after three retries without a new saved block. The existing exclusive V100 timing watcher is still separate. The resume log is `logs/libero/k34_k33_confirm500_resume_egl0.log`.
 - Can Complete and Padded use the exact 32k checkpoints and seeds 57000–57255 on ccmplanner V100s 0 and 1. These seeds overlap the earlier Can BAR/Tree confirmation and are disjoint from the 32-start tail ablation. Reports are under `data/robomimic/can_ph_v15/can_bar28_tail_compare_32k/fresh256_s57000/`. After both evaluations, the queue verifies their paired starts and trains K-26 +16k followed by K-34 +500 +4k on one V100, and the padded BAR continuation +20.5k on the other. The two final methods have 52,500 total updates. The final policies use the same 256 physical starts. Four small dataset, fitcheck, codec and replay manifests were restored on ccmplanner from aicenter1, where the original artifacts were recorded.
 - Square uses the exact BAR 32k parent for both 4k continuations, with seed 303, AdamW at 3e-5 and accumulation 4. The two arms use the same complete validation windows and the shared dev32 seeds 60400–60431. The CPU diagnostic measures which recorded commands can appear in an executed eight-command prefix near grasp, lift, peg alignment, lowering, release and task success. It checks the original demonstration split and physical simulator settings. The training queue waits for that report and the existing temporal rollout workers on the corresponding A100s. Its directory is `data/robomimic/square_ph_v15/square_tail_compare_36k_s303/` on aicenter1.
+
+Square's coverage diagnostic finished all 180 training demonstrations. Recorded commands solved 161. Complete windows use 23,745 of 27,165 possible training start observations. Among the successful replays, the commands immediately preceding grasp, lift and peg approach were covered in an executable prefix in 161/161 cases each. Coverage dropped to 51/161 for lowering over the peg, 38/161 for the opening command, 15/160 for physical release and 5/161 for the first task success.
+
+The continued SmolVLA FM-10 30k finished confirm300 with 193/300 (64.33%). Tree L6 at 24k is the ninth distinct arm in the frozen queue. The Tree L6 and Flat L6 at 30k and adapted FM-1 at 30k are scheduled immediately ahead of it, after native FM-1.
+
+### Completed Square temporal ablation
+
+All 1,536 main episodes finished on the 256 physical starts 60000–60255. Seed 101 reached 200/256 Learned, 193/256 Mean and 203/256 Uniform. Seed 102 reached 205/256 Learned, 195/256 Mean and 191/256 Uniform. Mean success rates over seeds are 79.10%, 75.78% and 76.95%, respectively. The paired bootstrap resamples physical starts jointly across both training seeds.
+
+| Contrast | W/L across seed–scene pairs | Mean difference (pp) | Paired 95% CI (pp) |
+|---|---:|---:|---:|
+| Learned − Mean | 64/47 | +3.32 | [−0.59, +7.42] |
+| Mean − Uniform | 57/63 | −1.17 | [−5.66, +3.13] |
+| Learned − Uniform | 62/51 | +2.15 | [−1.76, +6.05] |
+
+Learned minus Mean is positive on both seeds (+2.73 and +3.91 pp). The three joint confidence intervals all span zero. The primary artifact is `data/robomimic/square_ph_v15/square_temporal_confirm60000_matched/paired.json` on aicenter1.
+
+### Tail controls and early SmolVLA confirmation on 20 December 2026
+
+| Comparison | Bank | Complete | Padded | Padded − Complete, W/L and paired 95% CI |
+|---|---:|---:|---:|---|
+| Can BAR 32k | Seeds 57000–57255 | 75/256 (29.30%) | 216/256 (84.38%) | +55.08 pp, 154/13, [47.66, 62.11] |
+| Square BAR 36k | Seeds 60400–60431 | 23/32 (71.88%) | 20/32 (62.50%) | −9.38 pp, 4/7, [−31.25, 9.38] |
+
+The Can BAR 52.5k continuation initially failed argument parsing on ccmplanner revision `1fef745`, where the explicit padded-windows flag is limited to Lift. The continuation inherits the setting from the exact Padded BAR 32k manifest and reuses its verified labels. The restarted job passed its generation smoke and completed its first four updates. See `padded_matched_52500/bar_resume.log`. Its parallel K-26 training uses the same padded parent.
+
+SmolVLA Tree L6 at 30k scored 213/300 (71.0%) on confirm300. Native FM-1 scored 184/300 (61.33%), and native FM-10 scored 189/300 (63.0%). The corresponding paired Tree contrasts were +9.67 pp, W/L 65/36, 95% CI [3.33, 16.00], and +8.00 pp, W/L 60/36, 95% CI [1.67, 14.33]. These are individual percentile intervals before adjustment for the frozen comparison family. Tree L6 at 24k and the adapted FM-1 comparison are later entries in the queue.
+
+Lift K-26 on padded BAR 20k scored 32/32 at +16k, and the exact matched BAR 40.5k scored 28/32 on dev32. The K-34 continuation was still training at this snapshot.
+
+### Queue snapshot at 02:47 MSK on 20 December 2026
+
+The 30k Tree L6 checkpoint that scored 213/300 on SmolVLA confirm300 has V100 plan latency p50/p95 of 83.29/85.30 ms. Its native FM-10 anchor in the same timing series was 307.04/311.37 ms, giving a 3.69× median speedup. Native FM-1 was 98.09/102.07 ms in its own series. On the confirmation bank, Flat L6 30k was running at 171 successes after 241/300 episodes. Six of thirteen policies were complete. The next two reports after Flat L6 are adapted FM-1 30k and Tree L6 24k.
+
+| Active branch | Cluster | Progress |
+|---|---|---|
+| Can K-26 from Padded BAR 32k | ccmplanner V100 0 | 180/16,000 updates, followed by K-34 |
+| Can matched BAR from Padded BAR 32k | ccmplanner V100 1 | 32,140/52,500 total updates after the restart |
+| Lift K-34 | aicenter1 A100 0 | 1,940/4,500 updates, followed by dev32, confirm256 and the scheduled offline geometry analysis |
+| LIBERO BAR K-34 confirm500 | cds2 V100 1 | 152 complete blocks and 760/3,000 policy episodes, with 142.7 seconds per recent five-episode block |
+
+Both Can branches record 20,883 training windows, 1,944 validation windows and `include_tail_windows=true`. The separate LIBERO latency watcher continues to wait for an exclusive V100. On Lift, exact matched BAR checkpoints at 24k/28k/32k/36k/40k/40.5k scored 27/25/28/24/25/28 out of 32. K-26 at +4k/+8k/+12k/+16k scored 32/31/31/32 on the same development bank.

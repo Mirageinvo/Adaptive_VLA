@@ -70,7 +70,8 @@ case "$stage" in
     can_bar() {
       export MUJOCO_EGL_DEVICE_ID=0
       if ! completed "$bar/train.json"; then
-        run robomimic_can_bar_train --task can --device cuda:1 --init-from-run "$padded" --include-tail-windows \
+        # The continuation inherits padded windows from the pinned parent manifest.
+        run robomimic_can_bar_train --task can --device cuda:1 --init-from-run "$padded" \
           --codec-run "$codec" --codec-replay "$codec/replay_valid.json" --vlm-snapshot "$can/a100_vlm" \
           --seed 303 --lr 3e-5 --accumulate 4 --steps 20500 --eval-every 2000 --checkpoint-every 4000 \
           --val-windows 160 --out "$target/bar"
