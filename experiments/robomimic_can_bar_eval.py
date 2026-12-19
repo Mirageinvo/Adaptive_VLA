@@ -13,7 +13,7 @@ import time
 import numpy as np
 
 from robomimic_tasks import TASKS, camera_keys, task_from_env
-from robomimic_actions import DEFAULT_ACTION_SPEC, EXECUTE, action_spec, check_codec_spec
+from robomimic_actions import DEFAULT_ACTION_SPEC, DIM, EXECUTE, action_spec, check_codec_spec
 from robomimic_bar_fitcheck import (
     CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, bar_inputs, bar_model,
     bar_processor, bar_prompt, checked_tokens, decoded_actions, proprioception, runtime, snapshot_file_hashes,
@@ -158,6 +158,8 @@ def checked_bar_run(run, *, vlm_snapshot=None, codec_snapshot=None):
     train = json.loads(train_path.read_text(encoding="utf-8"))
     if train.get("status") != "completed":
         raise SystemExit(f"{train_path}: BAR training is incomplete")
+    if action_spec(train).action_dim != DIM or TASKS[train.get("task", "can")].action_dim != DIM:
+        raise SystemExit(f"{train_path}: BAR rollout currently requires a single arm")
     weights = run / train["best"]["weights"]
     vlm_path = vlm_snapshot if vlm_snapshot is not None else Path(train["vlm"]["snapshot"])
     codec_path = codec_snapshot if codec_snapshot is not None else Path(train["codec"]["snapshot"])

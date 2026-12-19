@@ -10,7 +10,7 @@ import numpy as np
 
 from robomimic_tasks import TASKS, task_paths
 from robomimic_actions import (
-    CODEC_SPECS, CONTRACT, DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, action_spec, padded_action_windows,
+    CODEC_SPECS, DEFAULT_ACTION_SPEC, DIM, EXECUTE, HORIZON, action_spec, padded_action_windows,
 )
 from robomimic_bar_fitcheck import CODEC, checked_tokens, decoded_actions
 from robomimic_can_codec_eval import codec_dev_scenes, codec_weight_hashes, load_trained_codec, reconstruct, summarize
@@ -20,10 +20,10 @@ from robomimic_can_replay import (
 )
 
 
-def action_windows(demos, names, stride, horizon=HORIZON):
+def action_windows(demos, names, stride, horizon=HORIZON, *, dimension=DIM):
     windows, masks = [], []
     for name in names:
-        padded, valid = padded_action_windows(demos[name]["actions"][:], horizon, stride)
+        padded, valid = padded_action_windows(demos[name]["actions"][:], horizon, stride, dimension=dimension)
         windows.append(padded)
         masks.append(valid)
     return np.concatenate(windows), np.concatenate(masks)
@@ -32,7 +32,8 @@ def action_windows(demos, names, stride, horizon=HORIZON):
 def prefix_arm_mse(residual, valid):
     """Measure drift in normalized OSC commands over the executed prefix."""
     prefix_valid = valid[:, :EXECUTE]
-    arm_error = residual[:, :EXECUTE, :6]
+    axes = [i for i in range(residual.shape[-1]) if i % DIM != DIM - 1]
+    arm_error = residual[:, :EXECUTE, axes]
     accumulated = (arm_error * prefix_valid[..., None]).cumsum(dim=1)
     steps = prefix_valid.cumsum(dim=1).clamp_min(1)
     # Divide squared error by prefix length so uncorrelated errors do not grow in scale.
@@ -73,16 +74,21 @@ def dev_metrics(codec, windows, masks, batch_size, spec=DEFAULT_ACTION_SPEC):
         labels = checked_tokens(codec.encode(actions, embodiment_ids=0, padding_mask=valid), len(actions), spec)
         reconstructed = decoded_actions(codec, labels, embodiment=0, spec=spec)
         codes.append(labels.reshape(-1, spec.blocks, spec.block_size).transpose(1, 0, 2).reshape(spec.blocks, -1))
-        signs.append((np.sign(reconstructed[:, :EXECUTE, 6]) == np.sign(actions[:, :EXECUTE, 6]))[valid[:, :EXECUTE]])
+        signs.append((np.sign(reconstructed[:, :EXECUTE, spec.grippers]) ==
+                      np.sign(actions[:, :EXECUTE, spec.grippers]))[valid[:, :EXECUTE]])
         errors.append(reconstructed - actions)
     error = np.concatenate(errors)
     executed = error[:, :EXECUTE][masks[:, :EXECUTE]]
+    xyz = [i for i in range(spec.action_dim) if i % DIM < 3]
+    fingers = np.concatenate(signs)
     metrics = dict(rmse_8=float(np.sqrt(np.square(executed).mean())),
-                   rmse_xyz_8=float(np.sqrt(np.square(executed[:, :3]).mean())),
+                   rmse_xyz_8=float(np.sqrt(np.square(executed[:, xyz]).mean())),
                    rmse_per_axis_8=np.sqrt(np.square(executed).mean(axis=0)).tolist(),
                    prefix_arm_rmse_8=float(prefix_arm_mse(torch.from_numpy(error), torch.from_numpy(masks)).sqrt()),
                    unique_tokens_by_stage=[len(np.unique(row)) for row in np.concatenate(codes, axis=1)],
-                   gripper_sign_accuracy_8=float(np.concatenate(signs).mean()))
+                   gripper_sign_accuracy_8=float(fingers.mean()))
+    if spec.action_dim != DIM:
+        metrics["gripper_sign_accuracy_8_by_arm"] = fingers.mean(axis=0).tolist()
     if spec.horizon != EXECUTE:
         metrics[f"rmse_{spec.horizon}"] = float(np.sqrt(np.square(error[masks]).mean()))
     return metrics
@@ -123,7 +129,8 @@ def train(args):
             raise SystemExit("CUDA is unavailable in the robomimic environment")
         torch.cuda.set_device(device)
 
-    spec = CODEC_SPECS[args.codec_profile or "rvq20"]
+    task = TASKS[args.task]
+    spec = CODEC_SPECS[args.codec_profile or ("rvq20_two_arm" if task.action_dim != DIM else "rvq20")]
     parent = None
     with checked_source(args.source, args.source_sha256, args.task) as (source, env_meta, digest):
         if env_meta["env_kwargs"]["control_freq"] != 20:
@@ -141,10 +148,14 @@ def train(args):
             if args.codec_profile is not None and parent_spec != spec:
                 raise SystemExit("Codec continuation requires the same action spec")
             spec = parent_spec
-        fit_windows, fit_masks = action_windows(source["data"], fit_names, stride=1, horizon=spec.horizon)
-        dev_windows, dev_masks = action_windows(source["data"], dev, stride=EXECUTE, horizon=spec.horizon)
+        if spec.action_dim != task.action_dim:
+            raise SystemExit("The codec action width must match the Robomimic task")
+        fit_windows, fit_masks = action_windows(source["data"], fit_names, stride=1, horizon=spec.horizon,
+                                               dimension=spec.action_dim)
+        dev_windows, dev_masks = action_windows(source["data"], dev, stride=EXECUTE, horizon=spec.horizon,
+                                               dimension=spec.action_dim)
         if args.replay_every:
-            dev_scenes = {name: episode(source["data"], name) for name in dev}
+            dev_scenes = {name: episode(source["data"], name, action_dim=spec.action_dim) for name in dev}
     fit_targets = torch.from_numpy(fit_windows).to(device)
     fit_valid = torch.from_numpy(fit_masks).to(device)
 
@@ -156,7 +167,8 @@ def train(args):
     init_count = 0
     if parent is None:
         config = ActionCodecConfig(
-            embodiment_config={f"{args.task}_ph_20hz": dict(action_dim=7, freq=20, duration=spec.horizon / 20)},
+            embodiment_config={f"{args.task}_ph_20hz": dict(action_dim=spec.action_dim, freq=20,
+                                                          duration=spec.horizon / 20)},
             n_tokens=spec.tokens, n_quantizers=spec.blocks, vq_type="vq" if spec.blocks == 1 else "rvq",
             vq_codebook_size=spec.vocab,
             vq_quantizer_dropout=0, vq_threshold_ema_dead_code=0.1,
@@ -187,7 +199,7 @@ def train(args):
     optimizer = torch.optim.AdamW(codec.parameters(), lr=args.lr)
     final_step = initial_step + args.steps
     metric = "dev_retained_successes_then_rmse_xyz_8" if args.replay_every else "dev_rmse_8"
-    report = dict(status="incomplete", task=args.task, source_sha256=digest, action_contract=CONTRACT,
+    report = dict(status="incomplete", task=args.task, source_sha256=digest, action_contract=spec.contract,
                   action_spec=spec.as_dict(), horizon=spec.horizon, execute=spec.execute,
                   embodiment=0, seed=args.seed, split_seed=args.split_seed, split_source=split_source,
                   fit=fit_names, dev=dev, validation=split["valid"], fit_windows=len(fit_windows),

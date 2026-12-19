@@ -13,10 +13,10 @@ import time
 import numpy as np
 
 from robomimic_tasks import task_paths
-from robomimic_actions import HORIZON, action_spec, codec_actions
+from robomimic_actions import HORIZON, action_spec
 from robomimic_bar_fitcheck import (
     CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT,
-    ORIENTATION_ENCODINGS, POSITION_OFFSET, STATE_PROMPT_FORMATS, Windows, bar_inputs, bar_model,
+    ORIENTATION_ENCODINGS, POSITION_OFFSET, STATE_PROMPT_FORMATS, Windows, bar_action_window, bar_inputs, bar_model,
     bar_processor, checked_tokens, decoded_actions, runtime, snapshot_file_hashes,
 )
 from robomimic_can_bar_eval import (
@@ -55,8 +55,12 @@ def make_labels(codec, path, windows, embodiment, out):
 
     spec = windows.spec
 
-    def actions(demos, keys):
-        return np.stack([codec_actions(demos[demo]["actions"][step:step + spec.horizon]) for _, demo, step in keys])
+    def encode(demos, keys):
+        actions, valid = zip(*(bar_action_window(demos[demo]["actions"], step, spec.horizon)
+                               for _, demo, step in keys))
+        values, mask = np.stack(actions), np.stack(valid)
+        padding = {"padding_mask": mask} if not mask.all() else {}
+        return checked_tokens(codec.encode(values, embodiment_ids=embodiment, **padding), len(values), spec)
 
     labels = {}
     with h5py.File(path, "r") as data:
@@ -64,8 +68,7 @@ def make_labels(codec, path, windows, embodiment, out):
         for split, keys in windows.splits.items():
             rows = []
             for start in range(0, len(keys), 128):
-                values = actions(demos, keys[start:start + 128])
-                rows.append(checked_tokens(codec.encode(values, embodiment_ids=embodiment), len(values), spec))
+                rows.append(encode(demos, keys[start:start + 128]))
             labels[split] = np.concatenate(rows).astype(np.uint16)
             print(f"Cached {split}: {len(labels[split])} windows", flush=True)
         np.savez_compressed(out, **labels)
@@ -74,8 +77,7 @@ def make_labels(codec, path, windows, embodiment, out):
                 labels[split] = checked_tokens(cache[split], len(keys), spec)
                 sample = np.unique(np.linspace(0, len(keys) - 1, min(8, len(keys)), dtype=int))
                 for index in sample:
-                    values = actions(demos, [keys[index]])
-                    online = checked_tokens(codec.encode(values, embodiment_ids=embodiment), 1, spec)
+                    online = encode(demos, [keys[index]])
                     if not np.array_equal(labels[split][index], online[0]):
                         raise RuntimeError(f"Online and offline codec labels differ for {keys[index]}")
     return labels
@@ -115,8 +117,10 @@ def prepare(args):
     state_prompt_format = args.state_prompt_format or parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT)
     train_vision_projector = args.train_vision_projector or parent.get("train_vision_projector", False)
     window_horizon = args.window_horizon or parent.get("window_horizon", spec.horizon)
+    include_tail_windows = args.include_tail_windows or parent.get("include_tail_windows", False)
     windows = Windows({args.task: args.dataset}, source["seed"], orientation_encoding=orientation_encoding,
-                      state_prompt_format=state_prompt_format, spec=spec, window_horizon=window_horizon)
+                      state_prompt_format=state_prompt_format, spec=spec, window_horizon=window_horizon,
+                      include_tail_windows=include_tail_windows)
     if manifest.get("status") != "completed" or manifest["dataset"]["sha256"] != windows.digests[args.task]:
         raise SystemExit("The visual HDF5 does not match a completed conversion")
     split = windows.episode_splits[args.task]
@@ -130,6 +134,7 @@ def prepare(args):
                   vlm=verified_vlm(args.base_fitcheck, args.vlm_snapshot, args.vlm_reference),
                   orientation_encoding=orientation_encoding, train_vision_projector=train_vision_projector,
                   state_prompt_format=state_prompt_format, action_spec=spec.as_dict(), window_horizon=window_horizon,
+                  include_tail_windows=include_tail_windows,
                   state_center=windows.center.tolist(),
                   state_scale=windows.scale.tolist(), episode_splits=split, window_counts={k: len(v) for k, v in windows.splits.items()})
     return windows, checkpoint, result
@@ -181,7 +186,16 @@ def continuation(parent_run, setup, dtype, backend, action_hidden_size):
         raise SystemExit("BAR continuation requires the same orientation encoding and projector training setting")
     if parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT) != setup["state_prompt_format"]:
         raise SystemExit("BAR continuation requires the same state prompt format as the parent checkpoint")
-    fields = ("dataset_sha256", "episode_splits", "window_counts", "state_center", "state_scale", "image_size",
+    parent_tails = parent.get("include_tail_windows", False)
+    target_tails = setup.get("include_tail_windows", False)
+    adds_tails = setup["task"] == "lift" and not parent_tails and target_tails
+    if adds_tails:
+        if (parent["window_counts"]["valid"] != setup["window_counts"]["valid"]
+                or parent["window_counts"]["train"] >= setup["window_counts"]["train"]):
+            raise SystemExit("Lift tail ablation must add training windows on the same validation bank")
+    elif parent_tails != target_tails or parent["window_counts"] != setup["window_counts"]:
+        raise SystemExit("BAR continuation requires the same training windows")
+    fields = ("dataset_sha256", "episode_splits", "state_center", "state_scale", "image_size",
               "env_metadata", "codec_weights_sha256", "embodiment")
     if (parent.get("task", "can") != setup.get("task", "can")
             or any(parent[key] != setup[key] for key in fields)
@@ -201,7 +215,7 @@ def continuation(parent_run, setup, dtype, backend, action_hidden_size):
     start = dict(step=parent["best"]["step"], checkpoint=str(weights.resolve()),
                  weights_sha256=parent["best"]["weights_sha256"], train_sha256=sha256(parent_run / "train.json"),
                  labels_sha256=parent["labels_sha256"])
-    return start, weights, cache, parent_width
+    return start, weights, None if adds_tails else cache, parent_width
 
 
 def checkpoint_sr(policy, env_metadata, bank, plan, out, compare_bc):
@@ -451,6 +465,8 @@ def main():
     parser.add_argument("--block-loss-weights", nargs="+", type=float, help="One CE weight per token block")
     parser.add_argument("--window-horizon", type=int, choices=(8, HORIZON),
                         help="Minimum actions remaining for a frame. Use 20 to match the RVQ baseline.")
+    parser.add_argument("--include-tail-windows", action="store_true",
+                        help="Lift ablation: include padded training tails and keep validation windows fixed")
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--val-windows", type=int, default=32)
     parser.add_argument("--checkpoint-every", type=int, default=0,
@@ -467,6 +483,10 @@ def main():
     args.manifest = args.manifest or reports / "full_dataset.json"
     args.out = args.out or root / f"bar_{args.task}_pilot"
     args.profile = "v100"
+    if args.task == "transport":
+        parser.error("Two-arm Transport is available for visual conversion and the joint codec. The BAR observation interface is still single-arm.")
+    if args.include_tail_windows and args.task != "lift":
+        parser.error("The padded training-tail ablation is currently defined for Lift")
     if args.task != "can" and args.vlm_reference is None:
         parser.error("This task requires --vlm-reference with the verified Can VLM hashes")
     if not 0 <= args.min_codec_retained_successes <= 20:

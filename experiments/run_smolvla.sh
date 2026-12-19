@@ -215,6 +215,12 @@ PYTHON
         "$out/tree_012000_early10.json" "$out/tree_012000.json" \
         --checkpoint "$data/tree_30k/step_012000.pt"
     fi ;;
+ timing-early24)
+    if ! timing_done "$out/timing_early24.json"; then
+      timing_call "$out/timing_early24.json" --reports "$out/fm10.json" \
+        "$out/tree_024000_early6.json" "$out/tree_024000_early10.json" "$out/tree_024000.json" \
+        --checkpoint "$data/tree_30k/step_024000.pt"
+    fi ;;
  select-best)
     dev_grid
     "$py" experiments/smolvla_analyze.py --bank "$out/bank.json" --reports "${grid[@]}" \
@@ -273,6 +279,10 @@ PY
         if [[ ${CONFIRM_EARLY12:-0} == 1 ]]; then
           extra+=(--early12 "$out/tree_012000_early10.json" "$out/tree_012000.json")
           timing+=("$out/timing_early12.json")
+        fi
+        if [[ ${CONFIRM_EARLY24:-1} == 1 ]]; then
+          extra+=(--early24 "$out/tree_024000_early6.json" "$out/tree_024000_early10.json" "$out/tree_024000.json")
+          timing+=("$out/timing_early24.json")
         fi ;;
       4000)
         reports=("$out"/{tree,flat,fm}_004000.json)

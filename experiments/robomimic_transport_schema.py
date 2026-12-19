@@ -11,12 +11,13 @@ import numpy as np
 from robomimic_can_replay import (
     as_text, environment, export_images, lock_output, raw_replay, raw_success, robosuite_version, sha256, write_json,
 )
+from robomimic_tasks import TASKS, proprio_keys
 
 
-REVISION = "2792056779685d084cac4615f3e2da0f0a337f7a"
-SOURCE_SHA256 = "7ab144d2d6d752f3e48f3b030e34ce1567d168955d1c83f88a788364ba811eb4"
+REVISION = TASKS["transport"].revision
+SOURCE_SHA256 = TASKS["transport"].source_sha256
 SOURCE = Path("data/robomimic/transport_ph_v15/source/demo_v15.hdf5")
-PROPRIO = tuple(f"robot{arm}_{key}" for arm in range(2) for key in ("eef_pos", "eef_quat", "gripper_qpos"))
+PROPRIO = proprio_keys("transport")
 
 
 def fetch(path):

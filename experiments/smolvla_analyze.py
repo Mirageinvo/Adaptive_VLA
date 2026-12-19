@@ -134,7 +134,7 @@ def table_comparisons(runs, tasks, arms, *, primary=True, left=None, primary_ref
         row.update(holm=adjusted, lower_gt_minus3=row["ci95_pp"][0] > -3)
     for depth in (6, 10):
         for a, b in ((f"tree{depth}", f"flat{depth}"), (f"tree{depth}", "tree16"), (f"flat{depth}", "flat16")):
-            if a in arms and b in arms and (left != "tree10" or a != left):
+            if a in arms and b in arms and a != left:
                 pairs[f"{a}_vs_{b}"] = dict(contrast(runs[arms[a]][1], runs[arms[b]][1], tasks),
                                             left=a, right=b, role="secondary")
     return left, pairs
@@ -146,15 +146,20 @@ def matched_timings(timings, env, policy, checksum):
         for row in timing["results"]:
             if row["policy"] != policy or row["report"] != checksum:
                 continue
-            if policy["architecture"] == "tree" and not compatible_env(timing["environment"], env):
+            if not compatible_env(timing["environment"], env):
                 preflight = row.get("preflight", {})
                 checks = preflight.get("metrics", [])
+                if policy["architecture"] == "fm":
+                    execution = all(r.get("fm_steps") == policy["steps"] for r in checks)
+                else:
+                    execution = all(r.get("heads") == [policy["depth"]] and r.get("prefix_layers") == 16
+                                    and len(r.get("active", ())) == policy["depth"] for r in checks)
                 if (preflight.get("mode") != "numeric" or not preflight.get("reference_sha256")
+                        or len(checks) != PREFLIGHT_FRAGMENTS or not execution
                         or len({r["fragment"] for r in checks}) != PREFLIGHT_FRAGMENTS
                         or any(not r["grip_sign_match"] or not 0 <= r["max_abs"] <= MAX_COMMAND_ERROR
-                               or not 0 <= r["rmse"] <= MAX_COMMAND_RMSE or r.get("heads") != [policy["depth"]]
-                               for r in checks)):
-                    raise ValueError("Cross-GPU Tree timings need plan parity at the selected exit depth")
+                               or not 0 <= r["rmse"] <= MAX_COMMAND_RMSE for r in checks)):
+                    raise ValueError(f"Cross-GPU {arm_name(policy)} timings require plan parity and matching execution")
             matches.append(row)
     return matches
 
@@ -264,9 +269,12 @@ def analyze(a):
                       timing_environment=timings[0]["environment"], dev_states=[[k[0],k[4]] for k in keys],
                       criterion=dict(noninferiority_lower_gt_pp=-3., draws=20000, seed=42, correction="Holm"))
         grid_paths = getattr(a, "best_grid", None)
-        early_paths = getattr(a, "early12", None)
-        if early_paths and (budget != 30000 or not grid_paths):
-            raise ValueError("Early12 is a secondary group of the 30k confirmation")
+        early_groups = [(step, depths, paths) for step, depths, paths in (
+            (12000, (10, 16), getattr(a, "early12", None)),
+            (24000, (6, 10, 16), getattr(a, "early24", None)),
+        ) if paths]
+        if early_groups and (budget != 30000 or not grid_paths):
+            raise ValueError("Early exits at 12k and 24k are secondary groups of the 30k confirmation")
         if grid_paths:
             if budget != 30000:
                 raise ValueError("Joint confirmation requires the 30k fixed budget")
@@ -286,22 +294,26 @@ def analyze(a):
                 result["primary_references"].append("fm1_adapt")
             result["best_grid"] = {name: {str(step): row for step, row in g.items()} for name, g in grid.items()}
             result["best_rule"] = "max dev100 successes, then earliest checkpoint"
-            if early_paths:
+            for step, depths, early_paths in early_groups:
+                group = f"early{step // 1000}"
                 early_runs, early_env, early_keys = checked(early_paths, bank, None)
-                if set(early_runs) != {"tree10", "tree16"} or not compatible_env(env, early_env) or early_keys != keys:
-                    raise ValueError("Early12 requires Tree L10/L16 on the same dev100 bank")
+                if (set(early_runs) != {f"tree{depth}" for depth in depths}
+                        or not compatible_env(env, early_env) or early_keys != keys):
+                    raise ValueError(f"{group.capitalize()} requires Tree exits {depths} on the same dev100 bank")
                 full, _, full_checksum = early_runs["tree16"]
-                shallow = early_runs["tree10"][0]
-                pinned12 = grid["tree16"][12000]
-                if (full != pinned12["policy"] or full_checksum != pinned12["sha256"]
-                        or shallow != dict(full, depth=10)):
-                    raise ValueError("Early12 exits must use the exact Tree 12k weights from the dev grid")
-                controls = ("fm10", best, "fm10_adapt", "fm1_adapt")
-                early_group = result["groups"]["early12"] = {name: runs[name][0] for name in controls}
+                pinned = grid["tree16"][step]
+                if (full != pinned["policy"] or full_checksum != pinned["sha256"]
+                        or any(early_runs[f"tree{depth}"][0] != dict(full, depth=depth) for depth in depths)):
+                    raise ValueError(f"{group.capitalize()} exits must use the exact Tree {step} weights from the dev grid")
+                controls = ("fm10", "fm1" if step == 24000 else best, "fm10_adapt", "fm1_adapt")
+                early_group = result["groups"][group] = {name: runs[name][0] for name in controls}
+                for sig in early_group.values():
+                    if sig not in chosen:
+                        chosen.append(sig)
                 for name, (sig, outcomes, checksum) in early_runs.items():
                     matches = matched_timings(timings, env, sig, checksum)
                     if not matches:
-                        raise ValueError(f"Missing timing for Early12 {name}")
+                        raise ValueError(f"Missing timing for {group} {name}")
                     row = matches[0]
                     stats[report_name(sig, True)] = dict(policy=sig, successes=sum(outcomes), sha256=checksum,
                                                          plan_ms=row["plan_ms"], ten_ms=row["ten_ms"])
@@ -329,9 +341,15 @@ def analyze(a):
         for group, signatures in groups.items():
             arms = {name: report_name(sig, True) for name, sig in signatures.items()}
             primary = group == selection.get("primary_group", "fixed_budget")
+            early_leads = {"early12": "tree10", "early24": "tree6"}
             left, pairs = table_comparisons(runs, tasks, arms, primary=primary,
-                                            left="tree10" if group == "early12" else None,
+                                            left=early_leads.get(group),
                                             primary_refs=selection.get("primary_references", ("fm10", "flat16")))
+            if group == "early24":
+                for control in ("fm10", "fm1", "fm10_adapt", "fm1_adapt"):
+                    pairs[f"tree10_vs_{control}"] = dict(
+                        contrast(runs[arms["tree10"]][1], runs[arms[control]][1], tasks),
+                        left="tree10", right=control, role="secondary")
             tables[group] = dict(left=left, role="primary" if primary else "secondary",
                                  comparisons=pairs, results={name: stats[key] for name, key in arms.items()})
         return dict(n=n, results=stats, comparisons={f"{group}/{name}": row for group, table in tables.items()
@@ -407,6 +425,7 @@ if __name__ == "__main__":
     p.add_argument("--freeze", action="store_true")
     p.add_argument("--early", action="store_true")
     p.add_argument("--early12", type=Path, nargs=2, metavar=("TREE10_DEV", "TREE16_DEV"))
+    p.add_argument("--early24", type=Path, nargs=3, metavar=("TREE6_DEV", "TREE10_DEV", "TREE16_DEV"))
     p.add_argument("--artifacts", type=Path)
     p.add_argument("--out", type=Path, required=True)
     args = p.parse_args()

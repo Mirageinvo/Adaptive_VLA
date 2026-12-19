@@ -35,11 +35,12 @@ def codec_dev_scenes(task, train_names, seed):
 
 
 def reconstruct(codec, actions, embodiment, *, clip=True, spec=DEFAULT_ACTION_SPEC):
-    windows, valid = padded_action_windows(actions, spec.horizon, spec.execute)
+    windows, valid = padded_action_windows(actions, spec.horizon, spec.execute, dimension=spec.action_dim)
     labels = checked_tokens(codec.encode(windows, embodiment_ids=embodiment, padding_mask=valid),
                             len(windows), spec)
     decoded = decode_unclipped_actions(codec, labels, embodiment, spec)
-    decoded = simulator_actions(decoded) if clip else recorded_actions(decoded)
+    decoded = (simulator_actions(decoded, dimension=spec.action_dim) if clip
+               else recorded_actions(decoded, dimension=spec.action_dim))
     return decoded[:, :spec.execute][valid[:, :spec.execute]]
 
 
@@ -108,9 +109,9 @@ def load_trained_codec(run, source_sha256):
     doc = json.loads(path.read_text(encoding="utf-8"))
     spec = action_spec(doc)
     if (doc.get("status") != "completed" or doc.get("source_sha256") != source_sha256
-            or doc.get("action_contract") != CONTRACT or doc.get("horizon") != spec.horizon
+            or doc.get("action_contract") != spec.contract or doc.get("horizon") != spec.horizon
             or doc.get("execute") != spec.execute):
-        raise SystemExit(f"{path}: expected a completed codec run for this Can action contract and source")
+        raise SystemExit(f"{path}: expected a completed codec run for this action contract and source")
     best = doc["best"]
     checkpoint = run / best["checkpoint"]
     hashes = codec_weight_hashes(checkpoint)
@@ -233,6 +234,8 @@ def run(args):
     else:
         fit, path = load_trained_codec(args.codec_run, args.source_sha256)
     spec = action_spec(fit)
+    if spec.action_dim != TASKS[args.task].action_dim:
+        raise SystemExit("The saved codec action width does not match the Robomimic task")
     device = torch.device(args.device)
     if device.type == "cuda":
         if not torch.cuda.is_available():
@@ -276,17 +279,17 @@ def run(args):
             analyze_arm(codec, fit["embodiment"], source["data"], names, report, args.out)
             return
         for name in names:
-            actions, states, initial = episode(source["data"], name)
+            actions, states, initial = episode(source["data"], name, action_dim=spec.action_dim)
             reconstructed = reconstruct(codec, actions, fit["embodiment"], spec=spec)
             variants = dict(raw=actions, decoded=reconstructed)
             if args.hybrids:
                 variants.update(hybrid_commands(actions, reconstructed))
             outcomes = {variant: raw_replay(env_meta, commands, states, initial, args.seed, args.state_atol)
                         for variant, commands in variants.items()}
-            arm_diff = reconstructed[:, :6] - actions[:, :6]
+            arm_diff = reconstructed[:, spec.arm_axes] - actions[:, spec.arm_axes]
             rows.append(dict(demo=name, **outcomes, arm_rmse=float(np.sqrt(np.square(arm_diff).mean())),
                              gripper_sign_changes=int(np.count_nonzero(
-                                 np.sign(reconstructed[:, 6]) != np.sign(actions[:, 6])))))
+                                 np.sign(reconstructed[:, spec.grippers]) != np.sign(actions[:, spec.grippers])))))
             results = ", ".join(f"{variant}={int(outcome['success'])}" for variant, outcome in outcomes.items())
             print(f"{len(rows)}/{len(names)} {name}: {results}, arm RMSE={rows[-1]['arm_rmse']:.4f}", flush=True)
             write_json(args.out, report)
@@ -324,6 +327,8 @@ def main():
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--state-atol", type=float, default=1e-6)
     args = parser.parse_args()
+    if args.task == "transport" and (args.calibrate_xyz or args.arm_errors or args.hybrids):
+        parser.error("Use joint two-arm reconstruction and replay for Transport")
     root, reports = task_paths(args.task)
     args.source = args.source or root / "source/demo_v15.hdf5"
     args.source_sha256 = args.source_sha256 or TASKS[args.task].source_sha256

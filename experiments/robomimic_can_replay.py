@@ -17,7 +17,7 @@ import sys
 
 
 from robomimic_actions import DIM
-from robomimic_tasks import CAMERAS, TASK_ENVS, TASKS, task_from_env, task_paths
+from robomimic_tasks import CAMERAS, TASK_ENVS, TASKS, proprio_keys, task_from_env, task_paths
 
 
 ROOT = Path("data/robomimic/can_ph_v15")
@@ -30,7 +30,7 @@ CAN_SHA256 = TASKS["can"].source_sha256
 SQUARE_SHA256 = TASKS["square"].source_sha256
 SQUARE_ROOT = ROOT.with_name("square_ph_v15")
 SQUARE_REPORTS = REPORTS.with_name("square_ph_v15")
-PROPRIO = ("robot0_eef_pos", "robot0_eef_quat", "robot0_gripper_qpos")
+PROPRIO = proprio_keys("can")
 PREFIX = (0, 4, 8)
 
 
@@ -174,7 +174,7 @@ def episode(data, name, *, action_dim=DIM):
 
 
 @contextmanager
-def environment(env_meta, seed, image_size=None, *, cameras=None, proprio=PROPRIO):
+def environment(env_meta, seed, image_size=None, *, cameras=None, proprio=None):
     import numpy as np
     import robomimic.utils.env_utils as env_utils
     import robomimic.utils.obs_utils as obs_utils
@@ -182,6 +182,7 @@ def environment(env_meta, seed, image_size=None, *, cameras=None, proprio=PROPRI
     random.seed(seed)
     np.random.seed(seed)
     if image_size is None:
+        proprio = proprio or proprio_keys(task_from_env(env_meta))
         obs_utils.initialize_obs_modality_mapping_from_dict({"low_dim": list(proprio), "rgb": []})
         env = env_utils.create_env_from_metadata(env_meta=env_meta, render=False,
                                                  render_offscreen=False, use_image_obs=False)
@@ -279,7 +280,7 @@ def prefix_audit(env_meta, actions, initial, seed, image_size):
 
 
 def export_images(path, source, env_meta, chosen, seed, size, digest, conversion=None, *,
-                  cameras=None, proprio=PROPRIO, action_dim=DIM):
+                  cameras=None, proprio=None, action_dim=None):
     """Observe archived state t before action t, with rewards from reachable t+1."""
     import h5py
     import numpy as np
@@ -288,7 +289,10 @@ def export_images(path, source, env_meta, chosen, seed, size, digest, conversion
     tmp = path.with_name(f".{path.name}.tmp")
     total = 0
     label = path.stem
-    cameras = cameras or TASKS[task_from_env(env_meta)].cameras
+    task = task_from_env(env_meta)
+    cameras = cameras or TASKS[task].cameras
+    proprio = proprio or proprio_keys(task)
+    action_dim = action_dim or TASKS[task].action_dim
     with environment(env_meta, seed, size, cameras=cameras, proprio=proprio) as env, h5py.File(tmp, "w") as target:
         data = target.create_group("data")
         data.attrs["env_args"] = json.dumps(env.serialize())
@@ -381,7 +385,7 @@ def run(args):
             replay["validation_raw"] = {}
         selected_set = set(selected)
         for name in dict.fromkeys([*selected, *validation]):
-            actions, states, initial = episode(f["data"], name)
+            actions, states, initial = episode(f["data"], name, action_dim=TASKS[args.task].action_dim)
             row = raw_replay(env_meta, actions, states, initial, args.seed, args.state_atol)
             if name in selected_set:
                 replay["raw"][name] = row
@@ -391,7 +395,7 @@ def run(args):
             print(f"raw {name}: {row['executed_steps']}/{row['recorded_steps']}, success={row['success']}, "
                   f"first_success_step={row['first_success_step']}", flush=True)
         name = mandatory[0]
-        actions, _, initial = episode(f["data"], name)
+        actions, _, initial = episode(f["data"], name, action_dim=TASKS[args.task].action_dim)
         if len(actions) < PREFIX[-1]:
             raise SystemExit(f"{name} is shorter than the prefix")
         replay["prefix"][name] = prefix_audit(env_meta, actions, initial, args.seed, args.image_size)

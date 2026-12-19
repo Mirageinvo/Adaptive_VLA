@@ -2,8 +2,8 @@
 # Run stages inside a cluster container with the pinned Robomimic environment.
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
-task=${1:?tool_hang or lift}
-stage=${2:?mini, prepare, codec, codec20, codec40, bar, bar24, bar-budget, heads, exits or confirm}
+task=${1:?tool_hang, lift or transport}
+stage=${2:?mini, prepare, codec, codec20, codec40, bar, bar24, bar-budget, bar-tail, heads, exits or confirm}
 root=${3:?experiment directory}
 arm=${4:-both}
 can=data/robomimic/can_ph_v15
@@ -12,6 +12,11 @@ dev=${DEVICE:-cuda:0}
 case "$task" in
   tool_hang) dev_seeds=61000; confirm_seeds=62000 ;;
   lift) dev_seeds=63000; confirm_seeds=64000 ;;
+  transport)
+    case "$stage" in
+      mini|prepare|codec|codec20|codec40) ;;
+      *) echo "Transport currently supports conversion and the joint 14-channel codec" >&2; exit 2 ;;
+    esac ;;
   *) exit 2 ;;
 esac
 data=data/robomimic/${task}_ph_v15
@@ -55,6 +60,9 @@ raw() {
 codec() {
   local budget=$1 run=$root/codec_$1 initial=0
   local extra=()
+  if [[ $task == transport ]]; then
+    call robomimic_can_replay verify --task "$task" --report "$replay" --dataset "$data/mini_image.hdf5"
+  fi
   if ! status "$run/train.json"; then
     if (( budget > 8000 )); then
       local previous=$root/codec_8000
@@ -71,6 +79,7 @@ codec() {
 }
 bar() {
   local target=$1 initial=$2 lr=$3 folder=$4 seed=101
+  shift 4
   local codec_run=${CODEC_RUN:-$root/codec_8000}
   local extra=()
   if [[ -n "$initial" ]]; then
@@ -87,7 +96,7 @@ bar() {
     --vlm-reference "${VLM_REFERENCE:-$can/bar_uniform_a100_300k.EF7wAq/preserved/step_008000/train.json}" \
     --action-hidden-size "${BAR_WIDTH:-1024}" --accumulate 4 --val-windows 160 --seed "$seed" --lr "$lr" \
     --eval-every 2000 --checkpoint-every 4000 --checkpoint-sr-count 32 --sr-seed-start "$dev_seeds" \
-    --steps "$((target-initial))" --out "$folder" "${extra[@]}"
+    --steps "$((target-initial))" --out "$folder" "${extra[@]}" "$@"
 }
 admitted_bar() {
   "$py" -c 'import hashlib,json,sys
@@ -261,6 +270,26 @@ case "$stage" in
       bar "$target" "$bar_checkpoint" "${BAR_LR_CONTINUE:-3e-5}" "$dest"
     fi
     check_matched_bar "$match" ;;
+  bar-tail)
+    if [[ $task != lift || ${bar_checkpoint##*/} != step_016000 ]]; then
+      echo "The Lift tail ablation starts both arms from the exact BAR step_016000" >&2
+      exit 2
+    fi
+    base=$root/lift_tail_20k
+    for mode in complete padded; do
+      extra=()
+      if [[ $mode == padded ]]; then extra+=(--include-tail-windows); fi
+      if ! status "$base/$mode/train.json"; then
+        bar 20000 "$bar_checkpoint" "${BAR_LR_CONTINUE:-3e-5}" "$base/$mode" "${extra[@]}"
+      fi
+    done
+    complete=$base/complete/checkpoints/step_020000
+    padded=$base/padded/checkpoints/step_020000
+    if [[ ! -e $base/result ]]; then
+      call robomimic_measurements analyze --arm "complete=$complete/replay_dev32.json" \
+        --arm "padded=$padded/replay_dev32.json" --train "complete=$complete/train.json" \
+        --train "padded=$padded/train.json" --pair padded:complete --out "$base/result"
+    fi ;;
   heads)
     case "$arm" in
       tree) head tree parents_attn24 ;;

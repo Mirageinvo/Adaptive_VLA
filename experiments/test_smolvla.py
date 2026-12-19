@@ -17,11 +17,14 @@ import k21_tree
 import k26_model
 import k34_model
 import robomimic_measurements
+from robomimic_actions import CODEC_SPECS, DEFAULT_ACTION_SPEC, action_spec, padded_action_windows
+from robomimic_bar_fitcheck import bar_action_window
+from robomimic_can_codec_eval import reconstruct
 from robomimic_square_diversity import capture_live, diversity
 from robomimic_square_factorial import estimates
 from robomimic_square_tree_exits import (ExitPolicy, check_initial_outputs, compatible_sources, source_hashes,
                                          PRE_FLAT_SHA256, PRE_TASK_REGISTRY_TREE_SHA256)
-from smolvla_analyze import DEV_STEPS, analyze, contrast, checked, report_name
+from smolvla_analyze import DEV_STEPS, analyze, contrast, checked, matched_timings, report_name
 from smolvla_eval import compatible_env, match_start_frames, save_start_frame
 from smolvla_inputs import canonical_state, camera_distances
 from smolvla_prepare import array_hash, sha
@@ -196,6 +199,57 @@ class Protocol(unittest.TestCase):
         plan[0, -1], other[0, -1] = .0001, -.0001
         with self.assertRaisesRegex(ValueError, "grip_sign_match.*False"):
             plan_agreement(other, plan)
+
+    def test_cross_gpu_timing_requires_parity_for_all_architectures(self):
+        for arch, steps, depth in (("tree", None, 6), ("flat", None, 10), ("fm", 1, 16), ("fm", 10, 16)):
+            with self.subTest(architecture=arch, steps=steps, depth=depth):
+                policy = dict(architecture=arch, steps=steps, depth=depth)
+                row = dict(policy=policy, report="sha")
+                timing = dict(environment={"uuid": "v100"}, results=[row])
+                with self.assertRaisesRegex(ValueError, "require plan parity"):
+                    matched_timings([timing], {"uuid": "a100"}, policy, "sha")
+                counts = (dict(fm_steps=steps) if arch == "fm"
+                          else dict(heads=[depth], active=[4]*depth, prefix_layers=16))
+                checks = [dict(counts, fragment=i, grip_sign_match=True, max_abs=.001, rmse=.0001) for i in range(10)]
+                row["preflight"] = dict(mode="numeric", reference_sha256="reference", metrics=checks)
+                self.assertEqual(matched_timings([timing], {"uuid": "a100"}, policy, "sha"), [row])
+                if arch == "fm":
+                    checks[0]["fm_steps"] = 2
+                else:
+                    checks[0]["heads"] = [1]
+                with self.assertRaisesRegex(ValueError, "matching execution"):
+                    matched_timings([timing], {"uuid": "a100"}, policy, "sha")
+
+    def test_lift_tail_and_transport_reconstruction_masks(self):
+        actions = np.ones((22, 7), dtype=np.float32)
+        padded, valid = bar_action_window(actions, 19, 20)
+        np.testing.assert_array_equal(padded[:3], actions[19:])
+        self.assertFalse(padded[3:].any())
+        np.testing.assert_array_equal(valid, np.arange(20) < 3)
+        full, valid = bar_action_window(actions, 1, 20)
+        np.testing.assert_array_equal(full, actions[1:21])
+        self.assertTrue(valid.all())
+
+        spec = CODEC_SPECS["rvq20_two_arm"]
+        self.assertNotIn("action_dim", DEFAULT_ACTION_SPEC.as_dict())
+        self.assertEqual(action_spec({"action_spec": spec.as_dict()}), spec)
+        self.assertEqual(spec.grippers, (6, 13))
+        commands = np.broadcast_to(np.linspace(-1, 1, 14, dtype=np.float32), (23, 14)).copy()
+        commands[:, (6, 13)] = (1, -1)
+        windows, masks = padded_action_windows(commands, 20, 8, dimension=14)
+
+        def encode(values, *, embodiment_ids, padding_mask):
+            np.testing.assert_array_equal(values, windows)
+            np.testing.assert_array_equal(padding_mask, masks)
+            return np.zeros((len(values), 48), dtype=np.int64)
+
+        def decode(labels, *, embodiment_ids):
+            return windows, np.ones_like(masks)
+
+        restored = reconstruct(SimpleNamespace(encode=encode, decode=decode), commands, 0, spec=spec)
+        np.testing.assert_array_equal(restored, commands)
+        with self.assertRaisesRegex(ValueError, "seven|7 channels"):
+            reconstruct(SimpleNamespace(encode=encode, decode=decode), commands, 0)
 
     def test_square_freeze_legacy_chain_and_seed_averages(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -474,6 +528,15 @@ class Protocol(unittest.TestCase):
                         early_path = report(early, 80)
                         args.early12 = [early_path, path]
                         record_timing(early, early_path)
+                    if step == 24000 and arch == "tree":
+                        shallow_paths = []
+                        for depth in (6, 10):
+                            early = dict(sig, depth=depth)
+                            early_path = report(early, 80)
+                            shallow_paths.append(early_path)
+                            record_timing(early, early_path)
+                        args.early24 = [*shallow_paths, path]
+                        record_timing(sig, path)
                     if step == 30000 and arch in ("tree", "flat"):
                         early = dict(sig, depth=10)
                         path = report(early, 70)
@@ -490,7 +553,12 @@ class Protocol(unittest.TestCase):
             write(args.timing[1], dict(status="completed", environment=env, observation_sha256="archive",
                                       results=[dict(timing[0], plan_ms={"p50":10.6}), timing[-1]]))
             selection = analyze(args)
-            self.assertEqual(len(selection["policies"]), 11)
+            self.assertEqual(len(selection["policies"]), 14)
+            early24 = selection["groups"]["early24"]
+            self.assertEqual(set(early24), {"tree6", "tree10", "tree16", "fm1", "fm10", "fm1_adapt", "fm10_adapt"})
+            for depth in (6, 10, 16):
+                self.assertEqual(early24[f"tree{depth}"]["weights"], "tree_24000")
+            self.assertEqual(sum(early24["fm1"] == sig for sig in selection["policies"]), 1)
             self.assertEqual(selection["groups"]["early12"]["tree16"], selection["groups"]["best_dev100"]["tree16"])
             self.assertEqual(selection["groups"]["early12"]["tree10"]["adaptation"]["step"], 12000)
             self.assertNotIn("flat10", selection["groups"]["early12"])
@@ -501,6 +569,11 @@ class Protocol(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Early12"):
                 analyze(args)
             args.early12 = original
+            original24 = args.early24
+            args.early24 = [*original24[:2], original[1]]
+            with self.assertRaisesRegex(ValueError, "Early24"):
+                analyze(args)
+            args.early24 = original24
             self.assertTrue(selection["timing_stability"]["needs_review"])
             self.assertAlmostEqual(selection["timing_stability"]["spread_pct"], 6.)
             self.assertEqual(selection["primary_group"], "fixed_budget")
@@ -512,6 +585,8 @@ class Protocol(unittest.TestCase):
             result = analyze(args)
             self.assertEqual(result["n"], 300)
             self.assertEqual(result["tables"]["early12"]["left"], "tree10")
+            self.assertEqual(result["tables"]["early24"]["left"], "tree6")
+            self.assertEqual(result["tables"]["early24"]["comparisons"]["tree10_vs_fm1"]["role"], "secondary")
             self.assertIn("fm1_adapt", result["tables"]["fixed_budget"]["results"])
             primary = result["tables"]["fixed_budget"]["comparisons"]
             for pair in ("tree10_vs_flat10", "tree10_vs_tree16", "flat10_vs_flat16"):

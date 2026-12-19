@@ -9,7 +9,9 @@ import sys
 
 import numpy as np
 
-from robomimic_actions import CONTRACT, DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, codec_actions, simulator_actions
+from robomimic_actions import (
+    CONTRACT, DEFAULT_ACTION_SPEC, DIM, EXECUTE, HORIZON, codec_actions, padded_action_windows, simulator_actions,
+)
 from robomimic_can_replay import (
     PROPRIO, REPLAY_REPORT, read_masks, require_passed_replay, sha256, write_json,
 )
@@ -33,9 +35,12 @@ class Windows:
     """Split whole episodes before constructing windows. Read images on demand."""
 
     def __init__(self, sources, seed, *, orientation_encoding=DEFAULT_ORIENTATION_ENCODING,
-                 state_prompt_format=DEFAULT_STATE_PROMPT_FORMAT, spec=DEFAULT_ACTION_SPEC, window_horizon=None):
+                 state_prompt_format=DEFAULT_STATE_PROMPT_FORMAT, spec=DEFAULT_ACTION_SPEC, window_horizon=None,
+                 include_tail_windows=False):
         import h5py
 
+        if spec.action_dim != DIM or any(TASKS[task].action_dim != DIM for task in sources):
+            raise ValueError("BAR observation windows currently require a single arm")
         self.sources = sources
         self.orientation_encoding = orientation_encoding
         self.state_prompt_format = state_prompt_format
@@ -59,7 +64,8 @@ class Windows:
                         for key in (*PROPRIO, *camera_keys(task)):
                             if len(ep[f"obs/{key}"]) != n:
                                 raise ValueError(f"{task}/{demo}: observations and actions are unaligned")
-                        self.splits[name].extend((task, demo, t) for t in range(max(0, n - self.window_horizon + 1)))
+                        count = n if include_tail_windows and name == "train" else max(0, n - self.window_horizon + 1)
+                        self.splits[name].extend((task, demo, t) for t in range(count))
                         if name == "train":
                             train_states.append(proprioception(
                                 *(ep[f"obs/{key}"][:] for key in PROPRIO),
@@ -87,9 +93,18 @@ class Windows:
                 if include_state:
                     states.append(state)
                 images.append([Image.fromarray(ep[f"obs/{key}"][t]) for key in camera_keys(task)])
-                actions.append(codec_actions(ep["actions"][t:t + self.spec.horizon]))
+                window, _ = bar_action_window(ep["actions"], t, self.spec.horizon)
+                actions.append(window)
         batch = np.stack(actions), prompts, images
         return (*batch, np.stack(states)) if include_state else batch
+
+
+def bar_action_window(actions, start, horizon):
+    values = actions[start:start + horizon]
+    if len(values) == horizon:
+        return codec_actions(values), np.ones(horizon, dtype=bool)
+    windows, valid = padded_action_windows(values, horizon, stride=horizon)
+    return windows[0], valid[0]
 
 
 def proprioception(pos, quat, fingers, *, orientation_encoding=DEFAULT_ORIENTATION_ENCODING):
@@ -216,15 +231,15 @@ def decode_unclipped_actions(codec, labels, embodiment, spec=DEFAULT_ACTION_SPEC
     actions, mask = codec.decode(labels.tolist(), embodiment_ids=embodiment)
     actions, mask = np.asarray(actions), np.asarray(mask)
     if (actions.ndim != 3 or actions.shape[0] != len(labels)
-            or actions.shape[1] < spec.horizon or actions.shape[2] < 7
+            or actions.shape[1] < spec.horizon or actions.shape[2] < spec.action_dim
             or mask.ndim != 2 or mask.shape[0] != len(labels) or mask.shape[1] < spec.horizon
             or not np.all(mask[:, :spec.horizon])):
         raise ValueError(f"Codec returned invalid actions {actions.shape} or mask {mask.shape}")
-    return actions[:, :spec.horizon, :7]
+    return actions[:, :spec.horizon, :spec.action_dim]
 
 
 def decoded_actions(codec, labels, embodiment, spec=DEFAULT_ACTION_SPEC):
-    return simulator_actions(decode_unclipped_actions(codec, labels, embodiment, spec))
+    return simulator_actions(decode_unclipped_actions(codec, labels, embodiment, spec), dimension=spec.action_dim)
 
 
 def runtime(args, torch):
