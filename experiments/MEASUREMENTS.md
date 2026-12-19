@@ -73,3 +73,15 @@ BAR uses the three cameras and both arms' proprioception in training and rollout
 | aicenter3 H100 5 | Transport mini and joint ActionCodec 8k, then validation replay and disk check for CPU conversion | `data/robomimic/transport_ph_v15/ph5_joint14_s0/launch.log` |
 
 The launch revision was `441551f`. Square freeze passed before opening the 256-scene bank. SmolVLA exported seven reference reports including `early24`, and all seven file digests matched on cds2. The Transport raw validation replay passed 20/20. The Lift rollout phase metrics and Transport BAR and Tree changes belong to the subsequent revision.
+
+### Completed measurements from these launches
+
+Square confirm finished all 2,560 episodes on shared seeds 60000–60255. BAR 16k and 32k solved 128/256 and 160/256, respectively. K-34 Tree L24 solved 194/256 and 195/256 with training seeds 101 and 102. K-34 Flat L24 solved 199/256 and 196/256. Their K-26 parents scored 171/256, 152/256, 175/256 and 145/256 in the same order. Averaged over the two training seeds, Tree gained 25.98 pp against BAR 16k (paired 95% CI [18.95, 32.81]) and 13.48 pp against BAR 32k ([7.42, 19.53]). Tree minus Flat was −1.17 pp ([−5.47, 3.12]). BAR 32k had V100 plan p50/p95 of 315.89/320.88 ms.
+
+Can BAR 28k solved 92/256 on seeds 57000–57255. At +36k, Tree seed 101 solved 207/256 (W/L 137/22 against BAR, +44.92 pp, 95% CI [36.72, 52.73]). Tree seed 102 solved 75/256 (W/L 42/59, −6.64 pp, 95% CI [−14.45, 1.17]).
+
+Lift Complete scored 0/32 at 20k and Padded scored 26/32 in the training-time dev report. A separate replay with phase logging on the same 32 starts gave BAR 16k and Complete 20k 0/32 successes and 0/32 grasps each. Padded 20k gave 27/32 successes and 28/32 grasps, with median/maximum cube rise of 1.17/1.90 cm. The two Padded rollout results are separate measurements of the same checkpoint and starts. The phase report is under `lift_tail_20k/phase_dev32/result/` in the Lift run.
+
+Transport ActionCodec reached 8k. On the 20 validation demonstrations, recorded actions succeeded in 20/20 and reconstructed actions succeeded in 1/20, below the 14/20 BAR gate. Full visual conversion completed with 93,752 steps.
+
+SmolVLA completed all seven V100 timing series. The monitor recorded no compute activity from the other CUDA context. Native FM-10 median latency varied by 3.56% across series. In the `early24` series, FM-10 p50/p95 was 302.57/308.17 ms and Tree L6, L10 and L16 were 82.67/84.25, 89.87/103.46 and 99.71/101.68 ms. Native FM-1 was 98.09/102.07 ms and adapted FM-1 at 30k was 99.07/100.91 ms in their respective series. The frozen confirm plan contains 13 distinct policies. Its first invocation stopped before the first rollout because the EGL device was missing from the environment. The restart verified the same frozen selection with `MUJOCO_EGL_DEVICE_ID=1` and entered the FM-10 evaluation on A100 1. See `logs/smolvla/early24_confirm300_egl.log`.
