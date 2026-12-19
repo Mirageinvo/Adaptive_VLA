@@ -26,6 +26,9 @@ from robomimic_can_codec_eval import codec_weight_hashes, load_trained_codec
 from robomimic_can_replay import REPORTS, ROOT, SQUARE_REPORTS, SQUARE_ROOT, TASK_ENVS, lock_output, sha256, source_metadata, write_json
 
 
+TAIL_WINDOW_TASKS = {"can", "lift"}
+
+
 def approved_codec(run, replay_path, source_sha, min_retained=16):
     fit, checkpoint = load_trained_codec(run, source_sha)
     spec = action_spec(fit)
@@ -188,11 +191,11 @@ def continuation(parent_run, setup, dtype, backend, action_hidden_size):
         raise SystemExit("BAR continuation requires the same state prompt format as the parent checkpoint")
     parent_tails = parent.get("include_tail_windows", False)
     target_tails = setup.get("include_tail_windows", False)
-    adds_tails = setup["task"] == "lift" and not parent_tails and target_tails
+    adds_tails = setup["task"] in TAIL_WINDOW_TASKS and not parent_tails and target_tails
     if adds_tails:
         if (parent["window_counts"]["valid"] != setup["window_counts"]["valid"]
                 or parent["window_counts"]["train"] >= setup["window_counts"]["train"]):
-            raise SystemExit("Lift tail ablation must add training windows on the same validation bank")
+            raise SystemExit("The tail ablation must add training windows on the same validation bank")
     elif parent_tails != target_tails or parent["window_counts"] != setup["window_counts"]:
         raise SystemExit("BAR continuation requires the same training windows")
     fields = ("dataset_sha256", "episode_splits", "state_center", "state_scale", "image_size",
@@ -466,7 +469,7 @@ def main():
     parser.add_argument("--window-horizon", type=int, choices=(8, HORIZON),
                         help="Minimum actions remaining for a frame. Use 20 to match the RVQ baseline.")
     parser.add_argument("--include-tail-windows", action="store_true",
-                        help="Lift ablation: include padded training tails and keep validation windows fixed")
+                        help="Include padded training tails and keep validation windows fixed")
     parser.add_argument("--eval-every", type=int, default=100)
     parser.add_argument("--val-windows", type=int, default=32)
     parser.add_argument("--checkpoint-every", type=int, default=0,
@@ -483,8 +486,8 @@ def main():
     args.manifest = args.manifest or reports / "full_dataset.json"
     args.out = args.out or root / f"bar_{args.task}_pilot"
     args.profile = "v100"
-    if args.include_tail_windows and args.task != "lift":
-        parser.error("The padded training-tail ablation is currently defined for Lift")
+    if args.include_tail_windows and args.task not in TAIL_WINDOW_TASKS:
+        parser.error("The padded training-tail ablation is defined for Can and Lift")
     if args.task != "can" and args.vlm_reference is None:
         parser.error("This task requires --vlm-reference with the verified Can VLM hashes")
     if not 0 <= args.min_codec_retained_successes <= 20:

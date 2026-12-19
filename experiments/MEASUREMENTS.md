@@ -102,3 +102,24 @@ The V100 timing used detached revision `441551f` in `~/.avla_timing_441551f_cds2
 Transport commanded both grippers with values exactly −1 or +1 at all 93,752 recorded steps, including all 9,773 validation steps. Raw zero-valued gripper commands therefore cannot explain the observed loss of replay success. The validation report for the initial joint codec used its checkpoint at exactly 8,000 updates.
 
 The extended audit is the supplied `transport_codec_audit.py` (SHA-256 `4bdac6711f44c33b1266853bd0f197ca680d07ac18eb4820ff5a770057f2bb7b`). On the first real validation demonstration, the offline smoke checked 90 windows and a final two-command prefix. The internal and public token IDs matched exactly. Reconstruction reassembly error was zero, and the maximum difference between internal decoding and public decoding of the same IDs was 5.36e-7 with zero gripper-sign changes between these paths. The full oracle-intervention report covers the 20 validation demonstrations.
+
+The Transport continuation reached 20,000 updates, with dev RMSE@8 of 0.01784 after 0.03708 at 8k. The dev replay rule selected step 12,000 for the standard held-out replay. A separate held-out replay of the exact 20k weights is queued after the component audit and the selected-checkpoint replay, using the original training report and checkpoint hashes. See `ph5_joint14_s0/codec20_exact_eval.log`. The additional job evaluates saved weights.
+
+During the extended audit, the lossless-window `identity` control failed on `demo_27` while the recorded commands succeeded from the same initial state. The identity path rounded the archived float64 commands to float32, with maximum absolute input change 2.96e-8. Both variants cleared the trash at step 191, and payload placement succeeded only with the archived commands in the initial comparison. A targeted CPU repeat compares the archived float64 commands, the float32 identity path, and the rounded values cast back to float64.
+
+### Can tail-window coverage and follow-up
+
+Can BAR 28k used 17,463 complete windows from 20,883 training frames. The diagnostic replay succeeded on 170 of 180 training demonstrations. Counts below are conditional on the phase being detected in a successful replay. A phase's coverage in the last column refers to the command before the measured event, which may still occur in the eight executed actions of an earlier 20-action window.
+
+| Event | Detected | Observation is a complete-window start | Command in an executable prefix |
+|---|---:|---:|---:|
+| Grasp | 170 | 170 | 170 |
+| Lift | 170 | 170 | 170 |
+| Transport to target XY | 169 | 3 | 146 |
+| Placement | 169 | 0 | 0 |
+| Open-gripper transition after transport | 124 | 0 | 117 |
+| Physical release | 169 | 0 | 2 |
+
+The paired Can tail ablation uses the shared 28k BAR, seed 303, AdamW at 3e-5, accumulation 4, and 4k added updates in each arm. Complete uses 17,463 training windows and Padded uses 20,883. Both use the original 1,944 validation windows and a 32-start evaluation bank with seeds 59000–59031. The jobs share V100 0 on ccmplanner and write under `can_bar28_tail_compare_32k/`. This ablation tests the rollout effect of admitting the late windows, following the recorded coverage analysis.
+
+For SmolVLA, native FM-10 finished on the frozen confirmation bank with 189/300 (63.0%). The queue proceeded to the 30k Tree L16 policy. The English manuscript draft is in [PAPER_DRAFT.md](../PAPER_DRAFT.md).

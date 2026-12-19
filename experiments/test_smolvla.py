@@ -20,10 +20,12 @@ import k34_model
 import robomimic_measurements
 from robomimic_actions import CODEC_SPECS, DEFAULT_ACTION_SPEC, action_spec, padded_action_windows
 from robomimic_bar_fitcheck import DEFAULT_ORIENTATION_ENCODING, bar_action_window, bar_prompt, observation_state
+from robomimic_can_bar_train import continuation
 from robomimic_can_codec_eval import hybrid_commands, reconstruct
 from robomimic_can_tail_coverage import window_coverage
 from robomimic_square_diversity import capture_live, diversity
 from robomimic_square_factorial import estimates
+from robomimic_can_replay import sha256
 from robomimic_square_tree import SINGLE_ARM_MODEL_HASHES, batch_loss, matched_windows
 from robomimic_tasks import proprio_keys
 from robomimic_square_tree_exits import (ExitPolicy, check_initial_outputs, compatible_sources, source_hashes,
@@ -266,6 +268,32 @@ class Protocol(unittest.TestCase):
         self.assertFalse(window_coverage(39, 50, 20, 8)["action_in_executed_prefix"])
         self.assertFalse(window_coverage(50, 50, 20, 8)["observed_in_recording"])
         self.assertFalse(window_coverage(1, 19, 20, 8)["action_in_executed_prefix"])
+
+    def test_can_bar_tail_continuation_rebuilds_labels_and_pins_validation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            run = Path(directory)
+            cache = run / "labels.npz"
+            cache.write_bytes(b"recorded labels")
+            (run / "train.json").write_text("{}")
+            parent = dict(task="can", window_counts=dict(train=20, valid=3), window_horizon=20,
+                          orientation_encoding=DEFAULT_ORIENTATION_ENCODING,
+                          state_prompt_format="legacy_float32", train_vision_projector=False,
+                          dataset_sha256="data", episode_splits={}, state_center=[], state_scale=[],
+                          image_size=224, env_metadata={}, codec_weights_sha256={}, embodiment=0,
+                          codec=dict(snapshot="codec", config_sha256="config"),
+                          vlm=dict(snapshot="vlm", files_sha256={}), dtype="torch.float16", backend="eager",
+                          action_hidden_size=224, labels_sha256=sha256(cache),
+                          best=dict(step=28000, weights_sha256="weights"))
+            with patch("robomimic_can_bar_train.checked_bar_run", return_value=(parent, run / "weights.pt")):
+                _, _, inherited, _ = continuation(run, parent, torch.float16, "eager", None)
+                self.assertEqual(inherited, cache)
+                padded = dict(parent, include_tail_windows=True, window_counts=dict(train=39, valid=3))
+                initial, _, inherited, _ = continuation(run, padded, torch.float16, "eager", None)
+                self.assertEqual(initial["step"], 28000)
+                self.assertIsNone(inherited)
+                with self.assertRaisesRegex(SystemExit, "same validation bank"):
+                    continuation(run, dict(padded, window_counts=dict(train=39, valid=4)),
+                                 torch.float16, "eager", None)
 
     def test_transport_hybrids_replace_only_selected_commands(self):
         raw = np.arange(42, dtype=float).reshape(3, 14) / 42
