@@ -139,6 +139,35 @@ The initial protocol selects 50 scenes per task using a fixed generator and comp
 
 The separate latency queue waits for an exclusive V100 on cds2 and measures native BAR and the three depths of Tree seed 0 on an identical batch-one input sequence. It records raw times, p50 and p95 from preloaded observations through preprocessing, model execution, codec decoding where required and controller-ready commands on CPU. The older K-34 and K-33 timing series retain their original provenance. Queue logs are `logs/libero/k34_k33_confirm500_run.log` and `logs/libero/k34_k33_timing.log`.
 
+## LIBERO-Long fine-tuning on policy rollouts
+
+The strongest archived improvement from rescue imitation was K-46 on task t8. The first 96-start confirmation gave +12.50 percentage points, and a separate 96-start bank measured +2.08 points with a confidence interval spanning zero. K-52 covered all ten tasks and measured +1.00 point against its frozen parent. The archive search found a paired comparison with native BAR and a flat residual head in K-40B on three tasks. Its confirmation intervals spanned zero for both contrasts.
+
+| Run | Common starts | Compared policies | Successes | W/L | Difference and paired 95% CI (pp) |
+|---|---:|---|---|---:|---|
+| K-46 pilot, t8 | 32 | Rescue vs T32 | 26/32 vs 23/32 | 5/2 | +9.38 [−6.25, +25.00] |
+| K-46 confirmation, t8 | 96 | Rescue vs T32 | 78/96 vs 66/96 | 21/9 | +12.50 [+2.08, +23.96] |
+| K-46 random-control bank, t8 | 96 | Rescue vs T32 | 79/96 vs 77/96 | 14/12 | +2.08 [−8.33, +12.50] |
+| K-46 random-control bank, t8 | 96 | Rescue vs random | 79/96 vs 73/96 | 16/10 | +6.25 [−4.17, +16.67] |
+| K-52 screen, ten tasks | 200 | Rescue vs K-26 | 187/200 vs 185/200 | 11/9 | +1.00 [−3.00, +5.50] |
+| K-52 screen, ten tasks | 200 | Rescue vs random | 187/200 vs 184/200 | 10/7 | +1.50 [−2.50, +5.50] |
+
+- K-46 used frozen T32 seed 0 from K-32, based on K-25 `parents_cond24`. It fitted a six-channel residual projection from leaf features and kept the original gripper commands. Its data combined successful original rollouts with 30 successful continuations collected from 15 of 35 failed scenes. The fit used 400 AdamW updates, LR 3e-4 and batch sampling RNG 4600. The pilot's KEEP-only policy also solved 23/32. The random continuation control shared 17 of its 24 selected continuations with the rescue selection.
+- K-52 used frozen K-26 `parents_attn24` seed 0 and fitted a six-channel leaf-based residual while preserving the gripper command. The probe rescued 7 of 27 failed scenes. The fit manifest contains 12 KEEP and five rescued scenes for training, and four KEEP and two rescued scenes for validation. Each fit used 400 AdamW updates at 3e-4 with seed 5200. The random arm reused the same scenes and continuation counts, and 11 of 14 selected continuations overlapped the rescue arm. The 200 evaluation starts comprise 20 per task.
+
+| Related experiment | Archived result |
+|---|---|
+| K-32 PPO on policy rollouts | Trained a residual actor and critic over frozen K-25 `parents_cond24` on t0/t6/t8. On 150 common starts across all ten tasks, seed 0 changed from 127 to 135 successes (15/7, +5.33 pp [−0.67, +10.67]) and seed 1 from 133 to 134 (11/10, +0.67 pp [−5.33, +6.67]). Mean SR changed from 86.67% to 89.67%. The primary three-task contrast averaged +11.11 pp [0, +22.22]. |
+| K-36 follow-up | Reused T32 on 300 new starts across t0/t6/t8 and two seeds. T32 vs its parent gave 37/33 and 42/40 by seed, for +1.00 pp [−3.00, +5.00] jointly. The evaluation stopped after stage A. |
+| K-40B | Fitted TreeB and FlatB residual heads over frozen T32 from successful archive rollouts and rescued trajectories. On 96 pilot starts across t0/t6/t8 and two seeds, TreeB vs T32 gave W/L 24/10 and +7.29 pp [+2.08, +12.50]. On 384 independent starts across the same three tasks and both seeds, SR was 83.07% TreeB, 82.03% native BAR, 83.59% FlatB and 85.29% T32. TreeB vs BAR was 102/94, +1.04 pp [−3.26, +5.47]. TreeB vs FlatB was 72/76, −0.52 pp [−3.52, +2.47]. TreeB vs T32 was 68/85, −2.21 pp [−5.47, +1.04]. The W/L sums use 768 comparisons over 384 physical scenes. |
+| K-47 DCT correction | On 60 starts across all ten tasks, the fitted correction scored 53/60 vs 58/60 for T32, W/L 2/7, −8.33 pp [−16.67, 0]. |
+| K-49 actor update | Fitted one actor update from the outcomes of all K-46 fork replicas. On 96 t8 starts, it scored 70/96 vs 68/96 for T32, W/L 16/14, +2.08 pp [−9.38, +13.54]. |
+| K-31, K-48, K-50, K-53 and K-54 | K-31 has selector training and fitcheck artifacts. K-48 and K-53 have fit or smoke artifacts. K-50 has fork diagnostics. K-54 evaluated a teacher intervention, with 148/160 vs 150/160 for the original rollout, W/L 2/4, −1.25 pp [−4.38, +1.25]. No independent SR improvement from a fitted policy was verified for these branches. |
+
+On cds2, the K-46 evaluation reports are `reports/k46/selfroll/fit_v1/{pilot,confirm,random_control/eval}/analysis.json`. The main and random projection weights are `data/k46/selfroll/fit_v1/readout.pt` and `data/k46/selfroll/fit_v1/random_control/readout.pt`. Their SHA-256 digests match the training reports. The parent residual actor is in `data/k32/runs/T_s0/final.pt`. Related reports are `reports/k32/analysis.json`, `reports/k36/analysis_a.json`, and `reports/k40b/eval/{heads,confirm_v2}/analysis.json`. The four K-40B head checkpoints are under `data/k40b/models/v1/`.
+
+On ccmplanner, K-52 reports are `reports/k52/probe_v1/analysis.json` and `reports/k52/fit_v1/{train.json,screen/analysis.json}`. Both K-52 projections are in `data/k52/fit_v1/readout.pt`, SHA-256 `3eafaa1cddbd0e5632788af03f9d85c8010da484be9903488d732adc2a5769c3`. The parent is `data/k26/runs/s0/parents_attn24/best.pt`, with SHA-1 `2e7757cd7f8637e9bedf5dea19e6fa0f5f2c65f4` matching the archived policy specification. K-47 and K-49 reports are `reports/k47/haar/v1/pilot/analysis.json` and `reports/k49_k50/screen/v1/k49/analysis.json`, with weights at `data/k47/haar/v1/dct_fixed4_s0.pt` and `data/k49/actor/v1/actor.pt`. The audit covered archived reports and weight files. Successful model loading and fresh rollout reproducibility remain unverified.
+
 ## Square temporal intervals and visual routing
 
 `robomimic_square_routing_phases.py` compares the two existing short K-34 Tree checkpoints on the same 20 archived validation demonstrations. It takes at most one frame per phase, eight steps before the first detected grasp, at the first lifted grasp beyond 5 cm in XY from the peg, and at the first subsequent lifted grasp within 5 cm. Lift means a nut height at least 2.5 cm above its starting height. Frame selection uses simulator state and precedes capture of any attention maps.
@@ -156,3 +185,59 @@ The run completed all 60 phase observations for each of seeds 101 and 102. Maxim
 | Near peg | +0.04 [−0.41, +0.45] | +8.78 [+6.78, +10.86] |
 
 Nut differences subtract the expected mass from the observed camera allocation and uniform attention within each camera, with a paired bootstrap over the 20 demonstrations per phase. The corresponding peg differences near the peg were +0.05 pp [0.02, 0.09] for seed 101 and −0.14 pp [−0.41, 0.21] for seed 102. The mean total variation between the unadjusted near and later visual distributions ranged from 0.20 to 0.44 across the phase and seed combinations. Mean absolute displacement of interior leaf boundaries from approach was 0.26–0.27 plan steps at carry and 0.18–0.24 plan steps near the peg. The observations show descriptive temporal and visual differences, with object-specific patterns that vary across seeds.
+
+### Temporal partition of the Square K-34 checkpoints
+
+`robomimic_square_temporal.py` reconstructed each command's 16 leaf weights from the saved intervals using the K-21 routing functions. The reconstructed means for commands 1–8 and 9–20 agreed with the original logs within 1e-6 across all 120 observations. The table summarizes 20 demonstrations × three phases per training seed.
+
+| Partition | Range of mean leaf widths (steps) | Mean boundary SD (steps) | Mean distance from uniform (steps) | Leaf equivalents in commands 1–8 | Effective leaves per command 1–8 / 9–20 |
+|---|---:|---:|---:|---:|---:|
+| Uniform | 1.25 | 0 | 0 | 6.40 | 1.95 / 1.98 |
+| Learned, seed 101 | 1.00–1.45 | 0.199 | 0.305 | 6.64 | 1.91 / 1.97 |
+| Learned, seed 102 | 0.94–1.50 | 0.189 | 0.325 | 6.75 | 1.92 / 1.96 |
+
+The leaf-equivalent count sums the fraction of each interval that falls inside [0, 8]. The increase versus uniform was +0.24 [0.19, 0.29] leaves for seed 101 and +0.35 [0.31, 0.41] for seed 102, using percentile intervals from 10,000 demonstration-level bootstrap draws. The effective count is the inverse sum of squared readout weights. The observed geometry assigns slightly more interval capacity to the executed prefix while the number of queries in each layer stays fixed. With a 5% weight threshold, commands 1–8 receive substantial contributions from 2.43 and 2.46 leaves per command for seeds 101 and 102, and commands 9–20 from 2.62 and 2.61. Uniform gives 2.25 and 2.33 respectively.
+
+The intervention compares learned geometry with the mean of up to four complete windows from 24 deterministically sampled training demonstrations, and with a uniform partition. Both fixed layouts replace roots and both sets of child intervals consistently before query expansion and before readout. The model and its input processing use the frozen checkpoint. An optional paired rollout uses a seed bank shared by all three modes and saves W/L and paired bootstrap intervals. The contrast between Learned and Mean tests sensitivity to freezing the observation-dependent geometry, and Mean versus Uniform tests sensitivity to the average learned layout.
+
+The offline interventions completed on aicenter1 A100 1. Both policies used the same 96 training observations to estimate their respective mean layouts and the same 60 validation frames to compare commands. The native leaf intervals reproduced the original routing archive bitwise on all validation frames. RMSE is pooled over the first eight executed commands per frame, in controller command units.
+
+| Training seed | Fixed layout | Translation RMSE vs Learned | Rotation RMSE vs Learned | Gripper sign changes |
+|---|---|---:|---:|---:|
+| 101 | Mean | 0.00782 | 0.00153 | 0/480 |
+| 101 | Uniform | 0.01864 | 0.00385 | 1/480 |
+| 102 | Mean | 0.00805 | 0.00175 | 0/480 |
+| 102 | Uniform | 0.02227 | 0.00423 | 2/480 |
+
+The uniform layout caused larger changes than the mean layout in each of the three phases for both seeds. This measures changes in the commands generated from the same observations. The effect on closed-loop success remains open. See the [geometry report](../reports/square_temporal_partition/geometry.json) and command reports for [seed 101](../reports/square_temporal_partition/tree101_offline.json) and [seed 102](../reports/square_temporal_partition/tree102_offline.json).
+
+`robomimic_square_temporal_confirm.py` freezes the Square starts 60000–60255, checkpoint and training manifest for each of seeds 101 and 102, the offline mean layouts, and the original simulator protocol. The archival Learned reports contain start fingerprints and terminal outcomes. In preflight, seeds, physics, RGB and proprioceptive fingerprints matched and the outcome was reproduced, but success on physical start 60000 moved from step 201 to 183 for seed 101 and from step 317 to 281 for seed 102. The matching queue therefore evaluates all three policies anew for both training seeds. It runs on aicenter1 A100 0 and 1 under `data/robomimic/square_ph_v15/square_temporal_confirm60000_matched/`, with 1,536 scheduled main episodes. The summary uses 20,000 paired bootstrap samples, drawing each physical scene once for both training seeds in each resample. It reports all three contrasts per seed and their equal-weight mean. The Mean partition is the exact saved mean from the offline study.
+
+`temporal_partition_offline.py` measures corresponding 16-leaf partitions of the available Can K-34, LIBERO BAR K-34 seeds 0 and 1, and SmolVLA Tree 24k at its full exit, then the Lift K-34 once its final short checkpoint becomes available. SmolVLA executes 10 of 50 actions. Its uniform baseline is 3.2 leaf equivalents, compared with 6.4 for the 8-of-20 BAR policies. Cross-model comparisons use percentage change relative to each uniform baseline, and each report saves its observation IDs and checkpoint provenance. The observation sets use held-out demonstration windows for BAR and archived dev camera fragments for SmolVLA. Reports and logs are under `reports/temporal_partition_offline/` on cds2 and aicenter1.
+
+| Policy | Observations | Leaf equivalents in the executed prefix | Relative change vs uniform | Mean boundary SD (steps) |
+|---|---:|---:|---:|---:|
+| Can K-34 L24, seed 101 | 60 | 6.372 | −0.44% | 0.075 |
+| SmolVLA Tree L16, 24k | 80 | 3.284 | +2.63% | 0.426 |
+| LIBERO BAR K-34 L24, seed 0 | 42 | 6.057 | −5.36% | 0.422 |
+| LIBERO BAR K-34 L24, seed 1 | 42 | 6.120 | −4.37% | 0.394 |
+
+The LIBERO BAR cache contained validation frames for seven exact LIBERO-Long task instructions. Both seeds used six frames per available task. SmolVLA used 80 archived dev fragments across all ten tasks. The frame banks differ, so this is descriptive evidence that the Square shift is not universal across trained policies. The [compact cross-task report](../reports/square_temporal_partition/cross_task_summary.json) preserves per-task or per-demonstration counts, checkpoint digests and remote raw report hashes. A Lift job waits for the already scheduled final 4,500-step K-34 checkpoint on aicenter1.
+
+### Completed follow-up results on 19 December 2026
+
+Square BAR at the exact final 36,500-update checkpoint scored 146/256 on confirm seeds 60000–60255. The root training manifest points to the best dev checkpoint at 34,000, while `bar36500_fresh256.json` was evaluated from `checkpoints/step_036500`. Physics, RGB and proprioceptive start fingerprints matched the archived confirmation for all 256 scenes. K-34 Tree L24 seed 101 scored 194/256, with W/L 73/25 and +18.75 pp [11.33, 26.17] relative to BAR 36.5k. Seed 102 scored 195/256, with W/L 76/27 and +19.14 pp [11.72, 26.56]. The equal-weight mean was +18.95 pp [12.50, 25.39], resampling the same physical scenes across both seeds. BAR 32k scored 160/256 on this bank.
+
+The Can BAR 28k continuation with complete windows scored 6/32, and the padded continuation scored 30/32 on the same dev32 physical starts. The paired contrast Padded minus Complete is W/L 24/0 and +75.00 pp [59.38, 90.63] with a paired bootstrap. Both evaluations used exact step 32,000. Their reports are under `data/robomimic/can_ph_v15/can_bar28_tail_compare_32k/{complete,padded}/checkpoints/step_032000/replay_dev32.json` on ccmplanner.
+
+The first three SmolVLA confirm300 policies finished. Native FM-10 and Flat L16 at 30k each scored 189/300. Tree L16 at 30k scored 201/300. Against native FM-10, the paired Tree contrast was W/L 52/40 and +4.00 pp [−2.33, 10.33]. The adapted FM controls and early exits are additional entries in the ongoing 13-policy queue.
+
+Transport's exact 20k ActionCodec snapshot reconstructed 3/20 successful held-out trajectories. The checkpoint selected by the dev replay rule at 12k reconstructed 0/20, and the original 8k snapshot reconstructed 1/20. The 8k audit measured 20/20 with original movement and reconstructed grippers, 1/20 with reconstructed movement and original grippers, 0/20 with only arm 0 reconstructed, and 4/20 with only arm 1 reconstructed. The identity pipeline scored 17/20 after float32 rounding of archived commands. These are open-loop replay measurements. The 14/20 threshold for starting Transport BAR remains unmet.
+
+The LIBERO BAR K-34 paired rollout on cds2 saved 28 complete five-episode blocks before a subprocess failed during `forkserver` semaphore reconstruction. This is 140 of 3,000 planned policy episodes on the 500-start bank. The separate V100 timing watcher is still pending, as V100 1 retains another process's CUDA context.
+
+### Follow-up confirmation and tail controls
+
+- The LIBERO BAR K-34 queue on cds2 resumed from the same frozen plan and 28 saved blocks. The evaluation uses CUDA 1 and the sole EGL device, indexed 0 inside the container. The resume wrapper revalidates existing blocks and retries individual worker failures by rerunning the queue from the first unfinished block. It stops after three retries without a new saved block. The existing exclusive V100 timing watcher is still separate. The resume log is `logs/libero/k34_k33_confirm500_resume_egl0.log`.
+- Can Complete and Padded use the exact 32k checkpoints and seeds 57000–57255 on ccmplanner V100s 0 and 1. These seeds overlap the earlier Can BAR/Tree confirmation and are disjoint from the 32-start tail ablation. Reports are under `data/robomimic/can_ph_v15/can_bar28_tail_compare_32k/fresh256_s57000/`. After both evaluations, the queue verifies their paired starts and trains K-26 +16k followed by K-34 +500 +4k on one V100, and the padded BAR continuation +20.5k on the other. The two final methods have 52,500 total updates. The final policies use the same 256 physical starts. Four small dataset, fitcheck, codec and replay manifests were restored on ccmplanner from aicenter1, where the original artifacts were recorded.
+- Square uses the exact BAR 32k parent for both 4k continuations, with seed 303, AdamW at 3e-5 and accumulation 4. The two arms use the same complete validation windows and the shared dev32 seeds 60400–60431. The CPU diagnostic measures which recorded commands can appear in an executed eight-command prefix near grasp, lift, peg alignment, lowering, release and task success. It checks the original demonstration split and physical simulator settings. The training queue waits for that report and the existing temporal rollout workers on the corresponding A100s. Its directory is `data/robomimic/square_ph_v15/square_tail_compare_36k_s303/` on aicenter1.

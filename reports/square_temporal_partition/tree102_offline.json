@@ -1,0 +1,1604 @@
+{
+  "arm": "tree102",
+  "weights_sha256": "403690a23ac2c866fb3fc4d403e17c09a07ebc3c1d2883854c15fbe923b9ad78",
+  "dataset_sha256": "ef8cdc79356eb5d52567c1db3a3af28f24068a82c35cfa815602c4be9a2755db",
+  "archive_sha256": "8e753b2b69ebecb80b92ae8452b28ae0c8001e17fa036677e0477cf4df689b01",
+  "script_sha256": "61b2a4ad9ac15a7e85f475441b3c21bb365a0493a6ace046c11079ba0b3ca142",
+  "horizon": 20,
+  "execute": 8,
+  "train_sample_seed": 101,
+  "train": [
+    [
+      "demo_163",
+      0
+    ],
+    [
+      "demo_163",
+      46
+    ],
+    [
+      "demo_163",
+      93
+    ],
+    [
+      "demo_163",
+      140
+    ],
+    [
+      "demo_43",
+      0
+    ],
+    [
+      "demo_43",
+      34
+    ],
+    [
+      "demo_43",
+      68
+    ],
+    [
+      "demo_43",
+      102
+    ],
+    [
+      "demo_76",
+      0
+    ],
+    [
+      "demo_76",
+      47
+    ],
+    [
+      "demo_76",
+      94
+    ],
+    [
+      "demo_76",
+      142
+    ],
+    [
+      "demo_98",
+      0
+    ],
+    [
+      "demo_98",
+      36
+    ],
+    [
+      "demo_98",
+      72
+    ],
+    [
+      "demo_98",
+      109
+    ],
+    [
+      "demo_70",
+      0
+    ],
+    [
+      "demo_70",
+      50
+    ],
+    [
+      "demo_70",
+      101
+    ],
+    [
+      "demo_70",
+      152
+    ],
+    [
+      "demo_66",
+      0
+    ],
+    [
+      "demo_66",
+      39
+    ],
+    [
+      "demo_66",
+      78
+    ],
+    [
+      "demo_66",
+      117
+    ],
+    [
+      "demo_22",
+      0
+    ],
+    [
+      "demo_22",
+      36
+    ],
+    [
+      "demo_22",
+      73
+    ],
+    [
+      "demo_22",
+      110
+    ],
+    [
+      "demo_112",
+      0
+    ],
+    [
+      "demo_112",
+      36
+    ],
+    [
+      "demo_112",
+      72
+    ],
+    [
+      "demo_112",
+      109
+    ],
+    [
+      "demo_157",
+      0
+    ],
+    [
+      "demo_157",
+      38
+    ],
+    [
+      "demo_157",
+      77
+    ],
+    [
+      "demo_157",
+      116
+    ],
+    [
+      "demo_38",
+      0
+    ],
+    [
+      "demo_38",
+      31
+    ],
+    [
+      "demo_38",
+      62
+    ],
+    [
+      "demo_38",
+      94
+    ],
+    [
+      "demo_196",
+      0
+    ],
+    [
+      "demo_196",
+      49
+    ],
+    [
+      "demo_196",
+      99
+    ],
+    [
+      "demo_196",
+      149
+    ],
+    [
+      "demo_69",
+      0
+    ],
+    [
+      "demo_69",
+      54
+    ],
+    [
+      "demo_69",
+      109
+    ],
+    [
+      "demo_69",
+      164
+    ],
+    [
+      "demo_120",
+      0
+    ],
+    [
+      "demo_120",
+      49
+    ],
+    [
+      "demo_120",
+      98
+    ],
+    [
+      "demo_120",
+      147
+    ],
+    [
+      "demo_122",
+      0
+    ],
+    [
+      "demo_122",
+      42
+    ],
+    [
+      "demo_122",
+      84
+    ],
+    [
+      "demo_122",
+      127
+    ],
+    [
+      "demo_49",
+      0
+    ],
+    [
+      "demo_49",
+      49
+    ],
+    [
+      "demo_49",
+      98
+    ],
+    [
+      "demo_49",
+      147
+    ],
+    [
+      "demo_139",
+      0
+    ],
+    [
+      "demo_139",
+      56
+    ],
+    [
+      "demo_139",
+      112
+    ],
+    [
+      "demo_139",
+      169
+    ],
+    [
+      "demo_85",
+      0
+    ],
+    [
+      "demo_85",
+      38
+    ],
+    [
+      "demo_85",
+      76
+    ],
+    [
+      "demo_85",
+      114
+    ],
+    [
+      "demo_65",
+      0
+    ],
+    [
+      "demo_65",
+      45
+    ],
+    [
+      "demo_65",
+      90
+    ],
+    [
+      "demo_65",
+      135
+    ],
+    [
+      "demo_89",
+      0
+    ],
+    [
+      "demo_89",
+      46
+    ],
+    [
+      "demo_89",
+      92
+    ],
+    [
+      "demo_89",
+      139
+    ],
+    [
+      "demo_161",
+      0
+    ],
+    [
+      "demo_161",
+      46
+    ],
+    [
+      "demo_161",
+      92
+    ],
+    [
+      "demo_161",
+      139
+    ],
+    [
+      "demo_148",
+      0
+    ],
+    [
+      "demo_148",
+      44
+    ],
+    [
+      "demo_148",
+      88
+    ],
+    [
+      "demo_148",
+      132
+    ],
+    [
+      "demo_53",
+      0
+    ],
+    [
+      "demo_53",
+      50
+    ],
+    [
+      "demo_53",
+      100
+    ],
+    [
+      "demo_53",
+      150
+    ],
+    [
+      "demo_160",
+      0
+    ],
+    [
+      "demo_160",
+      57
+    ],
+    [
+      "demo_160",
+      114
+    ],
+    [
+      "demo_160",
+      171
+    ],
+    [
+      "demo_30",
+      0
+    ],
+    [
+      "demo_30",
+      38
+    ],
+    [
+      "demo_30",
+      76
+    ],
+    [
+      "demo_30",
+      114
+    ]
+  ],
+  "mean_leaves": [
+    [
+      0.0,
+      0.9145848155021667
+    ],
+    [
+      0.9145848155021667,
+      1.9076497554779053
+    ],
+    [
+      1.9076497554779053,
+      3.213132381439209
+    ],
+    [
+      3.213132381439209,
+      4.490042686462402
+    ],
+    [
+      4.490042686462402,
+      5.655628681182861
+    ],
+    [
+      5.655628681182861,
+      6.917521953582764
+    ],
+    [
+      6.917521953582764,
+      8.238746643066406
+    ],
+    [
+      8.238746643066406,
+      9.600479125976562
+    ],
+    [
+      9.600479125976562,
+      11.058220863342285
+    ],
+    [
+      11.058220863342285,
+      12.30992317199707
+    ],
+    [
+      12.30992317199707,
+      13.72708797454834
+    ],
+    [
+      13.72708797454834,
+      14.84566593170166
+    ],
+    [
+      14.84566593170166,
+      16.34528923034668
+    ],
+    [
+      16.34528923034668,
+      17.547828674316406
+    ],
+    [
+      17.547828674316406,
+      18.981470108032227
+    ],
+    [
+      18.981470108032227,
+      20.0
+    ]
+  ],
+  "validation": [
+    {
+      "demo": "demo_0",
+      "phase": "approach",
+      "step": 48,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.010368010960519314,
+          "rotation_rmse": 0.0014242151519283652,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.0158365610986948,
+          "rotation_rmse": 0.0018454182427376509,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_0",
+      "phase": "carry",
+      "step": 66,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.011710193008184433,
+          "rotation_rmse": 0.0021628274116665125,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.025992467999458313,
+          "rotation_rmse": 0.004548773169517517,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_0",
+      "phase": "near_peg",
+      "step": 84,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0016502670478075743,
+          "rotation_rmse": 0.0002444776182528585,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.029525713995099068,
+          "rotation_rmse": 0.00291811628267169,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_5",
+      "phase": "approach",
+      "step": 40,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.00452402513474226,
+          "rotation_rmse": 0.0015807192539796233,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.02036524936556816,
+          "rotation_rmse": 0.002788224956020713,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_5",
+      "phase": "carry",
+      "step": 62,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.003208711976185441,
+          "rotation_rmse": 0.0039887079037725925,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.014805038459599018,
+          "rotation_rmse": 0.009357649832963943,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_5",
+      "phase": "near_peg",
+      "step": 83,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.010187136009335518,
+          "rotation_rmse": 0.0027976210694760084,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.012210668064653873,
+          "rotation_rmse": 0.004138874355703592,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_14",
+      "phase": "approach",
+      "step": 41,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.004717829171568155,
+          "rotation_rmse": 0.0010976414196193218,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.03548412770032883,
+          "rotation_rmse": 0.004141532350331545,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_14",
+      "phase": "carry",
+      "step": 60,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.004117672331631184,
+          "rotation_rmse": 0.0016981257358565927,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.03431723266839981,
+          "rotation_rmse": 0.011199984699487686,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_14",
+      "phase": "near_peg",
+      "step": 83,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.008357720449566841,
+          "rotation_rmse": 0.003945059143006802,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.013516060076653957,
+          "rotation_rmse": 0.004939130041748285,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_21",
+      "phase": "approach",
+      "step": 51,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0016042417846620083,
+          "rotation_rmse": 0.0005207999492995441,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.008725582621991634,
+          "rotation_rmse": 0.001445374102331698,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_21",
+      "phase": "carry",
+      "step": 106,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.004320974927395582,
+          "rotation_rmse": 0.001308332197368145,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.014997059479355812,
+          "rotation_rmse": 0.0016288263723254204,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_21",
+      "phase": "near_peg",
+      "step": 129,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.006822460796684027,
+          "rotation_rmse": 0.00107813801150769,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.02302074246108532,
+          "rotation_rmse": 0.0034800595603883266,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_27",
+      "phase": "approach",
+      "step": 77,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.02062743902206421,
+          "rotation_rmse": 0.002581621753051877,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.006676352582871914,
+          "rotation_rmse": 0.0009898971766233444,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_27",
+      "phase": "carry",
+      "step": 95,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0020168484188616276,
+          "rotation_rmse": 0.0010173124028369784,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.009090091101825237,
+          "rotation_rmse": 0.004359066486358643,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_27",
+      "phase": "near_peg",
+      "step": 117,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.004922074265778065,
+          "rotation_rmse": 0.0006788917817175388,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.01787412166595459,
+          "rotation_rmse": 0.001601488678716123,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_32",
+      "phase": "approach",
+      "step": 51,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.015428791753947735,
+          "rotation_rmse": 0.0018946359632536769,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.013378708623349667,
+          "rotation_rmse": 0.0029782752972096205,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_32",
+      "phase": "carry",
+      "step": 75,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.00363291148096323,
+          "rotation_rmse": 0.0013502211077138782,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.012148147448897362,
+          "rotation_rmse": 0.0022589750587940216,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_32",
+      "phase": "near_peg",
+      "step": 91,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0044952319003641605,
+          "rotation_rmse": 0.0010513771558180451,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.00883102510124445,
+          "rotation_rmse": 0.0010921555804088712,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_36",
+      "phase": "approach",
+      "step": 75,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.006873580161482096,
+          "rotation_rmse": 0.0010710894130170345,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.029669566079974174,
+          "rotation_rmse": 0.003997638821601868,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_36",
+      "phase": "carry",
+      "step": 94,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0199134424328804,
+          "rotation_rmse": 0.0018849663902074099,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.05665624141693115,
+          "rotation_rmse": 0.004857226274907589,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_36",
+      "phase": "near_peg",
+      "step": 109,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.014128878712654114,
+          "rotation_rmse": 0.001554879592731595,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.034439243376255035,
+          "rotation_rmse": 0.0034071216359734535,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_44",
+      "phase": "approach",
+      "step": 47,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.012423837557435036,
+          "rotation_rmse": 0.0015913809183984995,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.00877138040959835,
+          "rotation_rmse": 0.0020233250688761473,
+          "gripper_changes": 1
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_44",
+      "phase": "carry",
+      "step": 69,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.002316778525710106,
+          "rotation_rmse": 0.0011176355183124542,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.012841359712183475,
+          "rotation_rmse": 0.0038547925651073456,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_44",
+      "phase": "near_peg",
+      "step": 81,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.007684097625315189,
+          "rotation_rmse": 0.0008885696297511458,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.0234433151781559,
+          "rotation_rmse": 0.0025934353470802307,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_56",
+      "phase": "approach",
+      "step": 51,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.008736107498407364,
+          "rotation_rmse": 0.002178377704694867,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.019874021410942078,
+          "rotation_rmse": 0.003068762831389904,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_56",
+      "phase": "carry",
+      "step": 73,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.006811170373111963,
+          "rotation_rmse": 0.0031875884160399437,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.011007646098732948,
+          "rotation_rmse": 0.004318032879382372,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_56",
+      "phase": "near_peg",
+      "step": 93,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.004792892839759588,
+          "rotation_rmse": 0.001877618138678372,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.01067342795431614,
+          "rotation_rmse": 0.004234659019857645,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_93",
+      "phase": "approach",
+      "step": 87,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.015595153905451298,
+          "rotation_rmse": 0.0028134118765592575,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.007016048766672611,
+          "rotation_rmse": 0.0010397984879091382,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_93",
+      "phase": "carry",
+      "step": 105,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0018778081284835935,
+          "rotation_rmse": 0.0008612852543592453,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.015972092747688293,
+          "rotation_rmse": 0.0032102542463690042,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_93",
+      "phase": "near_peg",
+      "step": 130,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.00340373651124537,
+          "rotation_rmse": 0.0006504007615149021,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.027526570484042168,
+          "rotation_rmse": 0.0024110740050673485,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_103",
+      "phase": "approach",
+      "step": 56,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.003976525738835335,
+          "rotation_rmse": 0.0009055021801032126,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.04122152179479599,
+          "rotation_rmse": 0.0038845569361001253,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_103",
+      "phase": "carry",
+      "step": 79,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.005469697993248701,
+          "rotation_rmse": 0.0018038277048617601,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.017014741897583008,
+          "rotation_rmse": 0.004031707067042589,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_103",
+      "phase": "near_peg",
+      "step": 108,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0035709068179130554,
+          "rotation_rmse": 0.0002937111130449921,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.025730589404702187,
+          "rotation_rmse": 0.002854245016351342,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_105",
+      "phase": "approach",
+      "step": 66,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.009552467614412308,
+          "rotation_rmse": 0.0014393229503184557,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.017139829695224762,
+          "rotation_rmse": 0.0016707429895177484,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_105",
+      "phase": "carry",
+      "step": 83,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.004515915177762508,
+          "rotation_rmse": 0.0012288512662053108,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.01931150071322918,
+          "rotation_rmse": 0.006228217855095863,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_105",
+      "phase": "near_peg",
+      "step": 104,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.006460642907768488,
+          "rotation_rmse": 0.002368874615058303,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.012654394842684269,
+          "rotation_rmse": 0.0021810608450323343,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_111",
+      "phase": "approach",
+      "step": 53,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.01429291907697916,
+          "rotation_rmse": 0.0015870623756200075,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.007685496937483549,
+          "rotation_rmse": 0.0016057029133662581,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_111",
+      "phase": "carry",
+      "step": 70,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.008398939855396748,
+          "rotation_rmse": 0.0024525756016373634,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.007768267299979925,
+          "rotation_rmse": 0.002331766067072749,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_111",
+      "phase": "near_peg",
+      "step": 91,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0034769829362630844,
+          "rotation_rmse": 0.000755376007873565,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.017648279666900635,
+          "rotation_rmse": 0.002637141849845648,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_125",
+      "phase": "approach",
+      "step": 48,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.002695700852200389,
+          "rotation_rmse": 0.0009634478483349085,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.01833261549472809,
+          "rotation_rmse": 0.004424090031534433,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_125",
+      "phase": "carry",
+      "step": 72,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.003577192546799779,
+          "rotation_rmse": 0.00256360718049109,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.020455092191696167,
+          "rotation_rmse": 0.007034327834844589,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_125",
+      "phase": "near_peg",
+      "step": 97,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0029974845238029957,
+          "rotation_rmse": 0.001234346884302795,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.010592437349259853,
+          "rotation_rmse": 0.0035319544840604067,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_131",
+      "phase": "approach",
+      "step": 55,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0037232614122331142,
+          "rotation_rmse": 0.0006546087679453194,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.039146844297647476,
+          "rotation_rmse": 0.005593370646238327,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_131",
+      "phase": "carry",
+      "step": 73,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.005831765942275524,
+          "rotation_rmse": 0.0017216808628290892,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.024456169456243515,
+          "rotation_rmse": 0.004148733802139759,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_131",
+      "phase": "near_peg",
+      "step": 95,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0029705041088163853,
+          "rotation_rmse": 0.0005864686099812388,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.018675586208701134,
+          "rotation_rmse": 0.0034529881086200476,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_155",
+      "phase": "approach",
+      "step": 71,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.008251272141933441,
+          "rotation_rmse": 0.001326743164099753,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.020107828080654144,
+          "rotation_rmse": 0.0018985181814059615,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_155",
+      "phase": "carry",
+      "step": 93,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.007913659326732159,
+          "rotation_rmse": 0.002106904285028577,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.007533021736890078,
+          "rotation_rmse": 0.002241984475404024,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_155",
+      "phase": "near_peg",
+      "step": 113,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.005054060835391283,
+          "rotation_rmse": 0.0012341536348685622,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.011275620199739933,
+          "rotation_rmse": 0.0015335276257246733,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_168",
+      "phase": "approach",
+      "step": 95,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.010921548120677471,
+          "rotation_rmse": 0.0011807155096903443,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.020011425018310547,
+          "rotation_rmse": 0.002797870896756649,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_168",
+      "phase": "carry",
+      "step": 115,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.012859034352004528,
+          "rotation_rmse": 0.0019971521105617285,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.037091486155986786,
+          "rotation_rmse": 0.0046834456734359264,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_168",
+      "phase": "near_peg",
+      "step": 131,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.005829338915646076,
+          "rotation_rmse": 0.0009172764257527888,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.0164579376578331,
+          "rotation_rmse": 0.0022168101277202368,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_176",
+      "phase": "approach",
+      "step": 58,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.003842390375211835,
+          "rotation_rmse": 0.0008630917291156948,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.035843249410390854,
+          "rotation_rmse": 0.0027359994128346443,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_176",
+      "phase": "carry",
+      "step": 77,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0035809169057756662,
+          "rotation_rmse": 0.0008248238009400666,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.021210256963968277,
+          "rotation_rmse": 0.0031404532492160797,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_176",
+      "phase": "near_peg",
+      "step": 93,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.005690650548785925,
+          "rotation_rmse": 0.0004860341432504356,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.02501693181693554,
+          "rotation_rmse": 0.0023612119257450104,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_180",
+      "phase": "approach",
+      "step": 44,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.00748736085370183,
+          "rotation_rmse": 0.0013585290871560574,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.008740508928894997,
+          "rotation_rmse": 0.0021365962456911802,
+          "gripper_changes": 1
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_180",
+      "phase": "carry",
+      "step": 75,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.005048537626862526,
+          "rotation_rmse": 0.002195934532210231,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.02256016805768013,
+          "rotation_rmse": 0.0073485481552779675,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_180",
+      "phase": "near_peg",
+      "step": 95,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0049964794889092445,
+          "rotation_rmse": 0.002116135088726878,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.022211691364645958,
+          "rotation_rmse": 0.009069462306797504,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_191",
+      "phase": "approach",
+      "step": 40,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.0029610528144985437,
+          "rotation_rmse": 0.0009178158943541348,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.019664913415908813,
+          "rotation_rmse": 0.003750801319256425,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_191",
+      "phase": "carry",
+      "step": 61,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.003988126292824745,
+          "rotation_rmse": 0.0016598536167293787,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.016529692336916924,
+          "rotation_rmse": 0.005232574883848429,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    },
+    {
+      "demo": "demo_191",
+      "phase": "near_peg",
+      "step": 79,
+      "changes": {
+        "mean": {
+          "translation_rmse": 0.009428136982023716,
+          "rotation_rmse": 0.0029101467225700617,
+          "gripper_changes": 0
+        },
+        "uniform": {
+          "translation_rmse": 0.03359489515423775,
+          "rotation_rmse": 0.008473373018205166,
+          "gripper_changes": 0
+        }
+      },
+      "archived_leaf_max_abs": 0.0
+    }
+  ],
+  "commands": {
+    "overall": {
+      "mean": {
+        "translation_rmse": 0.008051511188209168,
+        "rotation_rmse": 0.001749840351500199,
+        "gripper_changes": 0,
+        "gripper_commands": 480
+      },
+      "uniform": {
+        "translation_rmse": 0.022271182211137167,
+        "rotation_rmse": 0.004227079285349594,
+        "gripper_changes": 2,
+        "gripper_commands": 480
+      }
+    },
+    "by_phase": {
+      "approach": {
+        "mean": {
+          "translation_rmse": 0.009840971857022679,
+          "rotation_rmse": 0.0015157871983180946,
+          "gripper_changes": 0,
+          "gripper_commands": 160
+        },
+        "uniform": {
+          "translation_rmse": 0.022471120399740162,
+          "rotation_rmse": 0.0029976169227133795,
+          "gripper_changes": 2,
+          "gripper_commands": 160
+        }
+      },
+      "carry": {
+        "mean": {
+          "translation_rmse": 0.007422946781709924,
+          "rotation_rmse": 0.002009306363032989,
+          "gripper_changes": 0,
+          "gripper_commands": 160
+        },
+        "uniform": {
+          "translation_rmse": 0.02311123477190199,
+          "rotation_rmse": 0.0053536818145918244,
+          "gripper_changes": 0,
+          "gripper_commands": 160
+        }
+      },
+      "near_peg": {
+        "mean": {
+          "translation_rmse": 0.0065219346230058215,
+          "rotation_rmse": 0.001688461097006722,
+          "gripper_changes": 0,
+          "gripper_commands": 160
+        },
+        "uniform": {
+          "translation_rmse": 0.02118811569119414,
+          "rotation_rmse": 0.003994619089057936,
+          "gripper_changes": 0,
+          "gripper_commands": 160
+        }
+      }
+    }
+  }
+}

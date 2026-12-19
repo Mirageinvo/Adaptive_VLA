@@ -26,7 +26,7 @@ from robomimic_can_codec_eval import codec_weight_hashes, load_trained_codec
 from robomimic_can_replay import REPORTS, ROOT, SQUARE_REPORTS, SQUARE_ROOT, TASK_ENVS, lock_output, sha256, source_metadata, write_json
 
 
-TAIL_WINDOW_TASKS = {"can", "lift"}
+TAIL_WINDOW_TASKS = {"can", "square", "lift"}
 
 
 def approved_codec(run, replay_path, source_sha, min_retained=16):
@@ -487,7 +487,7 @@ def main():
     args.out = args.out or root / f"bar_{args.task}_pilot"
     args.profile = "v100"
     if args.include_tail_windows and args.task not in TAIL_WINDOW_TASKS:
-        parser.error("The padded training-tail ablation is defined for Can and Lift")
+        parser.error("The padded training-tail ablation is defined for Can, Square and Lift")
     if args.task != "can" and args.vlm_reference is None:
         parser.error("This task requires --vlm-reference with the verified Can VLM hashes")
     if not 0 <= args.min_codec_retained_successes <= 20:
