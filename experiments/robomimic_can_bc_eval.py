@@ -66,12 +66,14 @@ def seeded_scene(create_env, seed):
         env.base_env.close()
 
 
-def rollout(policy, env, observation, horizon):
+def rollout(policy, env, observation, horizon, *, after_step=None):
     policy.start_episode()
     reward_sum = 0.0
     for step in range(1, horizon + 1):
         action = policy(ob=observation)
         observation, reward, done, _ = env.step(action)
+        if after_step is not None:
+            after_step(step)
         reward_sum += float(reward)
         success = bool(env.is_success()["task"])
         if success or done:

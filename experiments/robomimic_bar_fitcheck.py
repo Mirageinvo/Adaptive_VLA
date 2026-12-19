@@ -17,7 +17,7 @@ from robomimic_can_replay import (
 )
 
 
-from robomimic_tasks import TASKS, camera_keys
+from robomimic_tasks import TASKS, camera_keys, proprio_keys
 
 
 CODEC = Path(__file__).resolve().parents[1] / "third_party/actioncodec"
@@ -39,8 +39,8 @@ class Windows:
                  include_tail_windows=False):
         import h5py
 
-        if spec.action_dim != DIM or any(TASKS[task].action_dim != DIM for task in sources):
-            raise ValueError("BAR observation windows currently require a single arm")
+        if any(TASKS[task].action_dim != spec.action_dim for task in sources):
+            raise ValueError("BAR window sources must match the action codec width")
         self.sources = sources
         self.orientation_encoding = orientation_encoding
         self.state_prompt_format = state_prompt_format
@@ -52,6 +52,7 @@ class Windows:
         self.digests, self.episode_splits = {}, {}
         train_states = []
         for task, path in sources.items():
+            observation_keys = (*proprio_keys(task), *camera_keys(task))
             self.digests[task] = sha256(path)
             with h5py.File(path, "r") as f:
                 demos = sorted(f["data"], key=lambda name: int(name.rsplit("_", maxsplit=1)[1]))
@@ -61,49 +62,52 @@ class Windows:
                     for demo in episodes:
                         ep = f["data"][demo]
                         n = len(ep["actions"])
-                        for key in (*PROPRIO, *camera_keys(task)):
+                        for key in observation_keys:
                             if len(ep[f"obs/{key}"]) != n:
                                 raise ValueError(f"{task}/{demo}: observations and actions are unaligned")
                         count = n if include_tail_windows and name == "train" else max(0, n - self.window_horizon + 1)
                         self.splits[name].extend((task, demo, t) for t in range(count))
                         if name == "train":
-                            train_states.append(proprioception(
-                                *(ep[f"obs/{key}"][:] for key in PROPRIO),
-                                orientation_encoding=self.orientation_encoding,
-                            ))
+                            train_states.append(observation_state(task, ep["obs"], self.orientation_encoding,
+                                                                  index=slice(None)))
         if len(set(self.digests.values())) != len(self.digests) or not all(self.splits.values()):
             raise ValueError("BAR needs distinct datasets with complete train and validation windows")
         low, high = np.percentile(np.concatenate(train_states), (1, 99), axis=0)
         self.center = ((low + high) / 2).astype(np.float32)
         self.scale = np.maximum((high - low) / 2, 1e-5).astype(np.float32)
 
-    def batch(self, keys, *, include_state=False):
+    def batch(self, keys, *, include_state=False, include_valid=False):
         import h5py
         from PIL import Image
 
         actions, prompts, images, states = [], [], [], []
+        valid = []
         for task, demo, t in keys:
             with h5py.File(self.sources[task], "r") as f:
                 ep = f["data"][demo]
-                state = proprioception(
-                    *(ep[f"obs/{key}"][t] for key in PROPRIO), orientation_encoding=self.orientation_encoding,
-                )
+                state = observation_state(task, ep["obs"], self.orientation_encoding, index=t)
                 prompts.append(bar_prompt(task, state, self.center, self.scale,
                                           state_prompt_format=self.state_prompt_format))
                 if include_state:
                     states.append(state)
                 images.append([Image.fromarray(ep[f"obs/{key}"][t]) for key in camera_keys(task)])
-                window, _ = bar_action_window(ep["actions"], t, self.spec.horizon)
+                window, mask = bar_action_window(ep["actions"], t, self.spec.horizon, dimension=self.spec.action_dim)
                 actions.append(window)
+                if include_valid:
+                    valid.append(mask)
         batch = np.stack(actions), prompts, images
-        return (*batch, np.stack(states)) if include_state else batch
+        if include_state:
+            batch += (np.stack(states),)
+        if include_valid:
+            batch += (np.stack(valid),)
+        return batch
 
 
-def bar_action_window(actions, start, horizon):
+def bar_action_window(actions, start, horizon, *, dimension=DIM):
     values = actions[start:start + horizon]
     if len(values) == horizon:
-        return codec_actions(values), np.ones(horizon, dtype=bool)
-    windows, valid = padded_action_windows(values, horizon, stride=horizon)
+        return codec_actions(values, dimension=dimension), np.ones(horizon, dtype=bool)
+    windows, valid = padded_action_windows(values, horizon, stride=horizon, dimension=dimension)
     return windows[0], valid[0]
 
 
@@ -125,6 +129,14 @@ def proprioception(pos, quat, fingers, *, orientation_encoding=DEFAULT_ORIENTATI
     return np.concatenate((pos, rotvec.reshape(pos.shape), fingers), axis=-1).astype(np.float32)
 
 
+def observation_state(task, obs, orientation_encoding, *, index=None):
+    keys = proprio_keys(task)
+    values = [obs[key] if index is None else obs[key][index] for key in keys]
+    arms = [proprioception(*values[i:i + len(PROPRIO)], orientation_encoding=orientation_encoding)
+            for i in range(0, len(values), len(PROPRIO))]
+    return arms[0] if len(arms) == 1 else np.concatenate(arms, axis=-1)
+
+
 def bar_prompt(task, state, center, scale, *, state_prompt_format=DEFAULT_STATE_PROMPT_FORMAT):
     state = np.round(np.clip((state - center) / scale, -1, 1), 3).tolist()
     if state_prompt_format == "decimal3":
@@ -134,7 +146,7 @@ def bar_prompt(task, state, center, scale, *, state_prompt_format=DEFAULT_STATE_
         raise ValueError(f"Unknown state prompt format: {state_prompt_format}")
     return [
         {"role": "system", "content": [{"type": "text", "text": "Predict robot actions."}]},
-        {"role": "user", "content": [{"type": "image"}, {"type": "image"},
+        {"role": "user", "content": [*({"type": "image"} for _ in TASKS[task].cameras),
                                      {"type": "text", "text": f"State: {state}. Task: {INSTRUCTIONS[task]}."}]},
     ]
 

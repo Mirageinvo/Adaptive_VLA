@@ -15,15 +15,15 @@ import k21_model
 import k26_model
 import k34_model
 import k34_train
-from robomimic_actions import EXECUTE
+from robomimic_actions import EXECUTE, action_spec
 from robomimic_bar_fitcheck import POSITION_OFFSET
 from robomimic_can_bar_eval import evaluation_plan, restore_trainable
 from robomimic_can_bar_train import save_trainable
 from robomimic_can_replay import lock_output, sha256, write_json
 from robomimic_square_latency import observation_bank, time_calls, verify_rollout_calls
 from robomimic_square_tree import (
-    DATASETS, TreePolicy, batch_loss, build_policy, checked_tree_run, matched_windows, model_hashes, replay, rollout_bank,
-    window_inputs,
+    DATASETS, SINGLE_ARM_MODEL_HASHES, TreePolicy, batch_loss, build_policy, checked_tree_run, matched_windows,
+    model_hashes, replay, rollout_bank, window_inputs,
 )
 
 
@@ -35,6 +35,9 @@ SHORT_RUNNER_SHA256 = "ae492c61d45f938eeae7466b8cf1a75d2a7d377c7f6a40f5b51e72ed6
 LONG_RUNNER_SHA256 = "dcc96b5a5e3e86ea5a6a50fa8510820a8cfe277131b53d293e10f0cb95f289e8"
 CONTROL_RUNNER_SHA256 = "52940adbd5856172412dc9088c0906a0e584c667e9590454df2a97768fd70a53"
 PRE_TASK_REGISTRY_TREE_SHA256 = "caf22e33176b58a6e2223cf9cdd72e71d9920e987a9f3e88cfd961be6e4c258d"
+PRE_TAIL_TREE_SHA256 = "4de0efbf294447e3b5aeeae7852a1571e91b48ea1d8cc3ee1d66e4eafb08fdcd"
+PRE_TAIL_EXITS_SHA256 = "a4e800a925e402d3b2153c2bb39237f934ed203448623779f402fe5c173c8385"
+SINGLE_ARM_K34_MODEL_SHA256 = "ff909650f3e6ec74eb2fa6f722880e71377676e67afe8aecb2b5415cc69ab24f"
 
 
 class ExitPolicy(TreePolicy):
@@ -58,10 +61,13 @@ def compatible_sources(recorded):
     previous_runners = (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256, CONTROL_RUNNER_SHA256, PRE_FLAT_SHA256,
                         "60f21bbea7cffee41febc9e0e70d45423cd27b9a809a0646d95854d5cba077b0",
                         "020234dfaeb950aa72283cbef688a19cfa5ffd848601cd796869f824a6cad411")
-    # Only the task registry and evaluation entry points changed in these runners.
-    return recorded == sources or recorded in (
-        {**sources, Path(__file__).name: old, "robomimic_square_tree.py": PRE_TASK_REGISTRY_TREE_SHA256}
-        for old in previous_runners
+    previous_pairs = [(old, PRE_TASK_REGISTRY_TREE_SHA256) for old in previous_runners]
+    previous_pairs.append((PRE_TAIL_EXITS_SHA256, PRE_TAIL_TREE_SHA256))
+    legacy = {**sources, **SINGLE_ARM_MODEL_HASHES, "k34_model.py": SINGLE_ARM_K34_MODEL_SHA256}
+    # Accept the complete source sets used by older single-arm checkpoints.
+    return recorded == sources or any(
+        recorded == {**legacy, Path(__file__).name: exits, "robomimic_square_tree.py": tree}
+        for exits, tree in previous_pairs
     )
 
 
@@ -70,9 +76,11 @@ def load_source(args, path):
     parent_task = json.loads((base / "train.json").read_text(encoding="utf-8")).get("task")
     mode = snapshot["mode"]
     if parent_task not in DATASETS or snapshot.get("task", parent_task) != parent_task or mode not in k34_model.ARCH:
-        raise SystemExit("Expected a completed single-arm K-26 checkpoint")
+        raise SystemExit("Expected a completed K-26 checkpoint")
     policy, parent = build_policy(args, base, mode, snapshot["seed"], model_builder=k34_model.build,
                                   policy_type=ExitPolicy)
+    if snapshot.get("include_tail_windows", False) != parent.get("include_tail_windows", False):
+        raise SystemExit("The K-26 source and its BAR parent disagree about training tails")
     restore_trainable(policy.model, weights)
     policy.model.attach_exits()
     policy.model.eval()
@@ -92,8 +100,10 @@ def load_trained(args):
     mode = snapshot["mode"]
     if (report.get("mode", LEGACY_MODE) != mode or report.get("architecture") != k34_model.ARCH[mode]
             or report.get("task", "square") != parent["task"]
+            or action_spec(report) != policy.spec
             or report["dataset_sha256"] != parent["dataset_sha256"]
-            or report["source_step"] != snapshot["step"]):
+            or report["source_step"] != snapshot["step"]
+            or report.get("include_tail_windows", False) != snapshot.get("include_tail_windows", False)):
         raise SystemExit("K-34 architecture, task or source step mismatch")
     if snapshot["weights_sha256"] != report["source_weights_sha256"]:
         raise SystemExit("The K-26 source weights changed")
@@ -134,10 +144,10 @@ def warmup_fingerprint(policy, windows, ids, *, verify_source=False):
 
 
 def exit_losses(policy, windows, split, index):
-    inputs, states, target = window_inputs(policy, windows, split, index)
+    inputs, states, target, valid = window_inputs(policy, windows, split, index, include_valid=True)
     with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
         out = policy.model.forward_all(inputs, POSITION_OFFSET, k21_model.state11(states))
-    loss, parts = k34_train.multi_loss(torch, k21_model, out, target, None)
+    loss, parts = k34_train.multi_loss(torch, k21_model, out, target, valid)
     if getattr(policy, "diversity", 0):
         from robomimic_square_diversity import diversity
         loss = loss + policy.diversity * diversity(policy.model.router.live, out["leaves"], policy.diversity_mode)
@@ -212,6 +222,8 @@ def record_control(report, run):
                "warm_updates", "main_updates", "seed", "accumulation", "eval_every", "val_windows", "warm_lr",
                "joint_lr", "joint_lr_warm", "joint_lr_floor")
     differences = [key for key in matched if report[key] != joint.get(key)]
+    if report.get("include_tail_windows", False) != joint.get("include_tail_windows", False):
+        differences.append("include_tail_windows")
     if (joint["status"] != "completed" or joint["loss"] != k34_train.LOSS
             or not compatible_sources(joint["model_sha256"]) or differences):
         raise SystemExit(f"{manifest}: expected a matching joint K-34 run. Differing settings {differences}")
@@ -248,6 +260,8 @@ def train(args, *, stop_requested=None):
                   source_train_sha256=sha256(args.source / "train.json"),
                   source_weights_sha256=source["weights_sha256"], source_step=source["step"],
                   model_sha256=source_hashes(), dataset_sha256=parent["dataset_sha256"],
+                  action_spec=policy.spec.as_dict(),
+                  include_tail_windows=parent.get("include_tail_windows", False),
                   depths=list(DEPTHS), execute=EXECUTE, dtype=str(policy.dtype), loss=k34_train.LOSS,
                   warm_updates=args.warm_updates, main_updates=args.main_updates, seed=args.seed,
                   accumulation=args.accumulate, eval_every=args.eval_every, val_windows=valid.tolist(),

@@ -63,10 +63,7 @@ def build(torch):
                 pixel_values=None, pixel_attention_mask=None,
                 image_hidden_states=img)
             B, V = hv.shape[0], hv.shape[1]
-            st = torch.as_tensor(state, device=dev, dtype=torch.float32)
-            st = st.clone()
-            idx = [0, 1, 2, 9, 10]
-            st[:, idx] = (st[:, idx] - self.state_mean) / self.state_std
+            st = self.normalize_state(state, dev)
             ha = (self.q0 + self.slot).expand(B, -1, -1) + \
                 self.state_proj(st)[:, None]
             aux = {}

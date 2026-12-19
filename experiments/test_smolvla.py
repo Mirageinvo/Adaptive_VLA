@@ -13,17 +13,21 @@ import numpy as np
 import torch
 from torch import nn
 
+import k21_model
 import k21_tree
 import k26_model
 import k34_model
 import robomimic_measurements
 from robomimic_actions import CODEC_SPECS, DEFAULT_ACTION_SPEC, action_spec, padded_action_windows
-from robomimic_bar_fitcheck import bar_action_window
+from robomimic_bar_fitcheck import DEFAULT_ORIENTATION_ENCODING, bar_action_window, bar_prompt, observation_state
 from robomimic_can_codec_eval import reconstruct
 from robomimic_square_diversity import capture_live, diversity
 from robomimic_square_factorial import estimates
+from robomimic_square_tree import SINGLE_ARM_MODEL_HASHES, batch_loss, matched_windows
+from robomimic_tasks import proprio_keys
 from robomimic_square_tree_exits import (ExitPolicy, check_initial_outputs, compatible_sources, source_hashes,
-                                         PRE_FLAT_SHA256, PRE_TASK_REGISTRY_TREE_SHA256)
+                                         exit_losses, PRE_FLAT_SHA256, PRE_TASK_REGISTRY_TREE_SHA256,
+                                         PRE_TAIL_EXITS_SHA256, PRE_TAIL_TREE_SHA256, SINGLE_ARM_K34_MODEL_SHA256)
 from smolvla_analyze import DEV_STEPS, analyze, contrast, checked, matched_timings, report_name
 from smolvla_eval import compatible_env, match_start_frames, save_start_frame
 from smolvla_inputs import canonical_state, camera_distances
@@ -250,6 +254,42 @@ class Protocol(unittest.TestCase):
         np.testing.assert_array_equal(restored, commands)
         with self.assertRaisesRegex(ValueError, "seven|7 channels"):
             reconstruct(SimpleNamespace(encode=encode, decode=decode), commands, 0)
+
+    def test_lift_tree_losses_inherit_and_mask_bar_training_tails(self):
+        parent = dict(task="lift", seed=101, dataset_sha256="data", episode_splits={},
+                      window_counts={"train": 2, "valid": 1}, state_center=[0.], state_scale=[1.],
+                      include_tail_windows=True)
+        windows = SimpleNamespace(splits={"train": [0, 1], "valid": [0]}, digests={"lift": "data"},
+                                  episode_splits={"lift": parent["episode_splits"]},
+                                  center=np.zeros(1), scale=np.ones(1))
+        with patch("robomimic_square_tree.Windows", return_value=windows) as make_windows:
+            self.assertEqual(matched_windows(parent, None)[1], parent["window_counts"])
+            self.assertTrue(make_windows.call_args.kwargs["include_tail_windows"])
+        target = torch.zeros(1, 20, 7)
+        target[:, :3, 6] = 1
+        valid = torch.arange(20)[None, :] < 3
+        arm = torch.zeros(1, 20, 6, requires_grad=True)
+        grip = torch.zeros(1, 20, requires_grad=True)
+        output = {"arm": arm, "grip_logit": grip}
+        model = SimpleNamespace(forward_all=lambda *_: {"exits": {d: output for d in (8, 16, 24)}})
+        policy = SimpleNamespace(model=model, forward=lambda *_: output, device=torch.device("cpu"),
+                                 dtype=torch.float32)
+        states = np.zeros((1, 8), np.float32)
+        altered = target.clone()
+        altered[:, 3:] = 1
+        for step, module in ((batch_loss, "robomimic_square_tree"), (exit_losses, "robomimic_square_tree_exits")):
+            with patch(module + ".window_inputs", side_effect=[(None, states, target, valid),
+                                                               (None, states, altered, valid)]) as inputs:
+                a = step(policy, windows, "train", 1)
+                b = step(policy, windows, "train", 1)
+                if isinstance(a, tuple):
+                    a, b = a[0], b[0]
+                torch.testing.assert_close(a, b)
+                self.assertTrue(inputs.call_args.kwargs["include_valid"])
+                a.backward()
+                self.assertTrue(torch.count_nonzero(grip.grad[:, :3]))
+                self.assertFalse(torch.count_nonzero(grip.grad[:, 3:]))
+                grip.grad = None
 
     def test_square_freeze_legacy_chain_and_seed_averages(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -657,13 +697,62 @@ class Protocol(unittest.TestCase):
                 if mode=="tree" and d==16:
                     self.assertGreater(model.split[1].lin.weight.grad.norm(),0)
 
+    def test_transport_tree_joint_plan(self):
+        keys = proprio_keys("transport")
+        obs = dict(zip(keys, (np.ones(3), [0, 0, 0, 1], [0.1, 0.2],
+                              -np.ones(3), [0, 0, 0, 1], [0.3, 0.4]), strict=True))
+        state = observation_state("transport", obs, DEFAULT_ORIENTATION_ENCODING)
+        np.testing.assert_array_equal(state[[0, 8]], [1, -1])
+        self.assertEqual(k21_model.state11(state[None]).shape, (1, 22))
+        prompt = bar_prompt("transport", state, np.zeros(16), np.ones(16))
+        self.assertEqual(sum(part["type"] == "image" for part in prompt[1]["content"]), 3)
+
+        spec = CODEC_SPECS["rvq20_two_arm"]
+        model = k34_model.build(torch)["make"]("parents_attn24", k26_model.fake_bar(torch),
+                                             -np.ones(12), np.ones(12), np.zeros(10), np.ones(10), seed=101)
+        model.attach_exits()
+        model.eval()
+        train = dict(task="transport", action_spec=spec.as_dict(), embodiment=0, image_size=224,
+                     state_center=[0.] * 16, state_scale=[1.] * 16)
+        policy = ExitPolicy(model, None, None, train, torch.device("cpu"), torch.float32)
+        inputs = k26_model.fake_batch(torch, B=1, pad=0)
+        check_initial_outputs(policy, inputs, state[None])
+        for depth in (8, 16, 24):
+            model.exit_depth = depth
+            out = policy.forward(inputs, state[None])
+            self.assertEqual(tuple(out["arm"].shape), (1, 20, 12))
+            self.assertEqual(tuple(out["grip_logit"].shape), (1, 20, 2))
+            commands = policy.plan_chunk(inputs, state)
+            self.assertEqual(commands.shape, (20, 14))
+            np.testing.assert_allclose(commands[:, spec.arm_axes], out["arm"][0].detach().numpy())
+            np.testing.assert_array_equal(commands[:, spec.grippers],
+                                          np.where(out["grip_logit"][0].detach().numpy() > 0, 1, -1))
+        target = torch.zeros(1, 20, 14)
+        target[:, :3, 6] = 1
+        target[:, :3, 13] = -1
+        grip = torch.zeros(1, 20, 2, requires_grad=True)
+        arm = torch.zeros(1, 20, 12, requires_grad=True)
+        loss, _, _ = k21_model.loss_fn(torch, dict(arm=arm, grip_logit=grip), target,
+                                       torch.arange(20)[None, :] < 3)
+        loss.backward()
+        self.assertTrue((grip.grad[0, :3, 0] < 0).all())
+        self.assertTrue((grip.grad[0, :3, 1] > 0).all())
+        self.assertFalse(grip.grad[0, 3:].any())
+
     def test_square(self):
-        old = source_hashes()
+        legacy = {**source_hashes(), **SINGLE_ARM_MODEL_HASHES, "k34_model.py": SINGLE_ARM_K34_MODEL_SHA256}
+        old = legacy.copy()
         old["robomimic_square_tree_exits.py"] = PRE_FLAT_SHA256
         old["robomimic_square_tree.py"] = PRE_TASK_REGISTRY_TREE_SHA256
         self.assertTrue(compatible_sources(old))
         old["k34_model.py"] = "wrong"
         self.assertFalse(compatible_sources(old))
+        pre_tail = legacy.copy()
+        pre_tail["robomimic_square_tree_exits.py"] = PRE_TAIL_EXITS_SHA256
+        pre_tail["robomimic_square_tree.py"] = PRE_TAIL_TREE_SHA256
+        self.assertTrue(compatible_sources(pre_tail))
+        pre_tail["robomimic_square_tree.py"] = PRE_TASK_REGISTRY_TREE_SHA256
+        self.assertFalse(compatible_sources(pre_tail))
         for mode in k26_model.MODES:
             model = k34_model.build(torch)["make"](mode,k26_model.fake_bar(torch),-np.ones(6),np.ones(6),seed=101)
             model.attach_exits()

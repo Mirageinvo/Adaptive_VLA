@@ -56,7 +56,7 @@ def make_labels(codec, path, windows, embodiment, out):
     spec = windows.spec
 
     def encode(demos, keys):
-        actions, valid = zip(*(bar_action_window(demos[demo]["actions"], step, spec.horizon)
+        actions, valid = zip(*(bar_action_window(demos[demo]["actions"], step, spec.horizon, dimension=spec.action_dim)
                                for _, demo, step in keys))
         values, mask = np.stack(actions), np.stack(valid)
         padding = {"padding_mask": mask} if not mask.all() else {}
@@ -483,8 +483,6 @@ def main():
     args.manifest = args.manifest or reports / "full_dataset.json"
     args.out = args.out or root / f"bar_{args.task}_pilot"
     args.profile = "v100"
-    if args.task == "transport":
-        parser.error("Two-arm Transport is available for visual conversion and the joint codec. The BAR observation interface is still single-arm.")
     if args.include_tail_windows and args.task != "lift":
         parser.error("The padded training-tail ablation is currently defined for Lift")
     if args.task != "can" and args.vlm_reference is None:

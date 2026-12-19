@@ -13,10 +13,11 @@ case "$task" in
   tool_hang) dev_seeds=61000; confirm_seeds=62000 ;;
   lift) dev_seeds=63000; confirm_seeds=64000 ;;
   transport)
-    case "$stage" in
-      mini|prepare|codec|codec20|codec40) ;;
-      *) echo "Transport currently supports conversion and the joint 14-channel codec" >&2; exit 2 ;;
-    esac ;;
+    dev_seeds=65000; confirm_seeds=66000
+    if [[ $stage =~ ^(heads|exits|confirm)$ && $arm != tree ]]; then
+      echo "Use the tree arm for Transport $stage" >&2
+      exit 2
+    fi ;;
   *) exit 2 ;;
 esac
 data=data/robomimic/${task}_ph_v15

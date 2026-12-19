@@ -51,8 +51,25 @@ Lift BAR reached 16k with 0/32 at all four dev checkpoints. The recorded-window 
 
 Complete H20 windows retain 5,220 of the 8,640 Lift train frames. First grasp occurs outside those starts in all 180 training demonstrations, and outside an H8-only start in 93 of them. In twelve failed dev reruns, all reached within 5 cm of the cube and none made a grasp. The `bar-tail` stage continues the same exact BAR 16k for 4,000 updates in each arm with matched optimizer settings and dev32. One arm uses the original complete windows, and the other adds padded training tails with the codec's mask. Both retain the original validation windows. Pass the exact original `BAR_CHECKPOINT` and `CODEC_RUN`.
 
+K-26 reconstructs the exact window set of its BAR parent. K-26 and every K-34 training exit apply the real-command mask to motion and gripper losses. New Lift rollouts save the first grasp step and maximum cube rise per scene. Reports produced before this instrumentation can be repeated at the same checkpoint and seeds in a separate file to recover the phase metrics.
+
 The robomimic_measurements.py runner writes the frozen plan, episode and comparison tables, a Markdown summary, and optional figures. Supply timing with the same checkpoint SHA and exit depth to add a latency row. For long jobs estimate training ETA from steady-state updates per second and report rollout time separately using observed seconds per episode.
 
 ## Transport
 
-The pinned PH source has 200 demonstrations, with a 180/20 split and up to 714 actions per trajectory. Full recorded-action replay passed 20/20, and one demonstration first succeeded at step 703. On aicenter3, the agent and two wrist views at 224×224 and the proprioception of both Panda robots matched across fresh environments on 12 saved states. Channel 0 moved only robot0 and channel 7 moved only robot1 in the input probe. Use `run_robomimic_ph.sh transport mini OUT` to prepare the visual pilot and signed replay report in the standard paths. The codec stage selects the joint 14-channel RVQ with a single 48-token action sequence and two independent grippers. A small CPU smoke on recorded commands passed two updates, masked encoding and bitwise save/load. The Transport BAR observation path and K-26/K-34 readouts still require two-arm support.
+The pinned PH source has 200 demonstrations, with a 180/20 split and up to 714 actions per trajectory. Full recorded-action replay passed 20/20, and one demonstration first succeeded at step 703. On aicenter3, the agent and two wrist views at 224×224 and the proprioception of both Panda robots matched across fresh environments on 12 saved states. Channel 0 moved only robot0 and channel 7 moved only robot1 in the input probe. Use `run_robomimic_ph.sh transport mini OUT` to prepare the visual pilot and signed replay report in the standard paths. The codec stage selects the joint 14-channel RVQ with a single 48-token action sequence and two independent grippers. A small CPU smoke on recorded commands passed two updates, masked encoding and bitwise save/load.
+
+BAR uses the three cameras and both arms' proprioception in training and rollout. One K-26/K-34 tree generates 12 motion commands and two independent gripper signals per step, packed in the simulator's robot0 then robot1 order. The policy predicts 20 commands and executes eight before replanning. CPU checks cover input ordering, all three tree exits, packing and the grasp-loss gradients. Before a long BAR run, verify one real GPU training update, checkpoint reload and closed-loop rollout with the admitted codec. Use the normal `bar` stage and specify `tree` for `heads`, `exits` and `confirm`. Transport dev starts at 65000 and confirm starts at 66000.
+
+## Launches on 19 December 2026
+
+| Cluster | Job | Start or queue record |
+|---|---|---|
+| aicenter1 A100 0 | Square confirm, BAR 16k and 32k, four K-26 and four K-34 policies | `data/robomimic/square_ph_v15/square_confirm_two_seeds_60000/plan.json` |
+| aicenter1 A100 1 | SmolVLA A100 reference export, then Lift Complete and Padded | `logs/smolvla/early24_reference_and_lift.log` |
+| cds2 V100 1 | Seven SmolVLA timing series, then Square BAR 32k latency | `logs/smolvla/early24_v100_timing.log`, `logs/smolvla/square_bar32_after_early24.log` |
+| aicenter1 A100 1 | SmolVLA confirm300 after the V100 timing audit and freeze | `logs/smolvla/early24_host_handoff_confirm.log` |
+| ccmplanner V100 0 | Can BAR 28k on seeds 57000–57255, paired against Tree at +36k for both training seeds | `data/robomimic/can_ph_v15/can_bar28_fresh256_s57000/launch.log` |
+| aicenter3 H100 5 | Transport mini and joint ActionCodec 8k, then validation replay and disk check for CPU conversion | `data/robomimic/transport_ph_v15/ph5_joint14_s0/launch.log` |
+
+The launch revision was `441551f`. Square freeze passed before opening the 256-scene bank. SmolVLA exported seven reference reports including `early24`, and all seven file digests matched on cds2. The Transport raw validation replay passed 20/20. The Lift rollout phase metrics and Transport BAR and Tree changes belong to the subsequent revision.

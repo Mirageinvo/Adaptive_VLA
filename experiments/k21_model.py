@@ -71,16 +71,23 @@ def repeat_kv(x, n):
 
 
 def state11(state8, mean=None, std=None):
-    """[N, 8] (pos 3, axis-angle 3, пальцы 2) -> [N, 11]; нормировка
-    позиции и пальцев по train."""
+    """Convert each arm's xyz, axis-angle and two fingers to xyz, 6D rotation and fingers."""
     import k16_models as km
     s = np.asarray(state8, np.float64)
+    if s.ndim != 2 or s.shape[1] not in (8, 16):
+        raise ValueError("Expected eight proprioception values per arm")
+    count, width = s.shape
+    s = s.reshape(-1, 8)
     R = km.aa_to_mat_np(s[:, 3:6])
-    x = np.concatenate([s[:, :3], km.mat_to_6d_np(R), s[:, 6:8]], 1)
+    x = np.concatenate([s[:, :3], km.mat_to_6d_np(R), s[:, 6:8]], 1).reshape(count, STATE_DIM * (width // 8))
     if mean is not None:
-        idx = [0, 1, 2, 9, 10]
+        idx = state_normalization_indices(width // 8)
         x[:, idx] = (x[:, idx] - np.asarray(mean)) / np.asarray(std)
     return x.astype(np.float32)
+
+
+def state_normalization_indices(arms):
+    return [STATE_DIM * arm + axis for arm in range(arms) for axis in (0, 1, 2, 9, 10)]
 
 
 def build(torch):
@@ -165,11 +172,13 @@ def build(torch):
             gs = torch.Generator().manual_seed(seed * 100003 + 11)
             self.slot = nn.Parameter(torch.randn(1, n0, self.H, generator=gs)
                                      * 0.02)
-            self.state_proj = nn.Linear(STATE_DIM, self.H)
+            self.arms = len(L) // 6
+            state_width = STATE_DIM * self.arms
+            self.state_proj = nn.Linear(state_width, self.H)
             gp = torch.Generator().manual_seed(seed * 100003 + 21)
             with torch.no_grad():
                 self.state_proj.weight.copy_(torch.randn(
-                    self.H, STATE_DIM, generator=gp) * 0.02)
+                    self.H, state_width, generator=gp) * 0.02)
                 self.state_proj.bias.zero_()
             if mode != "flat24":
                 self.dur = T["Head"](self.H)
@@ -189,13 +198,20 @@ def build(torch):
             reinit_linears(self.readout, torch.Generator().manual_seed(
                 seed * 100003 + 31))
             self.T = T
-            sm = np.zeros(5) if state_mean is None else state_mean
-            ss = np.ones(5) if state_std is None else state_std
+            self.state_indices = state_normalization_indices(self.arms)
+            sm = np.zeros(len(self.state_indices)) if state_mean is None else state_mean
+            ss = np.ones(len(self.state_indices)) if state_std is None else state_std
             self.register_buffer("state_mean", torch.as_tensor(
                 np.asarray(sm, np.float32)))
             self.register_buffer("state_std", torch.as_tensor(
                 np.asarray(ss, np.float32)))
             self.counters = None
+
+        def normalize_state(self, state, device):
+            st = torch.as_tensor(state, device=device, dtype=torch.float32).clone()
+            idx = self.state_indices
+            st[:, idx] = (st[:, idx] - self.state_mean) / self.state_std
+            return st
 
         # --- группы параметров -------------------------------------------------
         def groups(self):
@@ -304,10 +320,7 @@ def build(torch):
                 pixel_values=None, pixel_attention_mask=None,
                 image_hidden_states=img)
             B, V = hv.shape[0], hv.shape[1]
-            st = torch.as_tensor(state, device=dev, dtype=torch.float32)
-            idx = [0, 1, 2, 9, 10]
-            st = st.clone()
-            st[:, idx] = (st[:, idx] - self.state_mean) / self.state_std
+            st = self.normalize_state(state, dev)
             ha = (self.q0 + self.slot).expand(B, -1, -1) + \
                 self.state_proj(st)[:, None]
             stages = STAGES_FLAT if self.mode == "flat24" else STAGES_TREE
@@ -376,12 +389,21 @@ def loss_fn(torch, out, target, valid=None, grip_w=0.1):
     nv = v.sum(1)
     if (nv == 0).any():
         raise SystemExit("строка без действительных позиций")
-    l1 = ((out["arm"] - target[..., :6]).abs().mean(-1) * v).sum(1) / nv
-    gt = (target[..., 6] > 0).float()
-    keep = v * (target[..., 6] != 0).float()
+    if target.shape[-1] == 7:
+        arm, grip = target[..., :6], target[..., 6]
+        grip_valid = v
+    elif target.shape[-1] == 14:
+        arm = target[..., [*range(6), *range(7, 13)]]
+        grip = target[..., [6, 13]]
+        grip_valid = v[..., None]
+    else:
+        raise ValueError("Expected seven commands per arm")
+    l1 = ((out["arm"] - arm).abs().mean(-1) * v).sum(1) / nv
+    gt = (grip > 0).float()
+    keep = grip_valid * (grip != 0).float()
     bce = F.binary_cross_entropy_with_logits(out["grip_logit"], gt,
                                              reduction="none")
-    bce = (bce * keep).sum(1) / keep.sum(1).clamp_min(1)
+    bce = (bce * keep).flatten(1).sum(1) / keep.flatten(1).sum(1).clamp_min(1)
     return l1 + grip_w * bce, l1, bce
 
 

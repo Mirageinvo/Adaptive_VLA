@@ -11,7 +11,7 @@ import numpy as np
 import k21_model
 import k26_model
 from robomimic_tasks import TASKS, task_paths
-from robomimic_actions import DEFAULT_ACTION_SPEC, DIM, EXECUTE, HORIZON, action_spec, simulator_actions
+from robomimic_actions import CODEC_SPECS, DEFAULT_ACTION_SPEC, DIM, EXECUTE, HORIZON, action_spec, simulator_actions
 from robomimic_bar_fitcheck import (
     DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, Windows, bar_inputs,
 )
@@ -23,6 +23,14 @@ from robomimic_can_replay import FULL, SQUARE_ROOT, lock_output, sha256, write_j
 
 
 MODEL_SOURCES = ("k26_model.py", "k26_attention.py", "k22_model.py", "k21_model.py", "k21_tree.py", "k16_models.py")
+SINGLE_ARM_MODEL_HASHES = dict(zip(MODEL_SOURCES, (
+    "9774ce850ea9bc7de292c34613a4c44926d2bfe3a31080e595e836b910203cb4",
+    "3d7db6cc229af5d5c039b3a1edeaeaf004940bfa575db9ab99d7edf9ca7880cc",
+    "421c2792f09875a933c9fc93800369dca336d446a23f19ba8ecfa02f0338d829",
+    "cbe3bf21a83b1786df4c485fd3966ace2be63c5c037378af72339cf5846b9619",
+    "a96657d63d281708a3b65e498de384ca3642d86400b76cc022fe58bd80419152",
+    "5fa533e127d7f056149ff61b376b6928f7b74cd1befe7890876c33d95c68d7c6",
+), strict=True))
 DATASETS = {task: task_paths(task)[0] / "full_image.hdf5" for task in TASKS}
 
 
@@ -30,14 +38,18 @@ def build_policy(args, base, mode, seed, *, model_builder=k26_model.build, polic
     import torch
 
     parent, weights = checked_bar_run(base)
-    if parent.get("task") not in DATASETS or action_spec(parent) != DEFAULT_ACTION_SPEC:
-        raise SystemExit("Expected a supported single-arm BAR checkpoint with a 20-command horizon and a three-block codec")
+    task = parent.get("task")
+    spec = action_spec(parent)
+    expected = CODEC_SPECS["rvq20_two_arm"] if task == "transport" else DEFAULT_ACTION_SPEC
+    if task not in DATASETS or spec != expected or (task == "transport" and mode != "parents_attn24"):
+        raise SystemExit("Expected a supported BAR checkpoint and tree mode for its action codec")
     bar, processor, _, device, dtype = load_bar_models(args, parent, weights)
     lora = [p for p in bar.vlm.text_model.parameters() if p.requires_grad]
-    keep = [0, 1, 2, 6, 7]
+    keep = [8 * arm + axis for arm in range(len(spec.grippers)) for axis in (0, 1, 2, 6, 7)]
     shift = np.asarray(parent["state_center"], dtype=np.float32)[keep]
     scale = np.asarray(parent["state_scale"], dtype=np.float32)[keep]
-    model = model_builder(torch)["make"](mode, bar, -np.ones(6), np.ones(6), shift, scale,
+    bounds = np.ones(len(spec.arm_axes))
+    model = model_builder(torch)["make"](mode, bar, -bounds, bounds, shift, scale,
                                         lora=False, checkpoint=True, seed=seed).to(device)
     for param in lora:
         param.requires_grad_(True)
@@ -46,7 +58,10 @@ def build_policy(args, base, mode, seed, *, model_builder=k26_model.build, polic
 
 class TreePolicy(ChunkPolicy):
     def rollout_metadata(self):
-        return dict(policy_mode=self.model.mode, action_output="continuous_actions", plan_horizon=HORIZON)
+        meta = dict(policy_mode=self.model.mode, action_output="continuous_actions", plan_horizon=HORIZON)
+        if self.spec.action_dim != DIM:
+            meta["action_spec"] = self.spec.as_dict()
+        return meta
 
     def forward(self, inputs, state):
         import torch
@@ -66,28 +81,38 @@ class TreePolicy(ChunkPolicy):
         if problems:
             raise RuntimeError(f"Invalid action head execution counts: {problems}")
         arm, logits = output["arm"], output["grip_logit"]
-        if arm.shape != (1, HORIZON, DIM - 1) or logits.shape != (1, HORIZON):
+        axes, grippers = self.spec.arm_axes, self.spec.grippers
+        grip_shape = (1, HORIZON) if len(grippers) == 1 else (1, HORIZON, len(grippers))
+        if arm.shape != (1, HORIZON, len(axes)) or logits.shape != grip_shape:
             raise RuntimeError("The action head returned an invalid action shape")
         if not torch.isfinite(logits).all():
             raise FloatingPointError("Nonfinite gripper logits")
         grip = torch.where(logits > 0, 1.0, -1.0).float()
-        return simulator_actions(torch.cat((arm.float(), grip[..., None]), -1)[0].cpu().numpy())
+        packed = torch.empty((HORIZON, self.spec.action_dim), device=arm.device, dtype=torch.float32)
+        packed[:, axes] = arm[0].float()
+        packed[:, grippers] = grip.reshape(HORIZON, len(grippers))
+        return simulator_actions(packed.cpu().numpy(), dimension=self.spec.action_dim)
 
 
-def window_inputs(policy, windows, split, index):
+def window_inputs(policy, windows, split, index, *, include_valid=False):
     import torch
 
-    actions, prompts, images, states = windows.batch([windows.splits[split][index]], include_state=True)
+    actions, prompts, images, states, *masks = windows.batch(
+        [windows.splits[split][index]], include_state=True, include_valid=include_valid,
+    )
     inputs = bar_inputs(policy.processor, prompts, images, policy.device, policy.dtype)
-    return inputs, states, torch.as_tensor(actions, device=policy.device)
+    target = torch.as_tensor(actions, device=policy.device)
+    if include_valid:
+        return inputs, states, target, torch.as_tensor(masks[0], device=policy.device)
+    return inputs, states, target
 
 
 def batch_loss(policy, windows, split, index):
     import torch
 
-    inputs, states, target = window_inputs(policy, windows, split, index)
+    inputs, states, target, valid = window_inputs(policy, windows, split, index, include_valid=True)
     output = policy.forward(inputs, states)
-    loss = k21_model.loss_fn(torch, output, target)[0].mean()
+    loss = k21_model.loss_fn(torch, output, target, valid)[0].mean()
     if not torch.isfinite(loss):
         raise FloatingPointError("Nonfinite action head training loss")
     return loss
@@ -112,7 +137,7 @@ def rollout_bank(parent, reference, seed_start, count):
             or len({row["state_sha256"] for row in rows}) != len(rows)
             or plan["horizon"] != horizon or plan.get("plan_horizon", HORIZON) != HORIZON
             or plan.get("execute", EXECUTE) != EXECUTE
-            or plan.get("temporal_ensemble", False) or action_spec(plan) != DEFAULT_ACTION_SPEC
+            or plan.get("temporal_ensemble", False) or action_spec(plan) != action_spec(parent)
             or plan["simulator_versions"] != versions):
         raise SystemExit(f"{reference}: expected a completed comparable rollout")
     bank = [dict(seed=row["seed"], state_sha256=row["state_sha256"]) for row in rows[:count]]
@@ -148,7 +173,9 @@ def matched_windows(parent, dataset):
     windows = Windows({task: dataset or DATASETS[task]}, parent["seed"],
                       orientation_encoding=parent.get("orientation_encoding", DEFAULT_ORIENTATION_ENCODING),
                       state_prompt_format=parent.get("state_prompt_format", DEFAULT_STATE_PROMPT_FORMAT),
-                      window_horizon=parent.get("window_horizon", HORIZON))
+                      spec=action_spec(parent),
+                      window_horizon=parent.get("window_horizon", HORIZON),
+                      include_tail_windows=parent.get("include_tail_windows", False))
     counts = {name: len(rows) for name, rows in windows.splits.items()}
     if (windows.digests[task] != parent["dataset_sha256"]
             or windows.episode_splits[task] != parent["episode_splits"] or counts != parent["window_counts"]
@@ -185,7 +212,8 @@ def train(args):
                   dataset_sha256=parent["dataset_sha256"], seeds=None if bank_info is None else [x["seed"] for x in bank_info[0]],
                   seed=args.seed, steps=args.steps, lr=args.lr, accumulation=args.accumulate, weights="tree_weights.pt",
                   model_sha256=model_hashes(), trainable_parameters=sum(p.numel() for p in params),
-                  window_counts=counts, valid_windows=[windows.splits["valid"][i] for i in valid],
+                  window_counts=counts, include_tail_windows=parent.get("include_tail_windows", False),
+                  valid_windows=[windows.splits["valid"][i] for i in valid],
                   dtype=str(policy.dtype), evaluations=[])
     write_json(manifest, report)
     print(f"{task.capitalize()} {args.mode}: {report['trainable_parameters']:,} trainable parameters", flush=True)
@@ -254,7 +282,10 @@ def checked_tree_run(run):
     snapshot = json.loads(manifest.read_text(encoding="utf-8"))
     base = Path(snapshot["base_run"])
     weights = run / snapshot["weights"]
-    if (snapshot["status"] != "completed" or snapshot["model_sha256"] != model_hashes()
+    source_task = json.loads((base / "train.json").read_text(encoding="utf-8")).get("task")
+    hashes = snapshot["model_sha256"]
+    compatible = hashes == model_hashes() or (source_task != "transport" and hashes == SINGLE_ARM_MODEL_HASHES)
+    if (snapshot["status"] != "completed" or not compatible
             or sha256(base / "train.json") != snapshot["base_train_sha256"]
             or sha256(weights) != snapshot["weights_sha256"]):
         raise SystemExit("Action head checkpoint, parent or model sources have changed")

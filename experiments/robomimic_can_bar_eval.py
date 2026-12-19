@@ -12,11 +12,11 @@ import time
 
 import numpy as np
 
-from robomimic_tasks import TASKS, camera_keys, task_from_env
-from robomimic_actions import DEFAULT_ACTION_SPEC, DIM, EXECUTE, action_spec, check_codec_spec
+from robomimic_tasks import TASKS, camera_keys, proprio_keys, task_from_env
+from robomimic_actions import DEFAULT_ACTION_SPEC, EXECUTE, action_spec, check_codec_spec
 from robomimic_bar_fitcheck import (
     CODEC, DEFAULT_ORIENTATION_ENCODING, DEFAULT_STATE_PROMPT_FORMAT, POSITION_OFFSET, bar_inputs, bar_model,
-    bar_processor, bar_prompt, checked_tokens, decoded_actions, proprioception, runtime, snapshot_file_hashes,
+    bar_processor, bar_prompt, checked_tokens, decoded_actions, observation_state, runtime, snapshot_file_hashes,
 )
 from robomimic_can_bc_eval import read_report, rollout, seeded_scene
 from robomimic_can_codec_eval import codec_weight_hashes
@@ -54,7 +54,7 @@ class ChunkPolicy:
             from PIL import Image
 
             start = time.perf_counter()
-            state = proprioception(*(ob[key] for key in PROPRIO), orientation_encoding=self.orientation_encoding)
+            state = observation_state(self.task, ob, self.orientation_encoding)
             frames = [np.asarray(ob[key]) for key in camera_keys(self.task)]
             if any(frame.shape != (self.image_size, self.image_size, 3) or frame.dtype != np.uint8 for frame in frames):
                 raise ValueError("BAR expects raw RGB frames in the same format as the training HDF5")
@@ -82,13 +82,14 @@ class ChunkPolicy:
         while self.previous_plans and self.previous_plans[0][0] + len(self.previous_plans[0][1]) <= self.step:
             self.previous_plans.popleft()
         prefix = actions[:self.execute].copy()
+        axes = self.spec.arm_axes
         counts = np.ones(self.execute, dtype=prefix.dtype)
         for start, plan in self.previous_plans:
             offset = self.step - start
             overlap = min(self.execute, len(plan) - offset)
-            prefix[:overlap, :6] += plan[offset:offset + overlap, :6]
+            prefix[:overlap, axes] += plan[offset:offset + overlap, axes]
             counts[:overlap] += 1
-        prefix[:, :6] /= counts[:, None]
+        prefix[:, axes] /= counts[:, None]
         self.previous_plans.append((self.step, actions))
         return prefix
 
@@ -158,8 +159,9 @@ def checked_bar_run(run, *, vlm_snapshot=None, codec_snapshot=None):
     train = json.loads(train_path.read_text(encoding="utf-8"))
     if train.get("status") != "completed":
         raise SystemExit(f"{train_path}: BAR training is incomplete")
-    if action_spec(train).action_dim != DIM or TASKS[train.get("task", "can")].action_dim != DIM:
-        raise SystemExit(f"{train_path}: BAR rollout currently requires a single arm")
+    task = train.get("task", "can")
+    if task not in TASKS or action_spec(train).action_dim != TASKS[task].action_dim:
+        raise SystemExit(f"{train_path}: BAR action width does not match the task")
     weights = run / train["best"]["weights"]
     vlm_path = vlm_snapshot if vlm_snapshot is not None else Path(train["vlm"]["snapshot"])
     codec_path = codec_snapshot if codec_snapshot is not None else Path(train["codec"]["snapshot"])
@@ -203,7 +205,7 @@ def evaluation_plan(bank, horizon, device, gpu, weights_sha, train_path, bc_sha,
                 simulator_versions=simulator_versions)
 
 
-def observation_fingerprint(observation, cameras):
+def observation_fingerprint(observation, cameras, proprio=PROPRIO):
     def digest(keys):
         value = hashlib.sha256()
         for key in keys:
@@ -212,14 +214,40 @@ def observation_fingerprint(observation, cameras):
             value.update(array.tobytes())
         return value.hexdigest()
 
-    return dict(rgb_sha256=digest(cameras), proprio_sha256=digest(PROPRIO))
+    return dict(rgb_sha256=digest(cameras), proprio_sha256=digest(proprio))
+
+
+class LiftProgress:
+    def __init__(self, env):
+        self.task = env.base_env
+        self.initial_height = self.cube_height()
+        self.max_height = self.initial_height
+        self.first_grasp_step = None
+
+    def cube_height(self):
+        return float(self.task.sim.data.body_xpos[self.task.cube_body_id, 2])
+
+    def step(self, index):
+        self.max_height = max(self.max_height, self.cube_height())
+        if self.first_grasp_step is None and self.task._check_grasp(
+            gripper=self.task.robots[0].gripper, object_geoms=self.task.cube,
+        ):
+            self.first_grasp_step = index
+
+    def summary(self):
+        table_height = float(self.task.model.mujoco_arena.table_offset[2])
+        return dict(first_grasp_step=self.first_grasp_step,
+                    max_cube_rise_m=self.max_height - self.initial_height,
+                    max_cube_height_above_table_m=self.max_height - table_height)
 
 
 def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     from robomimic.utils import env_utils, obs_utils
 
-    cameras = camera_keys(task_from_env(env_metadata))
-    obs_utils.initialize_obs_modality_mapping_from_dict({"low_dim": list(PROPRIO), "rgb": list(cameras)})
+    task = task_from_env(env_metadata)
+    cameras = camera_keys(task)
+    proprio = proprio_keys(task)
+    obs_utils.initialize_obs_modality_mapping_from_dict({"low_dim": list(proprio), "rgb": list(cameras)})
 
     def make_env():
         env = env_utils.create_env_from_metadata(env_meta=env_metadata, render=False,
@@ -246,8 +274,13 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
                 raise RuntimeError(f"Seed {seed} does not reproduce the stored BC initial state")
             if signature in signatures:
                 raise RuntimeError(f"Seed {seed} duplicated an earlier initial physics state")
-            observation = observation_fingerprint(obs, cameras)
-            result = rollout(policy, env, obs, plan["horizon"])
+            observation = observation_fingerprint(obs, cameras, proprio)
+            if task == "lift":
+                progress = LiftProgress(env)
+                result = rollout(policy, env, obs, plan["horizon"], after_step=progress.step)
+                result["lift_progress"] = progress.summary()
+            else:
+                result = rollout(policy, env, obs, plan["horizon"])
         signatures.add(signature)
         episode = dict(seed=seed, state_sha256=signature, chunk_ms=policy.chunk_ms,
                        first_success_step=result["steps"] if result["success"] else None,
@@ -264,7 +297,14 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     report.update(status="completed", successes=successes, success_rate=successes / len(bank),
                   model_calls=len(latency),
                   chunk_ms_p50=float(np.median(latency)), chunk_ms_p95=float(np.percentile(latency, 95)))
-    if task_from_env(env_metadata) == "tool_hang" and plan["horizon"] == 800:
+    if task == "lift" and all("lift_progress" in row for row in rows):
+        phases = [row["lift_progress"] for row in rows]
+        report["lift_progress"] = dict(
+            grasped_episodes=sum(p["first_grasp_step"] is not None for p in phases),
+            median_max_cube_rise_m=float(np.median([p["max_cube_rise_m"] for p in phases])),
+            max_cube_rise_m=max(p["max_cube_rise_m"] for p in phases),
+        )
+    if task == "tool_hang" and plan["horizon"] == 800:
         by_horizon = {limit: sum(row["success"] and row["steps"] <= limit for row in rows) for limit in (700, 800)}
         report["success_by_horizon"] = {limit: dict(successes=count, success_rate=count / len(bank))
                                         for limit, count in by_horizon.items()}

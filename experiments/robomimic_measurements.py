@@ -8,7 +8,7 @@ from pathlib import Path
 import numpy as np
 
 from k34_model import ARCH as EXIT_ARCHITECTURES
-from robomimic_actions import EXECUTE, HORIZON, action_spec
+from robomimic_actions import DIM, EXECUTE, HORIZON, action_spec
 from robomimic_can_replay import sha256, write_json
 from robomimic_tasks import TASKS, camera_keys, task_from_env
 
@@ -78,10 +78,13 @@ def checkpoint(path, manifest=None):
 def policy_contract(plan):
     spec = action_spec(plan)
     mode = plan.get("policy_mode", "fullbar")
-    return dict(architecture=plan.get("architecture", "fullbar" if mode == "fullbar" else "k26"),
-                policy_mode=mode, exit_depth=plan.get("exit_depth"), execute=plan.get("execute", spec.execute),
-                plan_horizon=plan.get("plan_horizon", spec.horizon),
-                temporal_ensemble=plan.get("temporal_ensemble", False))
+    contract = dict(architecture=plan.get("architecture", "fullbar" if mode == "fullbar" else "k26"),
+                    policy_mode=mode, exit_depth=plan.get("exit_depth"), execute=plan.get("execute", spec.execute),
+                    plan_horizon=plan.get("plan_horizon", spec.horizon),
+                    temporal_ensemble=plan.get("temporal_ensemble", False))
+    if spec.action_dim != DIM:
+        contract["action_dim"] = spec.action_dim
+    return contract
 
 
 def freeze_arm(path, exit_depth):
@@ -307,6 +310,11 @@ def analyze(args):
                    train_sha256=p["train_sha256"], weights_sha256=weights)
         if label in times:
             row.update(timing(times[label], weights, row["depth"]))
+        if all("lift_progress" in episode for episode in rows):
+            phases = [episode["lift_progress"] for episode in rows]
+            row.update(grasped_episodes=sum(v["first_grasp_step"] is not None for v in phases),
+                       median_max_cube_rise_m=float(np.median([v["max_cube_rise_m"] for v in phases])),
+                       max_cube_rise_m=max(v["max_cube_rise_m"] for v in phases))
         if entry.get("task") == "tool_hang" and p["horizon"] == 800:
             at700[label] = np.array([bool(e["success"]) and e["steps"] <= 700 for e in rows], dtype=int)
             row.update(successes_at_700=int(at700[label].sum()), sr_at_700=100 * float(at700[label].mean()))
@@ -367,6 +375,12 @@ def analyze(args):
         lines.extend(("", "| Tool Hang policy | SR@700 | SR@800 |", "|---|---:|---:|"))
         lines.extend(f'| {r["arm"]} | {r["sr_at_700"]:.2f}% | {r["sr"]:.2f}% |'
                      for r in inventory if r["arm"] in at700)
+    if any("grasped_episodes" in r for r in inventory):
+        lines.extend(("", "| Lift policy | Grasped episodes | Median max rise (m) | Max rise (m) |",
+                      "|---|---:|---:|---:|"))
+        lines.extend(f'| {r["arm"]} | {r["grasped_episodes"]}/{r["episodes"]} | '
+                     f'{r["median_max_cube_rise_m"]:.4f} | {r["max_cube_rise_m"]:.4f} |'
+                     for r in inventory if "grasped_episodes" in r)
     lines.extend(("", "| Contrast | ΔSR (pp) | 95% paired CI | W/L |", "|---|---:|---:|---:|"))
     lines.extend(f'| {r["contrast"]} | {r["delta_pp"]:+.2f} | [{r["ci95_pp"][0]:+.2f}, '
                  f'{r["ci95_pp"][1]:+.2f}] | {r["wins"]}/{r["losses"]} |' for r in pairs)

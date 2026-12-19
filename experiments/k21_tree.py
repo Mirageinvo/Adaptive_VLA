@@ -119,9 +119,13 @@ def build(torch):
         def __init__(self, H, L, U, hidden=128):
             super().__init__()
             self.ln = nn.LayerNorm(H)
+            self.motion_width = len(L)
+            if self.motion_width not in (6, 12) or len(U) != self.motion_width:
+                raise ValueError("Readout expects six movement commands per arm")
+            self.arms = self.motion_width // 6
             self.mlp = nn.Sequential(nn.Linear(H + 2 * PHI, hidden),
                                      nn.GELU(), nn.Linear(hidden, hidden),
-                                     nn.GELU(), nn.Linear(hidden, 7))
+                                     nn.GELU(), nn.Linear(hidden, self.motion_width + self.arms))
             self.register_buffer("L", torch.as_tensor(np.asarray(L,
                                                                  np.float32)))
             self.register_buffer("U", torch.as_tensor(np.asarray(U,
@@ -138,11 +142,12 @@ def build(torch):
             hf = self.ln(h_leaf.float())[:, :, None].expand(B, n, T, H)
             gx = phi(x / T)[None, None].expand(B, n, T, PHI)
             inp = torch.cat([hf, phi(lt), gx], -1)
-            y_leaf = self.mlp(inp)                             # [B, n, 20, 7]
+            y_leaf = self.mlp(inp)
             y = torch.einsum("btn,bntc->btc", w.float(), y_leaf)
             mid, half = (self.U + self.L) / 2, (self.U - self.L) / 2
-            arm = mid + half * torch.tanh(y[..., :6] / half)
-            return dict(y=y, arm=arm, grip_logit=y[..., 6])
+            arm = mid + half * torch.tanh(y[..., :self.motion_width] / half)
+            grip = y[..., self.motion_width] if self.arms == 1 else y[..., self.motion_width:]
+            return dict(y=y, arm=arm, grip_logit=grip)
 
     return dict(phi=phi, root=root, split=split, root_weights=root_weights,
                 split_weights=split_weights, Expand=Expand, Head=Head,

@@ -140,10 +140,7 @@ def build(torch):
             if on:
                 bank = self._bank(batch, hv)
                 cnt["kv"] += 1
-            st = torch.as_tensor(state, device=dev, dtype=torch.float32)
-            st = st.clone()
-            idx = [0, 1, 2, 9, 10]
-            st[:, idx] = (st[:, idx] - self.state_mean) / self.state_std
+            st = self.normalize_state(state, dev)
             ha = (self.q0 + self.slot).expand(B, -1, -1) + \
                 self.state_proj(st)[:, None]
             stages = k22.STAGES if hier else km.STAGES_FLAT

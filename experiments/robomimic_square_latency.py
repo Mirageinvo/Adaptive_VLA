@@ -9,10 +9,10 @@ from time import perf_counter_ns
 
 import numpy as np
 
-from robomimic_tasks import camera_keys
+from robomimic_tasks import camera_keys, proprio_keys
 from robomimic_actions import DEFAULT_ACTION_SPEC, EXECUTE, HORIZON, action_spec
 from robomimic_can_bar_eval import ChunkPolicy, checked_bar_run, load_bar_models
-from robomimic_can_replay import PROPRIO, SQUARE_ROOT, TASK_ENVS, lock_output, sha256, source_metadata, write_json
+from robomimic_can_replay import SQUARE_ROOT, TASK_ENVS, lock_output, sha256, source_metadata, write_json
 from robomimic_square_tree import checked_tree_run, load_tree_policy
 
 
@@ -75,7 +75,7 @@ def observation_bank(dataset, base):
     demos = base["episode_splits"]["valid"]
     if len(demos) != 20 or len(set(demos)) != 20:
         raise SystemExit("Expected 20 distinct validation demonstrations")
-    keys = (*PROPRIO, *camera_keys(task))
+    keys = (*proprio_keys(task), *camera_keys(task))
     bank = []
     with h5py.File(dataset, "r") as source:
         source_metadata(source, task)
