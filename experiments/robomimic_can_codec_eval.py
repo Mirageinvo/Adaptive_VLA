@@ -44,12 +44,23 @@ def reconstruct(codec, actions, embodiment, *, clip=True, spec=DEFAULT_ACTION_SP
     return decoded[:, :spec.execute][valid[:, :spec.execute]]
 
 
-def hybrid_commands(recorded, decoded):
-    decoded_arm = recorded.copy()
-    decoded_arm[:, :6] = decoded[:, :6]
-    decoded_gripper = recorded.copy()
-    decoded_gripper[:, 6] = decoded[:, 6]
-    return dict(decoded_arm=decoded_arm, decoded_gripper=decoded_gripper)
+def hybrid_commands(recorded, decoded, spec=DEFAULT_ACTION_SPEC):
+    if recorded.shape != decoded.shape or recorded.shape[-1] != spec.action_dim:
+        raise ValueError("Hybrid replay requires aligned actions of the codec width")
+    if len(spec.grippers) == 1:
+        channels = dict(decoded_arm=spec.arm_axes, decoded_gripper=spec.grippers)
+    else:
+        channels = dict(decoded_robot0=tuple(range(spec.grippers[0] + 1)),
+                        decoded_robot1=tuple(range(spec.grippers[0] + 1, spec.action_dim)),
+                        decoded_grippers=spec.grippers,
+                        decoded_robot0_gripper=(spec.grippers[0],),
+                        decoded_robot1_gripper=(spec.grippers[1],))
+    variants = {}
+    for name, axes in channels.items():
+        values = recorded.copy()
+        values[:, axes] = decoded[:, axes]
+        variants[name] = values
+    return variants
 
 
 def arm_metrics(recorded, decoded):
@@ -283,7 +294,7 @@ def run(args):
             reconstructed = reconstruct(codec, actions, fit["embodiment"], spec=spec)
             variants = dict(raw=actions, decoded=reconstructed)
             if args.hybrids:
-                variants.update(hybrid_commands(actions, reconstructed))
+                variants.update(hybrid_commands(actions, reconstructed, spec))
             outcomes = {variant: raw_replay(env_meta, commands, states, initial, args.seed, args.state_atol)
                         for variant, commands in variants.items()}
             arm_diff = reconstructed[:, spec.arm_axes] - actions[:, spec.arm_axes]
@@ -298,7 +309,7 @@ def run(args):
     if args.codec_run is not None and args.eval_split == "valid" and len(rows) == 20:
         report["retained_at_least_16"] = summary["raw_successes"] == 20 and summary["retained_successes"] >= 16
     if args.hybrids:
-        report["hybrids"] = {name: summarize(rows, name) for name in ("decoded_arm", "decoded_gripper")}
+        report["hybrids"] = {name: summarize(rows, name) for name in variants if name not in ("raw", "decoded")}
     write_json(args.out, report)
     for name, row in report.get("hybrids", {}).items():
         print(f"{name}: {row['decoded_successes']}/{row['count']}, W/L={row['wins']}/{row['losses']}", flush=True)
@@ -318,7 +329,8 @@ def main():
     source.add_argument("--codec-run", type=Path, help="Directory of a completed Can codec training run")
     parser.add_argument("--out", type=Path, help="Override the report path for the selected mode")
     mode = parser.add_mutually_exclusive_group()
-    mode.add_argument("--hybrids", action="store_true", help="Also decode the arm and gripper separately")
+    mode.add_argument("--hybrids", action="store_true",
+                      help="Replay one reconstructed robot or gripper group at a time")
     mode.add_argument("--arm-errors", action="store_true", help="Measure arm reconstruction errors without rollouts")
     mode.add_argument("--calibrate-xyz", action="store_true", help="Fit three xyz gains on train and run paired replay")
     parser.add_argument("--eval-split", choices=("dev", "valid"), default="valid")
@@ -327,8 +339,8 @@ def main():
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--state-atol", type=float, default=1e-6)
     args = parser.parse_args()
-    if args.task == "transport" and (args.calibrate_xyz or args.arm_errors or args.hybrids):
-        parser.error("Use joint two-arm reconstruction and replay for Transport")
+    if args.task == "transport" and args.arm_errors:
+        parser.error("--arm-errors is defined for a single-arm codec. Use --hybrids for Transport.")
     root, reports = task_paths(args.task)
     args.source = args.source or root / "source/demo_v15.hdf5"
     args.source_sha256 = args.source_sha256 or TASKS[args.task].source_sha256

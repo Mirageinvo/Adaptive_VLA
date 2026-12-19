@@ -20,7 +20,8 @@ import k34_model
 import robomimic_measurements
 from robomimic_actions import CODEC_SPECS, DEFAULT_ACTION_SPEC, action_spec, padded_action_windows
 from robomimic_bar_fitcheck import DEFAULT_ORIENTATION_ENCODING, bar_action_window, bar_prompt, observation_state
-from robomimic_can_codec_eval import reconstruct
+from robomimic_can_codec_eval import hybrid_commands, reconstruct
+from robomimic_can_tail_coverage import window_coverage
 from robomimic_square_diversity import capture_live, diversity
 from robomimic_square_factorial import estimates
 from robomimic_square_tree import SINGLE_ARM_MODEL_HASHES, batch_loss, matched_windows
@@ -254,6 +255,33 @@ class Protocol(unittest.TestCase):
         np.testing.assert_array_equal(restored, commands)
         with self.assertRaisesRegex(ValueError, "seven|7 channels"):
             reconstruct(SimpleNamespace(encode=encode, decode=decode), commands, 0)
+
+    def test_can_phase_coverage_uses_post_command_observation(self):
+        self.assertTrue(window_coverage(30, 50, 20, 8)["complete_observation_start"])
+        after_last_start = window_coverage(31, 50, 20, 8)
+        self.assertFalse(after_last_start["complete_observation_start"])
+        self.assertTrue(after_last_start["action_observation_start"])
+        self.assertTrue(after_last_start["action_in_executed_prefix"])
+        self.assertTrue(window_coverage(38, 50, 20, 8)["action_in_executed_prefix"])
+        self.assertFalse(window_coverage(39, 50, 20, 8)["action_in_executed_prefix"])
+        self.assertFalse(window_coverage(50, 50, 20, 8)["observed_in_recording"])
+        self.assertFalse(window_coverage(1, 19, 20, 8)["action_in_executed_prefix"])
+
+    def test_transport_hybrids_replace_only_selected_commands(self):
+        raw = np.arange(42, dtype=float).reshape(3, 14) / 42
+        decoded = -raw - .01
+        spec = CODEC_SPECS["rvq20_two_arm"]
+        variants = hybrid_commands(raw, decoded, spec)
+        groups = dict(decoded_robot0=range(7), decoded_robot1=range(7, 14), decoded_grippers=(6, 13),
+                      decoded_robot0_gripper=(6,), decoded_robot1_gripper=(13,))
+        self.assertEqual(variants.keys(), groups.keys())
+        for name, axes in groups.items():
+            keep = [i for i in range(14) if i not in axes]
+            np.testing.assert_array_equal(variants[name][:, axes], decoded[:, axes])
+            np.testing.assert_array_equal(variants[name][:, keep], raw[:, keep])
+        one = hybrid_commands(raw[:, :7], decoded[:, :7])
+        np.testing.assert_array_equal(one["decoded_arm"][:, :6], decoded[:, :6])
+        np.testing.assert_array_equal(one["decoded_gripper"][:, 6], decoded[:, 6])
 
     def test_lift_tree_losses_inherit_and_mask_bar_training_tails(self):
         parent = dict(task="lift", seed=101, dataset_sha256="data", episode_splits={},

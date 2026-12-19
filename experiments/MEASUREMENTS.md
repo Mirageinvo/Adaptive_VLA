@@ -85,3 +85,20 @@ Lift Complete scored 0/32 at 20k and Padded scored 26/32 in the training-time de
 Transport ActionCodec reached 8k. On the 20 validation demonstrations, recorded actions succeeded in 20/20 and reconstructed actions succeeded in 1/20, below the 14/20 BAR gate. Full visual conversion completed with 93,752 steps.
 
 SmolVLA completed all seven V100 timing series. The monitor recorded no compute activity from the other CUDA context. Native FM-10 median latency varied by 3.56% across series. In the `early24` series, FM-10 p50/p95 was 302.57/308.17 ms and Tree L6, L10 and L16 were 82.67/84.25, 89.87/103.46 and 99.71/101.68 ms. Native FM-1 was 98.09/102.07 ms and adapted FM-1 at 30k was 99.07/100.91 ms in their respective series. The frozen confirm plan contains 13 distinct policies. Its first invocation stopped before the first rollout because the EGL device was missing from the environment. The restart verified the same frozen selection with `MUJOCO_EGL_DEVICE_ID=1` and entered the FM-10 evaluation on A100 1. See `logs/smolvla/early24_confirm300_egl.log`.
+
+The V100 timing used detached revision `441551f` in `~/.avla_timing_441551f_cds2`. A temporary entry point, `.timing_idle_context.py` (SHA-256 `e3a770212403b0cafbd1260b1965175dcb19096199f7c1cac05da9b9eb6f5ffc`), allowed the already present CUDA context PID 1500854 and preserved all process rows. All 552 checks across the seven timing files recorded the timing process and that context. The host profiler in `logs/smolvla/early24_v100_device1_pmon.log` recorded 2,390 rows for PID 1500854 during SmolVLA timing with zero positive SM or memory-controller activity samples. Describe the measurement as a GPU with one active timing process and an idle resident context.
+
+### Follow-up launches
+
+| Job | Checkpoint and schedule | Cluster log |
+|---|---|---|
+| Lift Tree | Exact Padded BAR 20k → K-26 +16k → K-34 warmup 500 and joint +4k | aicenter1 `logs/robomimic/lift_padded20_tree.log` |
+| Lift matched BAR | Same Padded BAR 20k → BAR +20,500, then joint 256-start evaluation with Tree | aicenter1 `logs/robomimic/lift_padded20_bar40500.log`, `lift_padded20_confirm256.log` |
+| Square matched BAR | Exact BAR 32k → +4,500 updates with new AdamW at LR 3e-5. Evaluate the final checkpoint on the existing Square confirm256 bank as a supplemental comparison. | aicenter1 `logs/robomimic/square_bar_matched36500.log` |
+| Can window coverage | CPU replay of the training demonstrations of BAR 28k, with counts at phase observations and in executed prefixes | aicenter1 `logs/robomimic/can_bar28_tail_phase_coverage.log` |
+| Transport codec continuation | Joint RVQ48 → 20k with validation replay | aicenter3 physical H100 5, `ph5_joint14_s0/codec20_launch.log` |
+| Transport codec audit | Extended component substitutions on the exact 8k checkpoint that gave 1/20 | aicenter3 physical H100 5, `ph5_joint14_s0/codec8k_audit_extended.log` |
+
+Transport commanded both grippers with values exactly −1 or +1 at all 93,752 recorded steps, including all 9,773 validation steps. Raw zero-valued gripper commands therefore cannot explain the observed loss of replay success. The validation report for the initial joint codec used its checkpoint at exactly 8,000 updates.
+
+The extended audit is the supplied `transport_codec_audit.py` (SHA-256 `4bdac6711f44c33b1266853bd0f197ca680d07ac18eb4820ff5a770057f2bb7b`). On the first real validation demonstration, the offline smoke checked 90 windows and a final two-command prefix. The internal and public token IDs matched exactly. Reconstruction reassembly error was zero, and the maximum difference between internal decoding and public decoding of the same IDs was 5.36e-7 with zero gripper-sign changes between these paths. The full oracle-intervention report covers the 20 validation demonstrations.

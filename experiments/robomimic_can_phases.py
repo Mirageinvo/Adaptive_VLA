@@ -15,7 +15,7 @@ from robomimic_tasks import camera_keys
 PHASES = ("grasp", "lift", "transport", "release")
 
 
-def trace(policy, env, observation, horizon):
+def trace(policy, env, observation, horizon, *, coverage=False):
     sim = env.base_env
     obj = sim.objects[sim.object_id]
     body_id = sim.obj_body_id[obj.name]
@@ -23,7 +23,10 @@ def trace(policy, env, observation, horizon):
     baseline_z = float(sim.sim.data.body_xpos[body_id, 2])
     threshold = np.asarray(sim.bin_size[:2]) / 4
     reached = dict.fromkeys(PHASES)
+    if coverage:
+        reached.update(place=None, release_command=None)
     was_held = False
+    previous_grip = None
     policy.start_episode()
     for step in range(1, horizon + 1):
         action = policy(ob=observation)
@@ -36,9 +39,15 @@ def trace(policy, env, observation, horizon):
             reached["lift"] = step
         if held and reached["lift"] and reached["transport"] is None and np.all(np.abs(pos[:2] - target) < threshold):
             reached["transport"] = step
+        if coverage and reached["transport"]:
+            if reached["place"] is None and pos[2] - baseline_z <= .04 and np.all(np.abs(pos[:2] - target) < threshold):
+                reached["place"] = step
+            if reached["release_command"] is None and previous_grip is not None and previous_grip > 0 > action[-1]:
+                reached["release_command"] = step
         if reached["transport"] and was_held and not held and action[-1] < 0 and reached["release"] is None:
             reached["release"] = step
         was_held = held
+        previous_grip = action[-1]
         success = bool(env.is_success()["task"])
         if success or done:
             break
