@@ -22,18 +22,9 @@ fi
 "$py" - "$out/first/audit.json" "$out/second/audit.json" <<'PY'
 import json, sys
 from pathlib import Path
-a, b = (json.loads(Path(p).read_text()) for p in sys.argv[1:])
-keys = ("seed", "state_sha256", "proprio_sha256")
-if len(a["episodes"]) != 256 or len(b["episodes"]) != 256:
-    raise ValueError("The A/A check requires all 256 starts")
-for x, y in zip(a["episodes"], b["episodes"]):
-    if any(x[k] != y[k] for k in keys) or x["repeat_state_sha256"] != x["state_sha256"] or y["repeat_state_sha256"] != y["state_sha256"]:
-        raise ValueError(f"Physical A/A mismatch at {x['seed']}")
-    for row in (x, y):
-        for camera in row["cameras"].values():
-            for metric in ("reset", "rerender", "forward", "other_process"):
-                if metric in camera and (camera[metric]["max_abs"] > 1 or camera[metric]["changed_pixels"] * camera["shape"][0] * camera["shape"][1] > 64.001):
-                    raise ValueError(f"Excessive render drift at {x['seed']} in {metric}")
+from robomimic_lift_rgb_audit import verify_audit_pair
+
+verify_audit_pair(*(json.loads(Path(p).read_text()) for p in sys.argv[1:]))
 PY
 export ROBOMIMIC_START_RGB_BANK="$out/first"
 arms=(--arm "bar=$parent/train.json" --arm "bar_budget=$matched/train.json")

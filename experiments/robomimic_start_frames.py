@@ -7,6 +7,23 @@ import numpy as np
 from robomimic_can_replay import sha256
 
 
+def camera_drift(raw, reference):
+    if raw.shape != reference.shape or raw.dtype != reference.dtype or raw.dtype != np.uint8:
+        raise ValueError("RGB frames must have the same shape and uint8 dtype")
+    error = raw.astype(np.int16) - reference.astype(np.int16)
+    return dict(changed_channels=int(np.count_nonzero(error)), max_delta=int(np.abs(error).max()),
+                changed_pixels=float(np.any(error != 0, axis=-1).mean()),
+                rmse=float(np.sqrt(np.mean(error.astype(np.float32)**2))))
+
+
+def check_camera_drift(drift, context):
+    changed, maximum = drift.get("changed_channels"), drift.get("max_delta")
+    if type(changed) is not int or type(maximum) is not int:
+        raise ValueError(f"{context}: missing RGB channel counts. Regenerate the audit with the current runner")
+    if not 0 <= maximum <= 1 or not 0 <= changed <= 64:
+        raise ValueError(f"{context}: excessive render drift: {changed} channels, max {maximum}")
+
+
 class StartFrames:
     def __init__(self, root):
         root = Path(root)
@@ -24,14 +41,10 @@ class StartFrames:
         for camera in cameras:
             image = self.arrays[f"{seed}_{camera}"]
             raw = observation[camera]
-            if raw.shape != image.shape or raw.dtype != image.dtype or raw.dtype != np.uint8:
-                raise ValueError(f"Seed {seed}: invalid shape or dtype for {camera}")
-            error = np.abs(raw.astype(np.int16) - image.astype(np.int16))
-            changed, maximum = int(np.count_nonzero(error)), int(error.max())
-            if maximum > 1 or changed > 64:
-                raise ValueError(f"Seed {seed}: excessive render drift in {camera}: {changed} channels, max {maximum}")
+            metric = camera_drift(raw, image)
+            check_camera_drift(metric, f"Seed {seed}, camera {camera}")
             matched[camera] = image
-            drift[camera] = dict(changed_channels=changed, max_delta=maximum)
+            drift[camera] = {key: metric[key] for key in ("changed_channels", "max_delta")}
         if fingerprint(matched, cameras, proprio)["rgb_sha256"] != row["rgb_sha256"]:
             raise ValueError(f"Seed {seed}: archived RGB digest is invalid")
         return matched, dict(native_rgb_sha256=fresh["rgb_sha256"], cameras=drift)

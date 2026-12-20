@@ -201,6 +201,14 @@ def freeze(args):
     write_json(args.out, plan)
 
 
+def verify_rollout_contract(path, p, entry):
+    if p["train_sha256"] != entry["train_sha256"] or p["checkpoint_sha256"] != entry["weights_sha256"]:
+        raise ValueError(f"{path}: checkpoint differs from pinned entry")
+    if (policy_contract(p) != entry["policy"] or p["horizon"] != entry["episode_horizon"]
+            or p.get("task", entry["task"]) != entry["task"]):
+        raise ValueError(f"{path}: rollout policy differs from the frozen architecture, exit or execution settings")
+
+
 def verify_rollout(path, frozen, label, reference=None):
     entry = frozen["arms"][label]
     p, rows = episodes(path)
@@ -208,11 +216,7 @@ def verify_rollout(path, frozen, label, reference=None):
             set(r["state_sha256"] for r in rows).intersection(exclusion["states"])
             for exclusion in frozen["exclusions"].values())):
         raise ValueError(f"{path}: differs from frozen bank or overlaps an earlier bank")
-    if p["train_sha256"] != entry["train_sha256"] or p["checkpoint_sha256"] != entry["weights_sha256"]:
-        raise ValueError(f"{path}: checkpoint differs from pinned entry")
-    if (policy_contract(p) != entry["policy"] or p["horizon"] != entry["episode_horizon"]
-            or p.get("task", entry["task"]) != entry["task"]):
-        raise ValueError(f"{path}: rollout policy differs from the frozen architecture, exit or execution settings")
+    verify_rollout_contract(path, p, entry)
     if frozen.get("parents") and entry["task"] == "tool_hang" and any("first_success_step" not in row for row in rows):
         raise ValueError(f"{path}: Tool Hang confirmation requires first_success_step")
     if frozen.get("protocol") and any(not {"rgb_sha256", "proprio_sha256"} <= row.keys() for row in rows):

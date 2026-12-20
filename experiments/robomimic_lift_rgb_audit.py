@@ -10,13 +10,28 @@ import numpy as np
 from robomimic_can_bar_eval import observation_fingerprint
 from robomimic_can_bc_eval import seeded_scene
 from robomimic_can_replay import sha256, write_json
+from robomimic_start_frames import camera_drift, check_camera_drift
 from robomimic_tasks import camera_keys, proprio_keys
 
 
-def distance(first, second):
-    delta = first.astype(np.float32) - second.astype(np.float32)
-    return dict(changed_pixels=float(np.any(delta != 0, axis=-1).mean()),
-                max_abs=float(np.abs(delta).max()), rmse=float(np.sqrt(np.mean(delta**2))))
+def verify_audit_pair(first, second):
+    keys = ("seed", "state_sha256", "proprio_sha256")
+    seeds = list(range(64000, 64256))
+    for audit in (first, second):
+        if [row["seed"] for row in audit["episodes"]] != seeds:
+            raise ValueError("The A/A check requires all 256 Lift starts in order")
+    for x, y in zip(first["episodes"], second["episodes"], strict=True):
+        for key in keys:
+            if x[key] != y[key]:
+                raise ValueError(f"Seed {x['seed']}: A/A differs in {key}")
+        for run, row in enumerate((x, y)):
+            if row["repeat_state_sha256"] != row["state_sha256"]:
+                raise ValueError(f"Seed {row['seed']}: physical A/A mismatch")
+            for name in camera_keys("lift"):
+                camera = row["cameras"][name]
+                modes = ("reset", "rerender", "forward", "other_process") if run else ("reset", "rerender", "forward")
+                for mode in modes:
+                    check_camera_drift(camera[mode], f"Seed {row['seed']}, camera {name}, {mode}")
 
 
 def main():
@@ -70,11 +85,11 @@ def main():
         for key in camera:
             label = f"{seed}_{key}"
             row["cameras"][key] = dict(shape=list(initial[key].shape), dtype=initial[key].dtype.str,
-                                       reset=distance(initial[key], again[key]),
-                                       rerender=distance(initial[key], rerender[key]),
-                                       forward=distance(initial[key], forward[key]))
+                                       reset=camera_drift(initial[key], again[key]),
+                                       rerender=camera_drift(initial[key], rerender[key]),
+                                       forward=camera_drift(initial[key], forward[key]))
             if old is not None:
-                row["cameras"][key]["other_process"] = distance(initial[key], old[label])
+                row["cameras"][key]["other_process"] = camera_drift(initial[key], old[label])
             frames[label] = initial[key]
         records.append(row)
     a.out.mkdir(parents=True, exist_ok=True)

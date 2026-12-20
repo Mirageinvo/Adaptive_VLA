@@ -13,6 +13,16 @@ mkdir -p "$out"
 exec 9>"$out/.queue.lock"
 flock -n 9
 call() { "$py" -u "$code/$1.py" "${@:2}"; }
+wait_seconds=${SQUARE_PILOT_WAIT_SECONDS:-259200}
+[[ $wait_seconds =~ ^(0|[1-9][0-9]*)$ ]] || { echo 'Invalid SQUARE_PILOT_WAIT_SECONDS' >&2; exit 2; }
+deadline=$((SECONDS + wait_seconds))
+while [[ ! -s "$pilot/gate.json" || ! -s "$pilot/paired_pilot/paired.csv" ]]; do
+    if (( SECONDS >= deadline )); then
+        echo 'The Square pilot gate or paired results are still missing' >&2
+        exit 1
+    fi
+    sleep 60
+done
 "$py" - "$pilot/gate.json" "$src/train.json" "$pilot/none/train.json" <<'PY'
 import json, sys
 from pathlib import Path
@@ -25,31 +35,52 @@ first=json.loads(p.read_text())
 assert source["step"] == 16000 and source["seed"] == 102
 assert all(first[k] == source[k] for k in ("base_weights_sha256", "dataset_sha256", "window_counts", "mode"))
 PY
+"$py" - "$pilot" "$out" "$base" <<'PY'
+import json, sys
+from pathlib import Path
+from robomimic_can_replay import write_json
+from robomimic_square_split_confirm import freeze_bank
+
+pilot, out, base = map(Path, sys.argv[1:])
+reports = {
+    "fresh32": (base / "square_bar12k_checks.sRdJpz/replay_fresh32.json", 54100, 32),
+    "fresh64": (base / "tree_flat_fresh64.4JCMjc/fullbar.json", 54200, 64),
+    "fresh256": (base / "fresh256_v100.47mNKN/fullbar.json", 55000, 256),
+    "dev96": (base / "bc_parent24k_dev96.ak3XPL/bc_dev96.json", 54000, 96),
+    "confirm256": (base / "square_confirm_two_seeds_60000/bar16.json", 60000, 256),
+    "tail_confirm256": (base / "square_tail_compare_36k_s303/confirm256_s60000/complete.json", 60000, 256),
+}
+for mode in ("none", "asymmetry", "adaptive"):
+    reports[f"pilot_{mode}"] = (pilot / mode / "dev4k/depth_24.json", 54000, 32)
+frozen = freeze_bank(list(range(68000, 68256)), reports)
+path = out / "bank.json"
+if path.exists() and json.loads(path.read_text()) != frozen:
+    raise ValueError(f"{path}: historical exclusion reports changed")
+if not path.exists():
+    write_json(path, frozen)
+PY
 for mode in none adaptive; do
     weight=$("$py" -c 'import json,sys; v=json.load(open(sys.argv[1]))[sys.argv[2]]; print(v if isinstance(v,float) else v["weight"])' "$pilot/coefficients.json" "$mode")
     call robomimic_square_tree_exits train --source "$src" --out "$out/s102_$mode" --device "$device" --seed 102 \
         --warm-updates 500 --main-updates 4000 --accumulate 4 --warm-audit 80 --val-windows 32 \
         --split-reg "$mode" --split-lambda "$weight" --split-log
 done
-"$py" - "$pilot" "$out" "$base" <<'PY'
+"$py" - "$pilot" "$out" <<'PY'
 import json,sys
 from pathlib import Path
-from robomimic_can_replay import sha256, write_json
+from robomimic_can_replay import write_json
 from robomimic_measurements import freeze_arm
-pilot,out,base=map(Path,sys.argv[1:])
+pilot,out=map(Path,sys.argv[1:])
 arms={f"s{seed}_{m}":freeze_arm((pilot/m if seed==101 else out/f"s102_{m}")/"train.json",24)
       for seed in (101,102) for m in ("none","adaptive")}
-exclusions=[base/"square_confirm_two_seeds_60000/bar16.json", *[pilot/m/"dev4k/depth_24.json" for m in ("none","adaptive")],
-            base/"square_tail_compare_36k_s303/confirm256_s60000/complete.json"]
-used, states = set(),set()
-for p in exclusions:
-    d=json.loads(p.read_text()); used.update(d["plan"]["seeds"]); states.update(e["state_sha256"] for e in d["episodes"])
-seeds=list(range(68000,68256))
-if used.intersection(seeds):
-    raise ValueError("The candidate confirmation bank overlaps an earlier seed bank")
-write_json(out/"plan.json",dict(arms=arms,seeds=seeds,excluded_states=sorted(states),
-                                exclusions={str(p):sha256(p) for p in exclusions},bootstrap_seed=42,bootstrap_draws=20000,
-                                primary_pair=["s101_adaptive:s101_none","s102_adaptive:s102_none"],block_size=32))
+frozen = json.loads((out / "bank.json").read_text())
+plan = dict(frozen, arms=arms,bootstrap_seed=42,bootstrap_draws=20000,
+            primary_pair=["s101_adaptive:s101_none","s102_adaptive:s102_none"],block_size=32)
+path = out / "plan.json"
+if path.exists() and json.loads(path.read_text()) != plan:
+    raise ValueError(f"{path}: frozen policies or banks changed")
+if not path.exists():
+    write_json(path, plan)
 PY
 for seed in 101 102; do
     run=$pilot/none
