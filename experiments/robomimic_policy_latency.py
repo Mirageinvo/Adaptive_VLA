@@ -7,12 +7,13 @@ from pathlib import Path
 import numpy as np
 import torch
 
-from robomimic_can_bar_eval import ChunkPolicy, checked_bar_run, load_bar_models
+from robomimic_can_bar_eval import ChunkPolicy, checked_bar_run, load_bar_models, observation_fingerprint
 from robomimic_can_replay import lock_output, sha256, write_json
 from robomimic_measurements import episodes
 from robomimic_square_latency import observation_bank, time_calls, verify_rollout_calls
 from robomimic_square_tree import DATASETS, checked_tree_run, load_tree_policy
 from robomimic_square_tree_exits import load_trained
+from robomimic_tasks import camera_keys, proprio_keys
 from smolvla_latency import audit
 
 
@@ -48,7 +49,7 @@ def main(args):
     args.profile = "v100"
     torch.cuda.set_device(args.device)
     props = torch.cuda.get_device_properties(args.device)
-    if "V100" not in props.name:
+    if not args.write_reference and "V100" not in props.name:
         raise ValueError("Use the V100 for comparable Robomimic measurements")
     variants = {}
     for label, run, replay in args.arm:
@@ -56,14 +57,16 @@ def main(args):
             raise ValueError(f"Duplicate arm {label}")
         plan, _ = episodes(Path(replay))
         variants[label] = Path(run), Path(replay), plan
+    reference = json.loads(args.reference_plans.read_text()) if args.reference_plans else None
     report = dict(status="incomplete", gpu=props.name, gpu_uuid=str(props.uuid), device=args.device,
                   setup=dict(dtype="torch.float16", backend="eager", batch_size=1, seed=args.seed,
                              warmup=args.warmup, rounds=args.rounds, cuda=torch.version.cuda,
                              software={key: metadata.version(key) for key in ("torch", "transformers", "peft", "pillow")}),
-                  policies={}, samples=[], audits=[],
+                  policies={}, samples=[], audits=[], command_probe={},
                   timing_boundary="Preloaded observation to controller command on CPU")
     order = np.random.default_rng(args.seed).permutation(list(variants)).tolist()
-    report["setup"]["orders"] = [order[i % len(order):] + order[:i % len(order)] for i in range(args.rounds)]
+    rounds = 1 if args.write_reference else args.rounds
+    report["setup"]["orders"] = [order[i % len(order):] + order[:i % len(order)] for i in range(rounds)]
     bank = provenance = None
     for repeat, order_for_round in enumerate(report["setup"]["orders"], 1):
         for label in order_for_round:
@@ -74,13 +77,53 @@ def main(args):
                 bank = observation_bank(args.dataset or DATASETS[parent["task"]], parent)
                 provenance = current
                 report.update(dataset_sha256=parent["dataset_sha256"],
-                              fragments=[dict(demo=d, start=t) for d, t, _ in bank])
+                              fragments=[dict(demo=d, start=t, observations=[observation_fingerprint(
+                                  o, camera_keys(parent["task"]), proprio_keys(parent["task"])) for o in frames])
+                                         for d, t, frames in bank])
+                if reference and (reference["fragments"] != report["fragments"]
+                                  or reference["dataset_sha256"] != report["dataset_sha256"]):
+                    raise ValueError("Input fragments differ from the reference device")
             if current != provenance:
                 raise ValueError("Policies require different observation banks")
             report["policies"][label] = dict(run=str(run.resolve()), weights_sha256=plan["checkpoint_sha256"],
                                               depth=plan.get("exit_depth"), replay_sha256=sha256(rollout))
-            report["audits"].append(audit(str(props.uuid)))
+            if not args.write_reference:
+                report["audits"].append(audit(str(props.uuid)))
             with torch.no_grad():
+                if repeat == 1:
+                    probe = []
+                    for _, _, frames in bank[:10]:
+                        policy.start_episode()
+                        commands = np.stack([policy(ob=obs) for obs in frames])
+                        if len(policy.chunk_ms) != 1:
+                            raise ValueError("Expected one replan and seven reads")
+                        probe.append(commands)
+                    if reference:
+                        other = reference["policies"][label]
+                        if any(report["policies"][label][key] != other[key]
+                               for key in ("weights_sha256", "depth", "replay_sha256")):
+                            raise ValueError(f"{label}: reference executed another policy")
+                        agreements = []
+                        for actual, saved in zip(probe, reference["command_probe"][label], strict=True):
+                            expected = np.asarray(saved)
+                            if actual.shape != (8, 7) or expected.shape != actual.shape or not (
+                                np.isfinite(actual).all() and np.isfinite(expected).all()
+                            ):
+                                raise ValueError(f"{label}: invalid controller prefix")
+                            difference = actual - expected
+                            agreements.append(dict(max_abs=float(np.abs(difference).max()),
+                                                   rmse=float(np.sqrt(np.mean(difference**2))),
+                                                   grip_sign_match=bool(np.array_equal(np.sign(actual[:, 6]),
+                                                                                       np.sign(expected[:, 6])))))
+                        if any(not row["grip_sign_match"] or row["max_abs"] > .002 or row["rmse"] > .0005
+                               for row in agreements):
+                            raise ValueError(f"{label}: plan drift exceeds the cross-GPU tolerance: {agreements}")
+                        report.setdefault("command_agreement", {})[label] = agreements
+                    report["command_probe"][label] = [x.tolist() for x in probe]
+                if args.write_reference:
+                    del policy
+                    torch.cuda.empty_cache()
+                    continue
                 for _, _, frames in bank[:3]:
                     verify_rollout_calls(policy, frames)
                 for i in range(args.warmup):
@@ -98,6 +141,10 @@ def main(args):
             del policy
             torch.cuda.empty_cache()
             write_json(args.out, report)
+    if args.write_reference:
+        report["status"] = "completed"
+        write_json(args.out, report)
+        return
     report["latency_ms"] = {}
     for label in order:
         rows = [r for r in report["samples"] if r["policy"] == label]
@@ -117,6 +164,9 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=8)
     parser.add_argument("--seed", type=int, default=101)
+    reference = parser.add_mutually_exclusive_group()
+    reference.add_argument("--write-reference", action="store_true")
+    reference.add_argument("--reference-plans", type=Path)
     a = parser.parse_args()
     if min(a.warmup, a.rounds) < 1:
         parser.error("Expected positive timing parameters")

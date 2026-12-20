@@ -101,9 +101,16 @@ def fm_loss(native, batch, valid):
     return masked(err.mean(-1), valid)
 
 
-def groups(model, fm):
+def groups(model, fm, training_objective="joint"):
     new, expert = {}, {}
     for name, p in model.named_parameters():
+        if training_objective == "root_only":
+            layer = name.partition(".lm_expert.layers.")[2].partition(".")[0]
+            active = (name == "query" or name.startswith(("duration.", "heads.6."))
+                      or ".lm_expert.norm." in name or bool(layer) and int(layer) < 6)
+            if not active:
+                p.requires_grad_(False)
+                continue
         if ".vlm_with_expert.lm_expert." in name:
             expert[name] = p
         elif (fm and name.startswith("model.action_")) or (not fm and not name.startswith("native.")):
@@ -160,7 +167,16 @@ def restore(native, path, prepared):
         native.adaptation["continuation"] = plan["continuation"]
     fm = plan["mode"] == "fm"
     model = native if fm else Temporal(native, plan["mode"]).to(next(native.parameters()).device)
-    a, b = groups(model, fm)
+    objective = plan.get("training_objective", "joint")
+    enabled_depths = [16] if fm else [6] if objective == "root_only" else list(DEPTHS)
+    if (objective not in ("joint", "root_only") or objective == "root_only" and plan["mode"] != "tree"
+            or plan.get("enabled_depths", enabled_depths) != enabled_depths):
+        raise ValueError("Invalid trained objective or exit depths")
+    if "training_objective" in plan:
+        native.adaptation.update(training_objective=objective, enabled_depths=enabled_depths)
+    if not fm:
+        model.enabled_depths = enabled_depths
+    a, b = groups(model, fm, objective)
     copy_weights({**a, **b}, state["weights"])
     model.eval()
     return None if fm else model
@@ -173,7 +189,7 @@ def atomic_torch(path, data):
 
 
 @torch.no_grad()
-def validation(model, fm, windows, ids, pre, device, micro):
+def validation(model, fm, windows, ids, pre, device, micro, training_objective="joint"):
     metrics = {}
     totals = {}
     with torch.random.fork_rng(devices=[torch.device(device).index] if torch.device(device).type == "cuda" else []):
@@ -183,7 +199,8 @@ def validation(model, fm, windows, ids, pre, device, micro):
             if fm:
                 metrics.setdefault("flow", []).append(float(fm_loss(model, batch, valid)))
                 continue
-            for d, y in model.forward_all(batch).items():
+            outputs = {6: model(batch, exit_depth=6)} if training_objective == "root_only" else model.forward_all(batch)
+            for d, y in outputs.items():
                 err = y[..., :6].float() - target[..., :6]
                 sign = target[..., 6]
                 switch = torch.zeros_like(valid)
@@ -221,6 +238,8 @@ def continuation(path, prepared, plan, batches):
     keys = ("mode", "seed", "micro", "split", "sources", "precision", "new", "expert",
             "frozen", "recipe", "initial_sha")
     if (state["step"] != old["steps"] or old["steps"] != 4000 or old["overfit"]
+            or old.get("training_objective", "joint") != plan.get("training_objective", "joint")
+            or old.get("enabled_depths", plan.get("enabled_depths")) != plan.get("enabled_depths")
             or any(old[k] != plan[k] for k in keys)):
         raise ValueError("Continuation requires matching completed 4k weights")
     completed = batches[:4000]
@@ -240,7 +259,7 @@ def verify_warm_start(native, model, pre, post, fm, args):
 
     row = read(args.prepared / "bank.json")["dev"][0]
     _, raw, _ = frames(args.frames, 0, row)
-    expected = {16} if fm else set(DEPTHS)
+    expected = {16} if fm else {6} if args.training_objective == "root_only" else set(DEPTHS)
     audit = {}
     source_hash = sha(args.continue_from)
     current_env = environment(args.device)
@@ -287,7 +306,8 @@ def train(a):
     torch.manual_seed(a.seed)
     model = native if fm else Temporal(native, a.mode).to(a.device)
     model.eval()  # disable stochastic layers in the shared backbone
-    new, expert = groups(model, fm)
+    objective_mode = getattr(a, "training_objective", "joint")
+    new, expert = groups(model, fm, objective_mode)
     params = {**new, **expert}
     schedule_rows = schedule(split, a.steps, a.seed)
     if a.overfit:
@@ -298,6 +318,8 @@ def train(a):
                 trainable=sum(p.numel() for p in params.values()), new=list(new), expert=list(expert),
                 frozen=[k for k,_ in model.named_parameters() if k not in params],
                 initial_sha={k:hashlib.sha256(p.detach().cpu().numpy().tobytes()).hexdigest() for k,p in params.items()})
+    if objective_mode == "root_only":
+        plan.update(training_objective=objective_mode, enabled_depths=[6])
     plan.update(recipe=dict(betas=[.9,.95], decay=.01, clip=1., warm_lr=.0003, expert_lr=.00002,
                             new_lr=.0001, lr_warm=200, floor=.1, batch=8))
     origin = 0
@@ -352,6 +374,8 @@ def train(a):
                                     enabled=a.precision != "fp32"):
                     if fm:
                         loss = fm_loss(model, batch, valid)
+                    elif objective_mode == "root_only":
+                        loss = objective(model(batch, exit_depth=6), target, valid)
                     else:
                         outputs = model.forward_all(batch)
                         loss = torch.stack([objective(outputs[d], target, valid) for d in DEPTHS]).mean()
@@ -376,7 +400,7 @@ def train(a):
                   flush=True)
         if step % 500 == 0 or step in (a.warm, a.steps, a.stop_at):
             metrics = validation(model, fm, windows, split["validation"] if not a.overfit else ids,
-                                 pre, a.device, a.micro)
+                                 pre, a.device, a.micro, objective_mode)
             history.append(dict(step=step, commit=current_commit, valid=metrics, train=total, grad=float(norm), clipped_groups=group_norms, lr=[g["lr"] for g in opt.param_groups], elapsed=perf_counter()-t0))
             data = dict(plan=plan, step=step, applied=digest(schedule_rows[:step]), skipped=skipped, history=history)
             snapshot = {**data, "weights":{k:p.detach() for k,p in params.items()}}
@@ -400,6 +424,7 @@ if __name__ == "__main__":
     p.add_argument("--prepared", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--mode", choices=("tree","flat","fm"), required=True)
+    p.add_argument("--training-objective", choices=("joint", "root_only"), default="joint")
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--precision", choices=("fp32","bf16","fp16"), default="fp32")
     p.add_argument("--steps", type=int, default=4000)
@@ -412,6 +437,8 @@ if __name__ == "__main__":
     p.add_argument("--verify-start", type=Path, action="append", default=[])
     p.add_argument("--frames", type=Path)
     args = p.parse_args()
+    if args.training_objective == "root_only" and args.mode != "tree":
+        p.error("Root-only training requires the Tree architecture")
     if args.stop_at is not None and not 1 <= args.stop_at <= args.steps:
         p.error("Invalid stop point")
     if args.continue_from:

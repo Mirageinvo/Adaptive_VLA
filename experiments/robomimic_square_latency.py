@@ -79,14 +79,12 @@ def observation_bank(dataset, base):
     bank = []
     with h5py.File(dataset, "r") as source:
         source_metadata(source, task)
-        lengths = [len(source["data"][demo]["actions"]) for demo in demos]
-        fragments = min(4, min(lengths) // EXECUTE)
-        if fragments < 1:
-            raise SystemExit(f"Each validation demonstration needs at least {EXECUTE} observations")
         for demo in demos:
             episode = source["data"][demo]
             last = len(episode["actions"]) - EXECUTE
-            for start in np.linspace(0, last, fragments, dtype=int):
+            if last < 0:
+                raise SystemExit(f"{demo} has fewer than {EXECUTE} observations")
+            for start in np.linspace(0, last, min(4, last + 1), dtype=int):
                 start = int(start)
                 values = {key: episode["obs"][key][start:start + EXECUTE] for key in keys}
                 frames = tuple({key: value[i] for key, value in values.items()} for i in range(EXECUTE))

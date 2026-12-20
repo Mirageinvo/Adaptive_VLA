@@ -111,6 +111,31 @@ def freeze_partition(model, leaves):
         model.T = original
 
 
+@contextmanager
+def freeze_split_ratios(model, ratios):
+    """Freeze each parent's fraction while keeping the model's roots."""
+    if not model.hierarchical or not hasattr(model, "T"):
+        raise ValueError("Fixed split fractions require a hierarchical K-34 policy")
+    if (tuple(r.shape for r in ratios) != ((4,), (8,)) or
+            any(not torch.isfinite(r).all() or (r < .25).any() or (r > .75).any() for r in ratios)):
+        raise ValueError("Expected 4 and 8 fractions within [0.25, 0.75]")
+    by_level = dict(zip((4, 8), ratios, strict=True))
+
+    def split(parent, logits, fixed):
+        left, right = parent.unbind(-1)
+        fraction = by_level[parent.shape[1]].to(parent)
+        cut = left + fraction * (right - left)
+        children = torch.stack((torch.stack((left, cut), -1), torch.stack((cut, right), -1)), 2)
+        return children.flatten(1, 2), cut
+
+    original = model.T
+    model.T = dict(original, split=split)
+    try:
+        yield
+    finally:
+        model.T = original
+
+
 def capture(policy, obs):
     saved = []
     hook = policy.model.register_forward_hook(lambda _m, _i, out: saved.append(out["leaves"].detach().cpu()[0]))

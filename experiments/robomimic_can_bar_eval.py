@@ -6,6 +6,7 @@ from collections import deque
 import hashlib
 from importlib import metadata
 import json
+import os
 from pathlib import Path
 import sys
 import time
@@ -256,6 +257,14 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
         return env
 
     plan = dict(plan, **policy.rollout_metadata(), execute=policy.execute, temporal_ensemble=policy.temporal_ensemble)
+    frame_root = os.environ.get("ROBOMIMIC_START_RGB_BANK")
+    frame_bank = None
+    if frame_root:
+        if task != "lift":
+            raise ValueError("Archived first-frame matching is currently defined for Lift")
+        from robomimic_start_frames import StartFrames
+        frame_bank = StartFrames(frame_root)
+        plan["start_rgb_bank_sha256"] = frame_bank.sha256
     legacy = {"execute": EXECUTE, "temporal_ensemble": False}
     if "action_spec" in plan:
         legacy["action_spec"] = DEFAULT_ACTION_SPEC.as_dict()
@@ -269,11 +278,15 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     for reference in bank[len(rows):]:
         seed = reference["seed"]
         episode_started = time.perf_counter()
+        audit = {}
         with seeded_scene(make_env, seed) as (env, obs, signature):
             if "state_sha256" in reference and signature != reference["state_sha256"]:
                 raise RuntimeError(f"Seed {seed} does not reproduce the stored BC initial state")
             if signature in signatures:
                 raise RuntimeError(f"Seed {seed} duplicated an earlier initial physics state")
+            if frame_bank is not None:
+                obs, audit["reset_rgb_drift"] = frame_bank.match(seed, obs, signature, cameras, proprio,
+                                                                 observation_fingerprint)
             observation = observation_fingerprint(obs, cameras, proprio)
             if task == "lift":
                 progress = LiftProgress(env)
@@ -284,7 +297,7 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
         signatures.add(signature)
         episode = dict(seed=seed, state_sha256=signature, chunk_ms=policy.chunk_ms,
                        first_success_step=result["steps"] if result["success"] else None,
-                       seconds=time.perf_counter() - episode_started, **observation, **result)
+                       seconds=time.perf_counter() - episode_started, **audit, **observation, **result)
         if "success" in reference:
             episode["bc_success"] = reference["success"]
         rows.append(episode)

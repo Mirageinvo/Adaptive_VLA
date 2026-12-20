@@ -228,6 +228,8 @@ def run(a):
         direct = restore(native, a.checkpoint, a.prepared)
     if direct is not None and a.steps != 10:
         raise ValueError("Only FM checkpoints support changing integration steps")
+    if direct is not None and a.depth not in direct.enabled_depths:
+        raise ValueError("The requested depth was not trained")
     if direct is None and (a.depth != 16 or native.config.num_steps != a.steps):
         raise ValueError("Wrong FM execution profile")
     policy = Policy(native, pre, post, direct, a.depth)

@@ -797,12 +797,14 @@ class Protocol(unittest.TestCase):
 
     def test_square(self):
         legacy = {**source_hashes(), **SINGLE_ARM_MODEL_HASHES, "k34_model.py": SINGLE_ARM_K34_MODEL_SHA256}
+        legacy.pop("k34_split_regularization.py")
         old = legacy.copy()
         old["robomimic_square_tree_exits.py"] = PRE_FLAT_SHA256
         old["robomimic_square_tree.py"] = PRE_TASK_REGISTRY_TREE_SHA256
         self.assertTrue(compatible_sources(old))
         old["k34_model.py"] = "wrong"
         self.assertFalse(compatible_sources(old))
+
         pre_tail = legacy.copy()
         pre_tail["robomimic_square_tree_exits.py"] = PRE_TAIL_EXITS_SHA256
         pre_tail["robomimic_square_tree.py"] = PRE_TAIL_TREE_SHA256
@@ -832,6 +834,33 @@ class Protocol(unittest.TestCase):
                 self.assertIsNone(iv.grad)
                 self.assertGreater(router.Wq.weight.grad.norm(),0)
                 self.assertGreater(router.Wk.weight.grad.norm(),0)
+
+    def test_smolvla_root_groups(self):
+        from smolvla_train import groups, optimizer
+
+        class Model(torch.nn.Module):
+            def __init__(self):
+                super().__init__()
+                self.query = torch.nn.Parameter(torch.ones(4, 2))
+                self.duration = torch.nn.Linear(2, 1)
+                self.split = torch.nn.Linear(2, 1)
+                self.expand = torch.nn.Linear(2, 2)
+                self.heads = torch.nn.ModuleDict({str(d): torch.nn.Linear(2, 7) for d in (6, 10, 16)})
+                self.native = torch.nn.Module()
+                self.native.vlm_with_expert = torch.nn.Module()
+                self.native.vlm_with_expert.lm_expert = expert = torch.nn.Module()
+                expert.layers = torch.nn.ModuleList(torch.nn.Linear(2, 2) for _ in range(16))
+                expert.norm = torch.nn.LayerNorm(2)
+
+        model = Model()
+        new, expert = groups(model, False, "root_only")
+        self.assertEqual(set(new), {"query", "duration.weight", "duration.bias", "heads.6.weight", "heads.6.bias"})
+        self.assertEqual(len(expert), 14)
+        self.assertEqual(len(optimizer(new, expert, True).param_groups), 1)
+        self.assertFalse(any(p.requires_grad for p in expert.values()))
+        self.assertEqual(len(optimizer(new, expert, False).param_groups), 2)
+        self.assertTrue(all(p.requires_grad for p in expert.values()))
+        self.assertTrue(all(not p.requires_grad for n, p in model.named_parameters() if n not in new | expert))
 
 
 if __name__ == "__main__":

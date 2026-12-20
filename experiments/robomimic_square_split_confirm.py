@@ -1,0 +1,76 @@
+"""Freeze and evaluate final Square split-regularization checkpoints on new starts."""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+from robomimic_can_replay import sha256, write_json
+from robomimic_measurements import episodes, freeze_arm, signature, start_keys
+from robomimic_square_tree import replay, rollout_bank
+from robomimic_square_tree_exits import load_trained
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--run", type=Path, required=True)
+    p.add_argument("--freeze", type=Path)
+    p.add_argument("--seed-start", type=int, required=True)
+    p.add_argument("--count", type=int, required=True)
+    p.add_argument("--device", default="cuda:0")
+    p.add_argument("--record-plans", action="store_true")
+    args = p.parse_args()
+    args.profile = "v100"
+    manifest = args.run / "train.json"
+    entry = freeze_arm(manifest, 24)
+    if entry["task"] != "square" or entry["step"] != 4500:
+        raise ValueError("Only final Square checkpoints are eligible")
+    version = json.loads(args.freeze.read_text()) if args.freeze else None
+    seeds = list(range(args.seed_start, args.seed_start + args.count))
+    if version and (entry not in version["arms"].values() or not set(seeds) <= set(version["seeds"])):
+        raise ValueError("Checkpoint or seeds are outside the frozen confirmation plan")
+    policy, parent, snapshot = load_trained(args)
+    bank = rollout_bank(parent, None, args.seed_start, args.count)
+    snapshot = dict(snapshot, manifest=manifest)
+    episode_plans = []
+    if args.record_plans:
+        original_reset, original_plan = policy.start_episode, policy.plan_chunk
+
+        def reset():
+            episode_plans.append([])
+            original_reset()
+
+        def plan(inputs, state):
+            commands = original_plan(inputs, state)
+            from hashlib import sha256 as digest
+            episode_plans[-1].append(digest(np.ascontiguousarray(commands).tobytes()).hexdigest())
+            return commands
+
+        policy.start_episode, policy.plan_chunk = reset, plan
+    replay(policy, parent, snapshot, bank, args.out)
+    if args.record_plans:
+        if len(episode_plans) != args.count or any(not x for x in episode_plans):
+            raise ValueError("The A/A probe must collect every plan in a fresh report")
+        write_json(args.out.with_suffix(".plans.json"), dict(report=sha256(args.out), plans=episode_plans))
+
+
+def merge(paths, out, entry, frozen):
+    protocol, rows = None, []
+    for path in paths:
+        current, episodes_in_block = episodes(path)
+        if (current["checkpoint_sha256"] != entry["weights_sha256"] or current["train_sha256"] != entry["train_sha256"]
+                or current["exit_depth"] != 24 or protocol and signature(protocol) != signature(current)):
+            raise ValueError(f"{path}: report differs from the frozen policy")
+        protocol = current
+        rows.extend(episodes_in_block)
+    if [r["seed"] for r in rows] != frozen["seeds"]:
+        raise ValueError("Missing or reordered paired confirmation starts")
+    if any(r["state_sha256"] in frozen["excluded_states"] for r in rows):
+        raise ValueError("The confirmation overlaps a prior bank in physical state")
+    write_json(out, dict(status="completed", plan=dict(protocol, seeds=frozen["seeds"]), episodes=rows))
+    return start_keys(rows, True)
+
+
+if __name__ == "__main__":
+    main()

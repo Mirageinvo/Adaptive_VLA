@@ -179,6 +179,8 @@ def main():
             direct = restore(native, weights[sig["weights"]], a.prepared)
         if (direct.mode if direct else "fm") != sig["architecture"]:
             raise ValueError("Policy mismatch")
+        if direct is not None and sig["depth"] not in direct.enabled_depths:
+            raise ValueError("The requested depth was not trained")
         policy = Policy(native, pre, post, direct, sig["depth"])
         if direct is None and native.config.num_steps != sig["steps"]:
             raise ValueError("Restoring FM changed the integration profile")
