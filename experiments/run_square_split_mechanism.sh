@@ -12,7 +12,10 @@ export PYTHONPATH="$PWD/$code" HF_HUB_OFFLINE=1 MUJOCO_GL=egl PYOPENGL_PLATFORM=
 export MUJOCO_EGL_DEVICE_ID=${MUJOCO_EGL_DEVICE_ID:-0}
 mkdir -p "$out"
 exec 9>"$out/.queue.lock"
-flock -n 9
+if ! flock -n 9; then
+    echo "Square mechanism queue already holds $out/.queue.lock" >&2
+    exit 1
+fi
 deadline=$((SECONDS+259200))
 until [[ -s "$pilot/gate.json" && -s "$pilot/paired_pilot/paired.csv" ]]; do
     if (( SECONDS >= deadline )); then exit 1; fi

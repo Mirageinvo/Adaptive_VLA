@@ -5,10 +5,14 @@ from pathlib import Path
 import subprocess
 import sys
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 import numpy as np
+import torch
 
+import robomimic_square_split_geometry as split_geometry
 from k34_k33_confirm import depth_comparisons, timing_result_path
 from robomimic_can_bar_eval import observation_fingerprint
 from robomimic_can_replay import sha256, write_json
@@ -98,6 +102,46 @@ class ConfirmationProtocols(unittest.TestCase):
         self.assertEqual(timing_result_path(root, 1, False), root / "latency_seed1.json")
         self.assertEqual(timing_result_path(root, 0, True), root / "latency_seed0_exclusive.json")
         self.assertEqual(timing_result_path(root, 1, True), root / "latency_seed1_exclusive.json")
+
+    def test_square_resumes_partial_rollout_with_original_geometry_bytes(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            archive, dataset, geometry = (root / name for name in ("archive.json", "data.hdf5", "geometry_eval.json"))
+            dataset.write_bytes(b"dataset")
+            parent = dict(task="square", dataset_sha256=sha256(dataset))
+            write_json(archive, dict(dataset_sha256=parent["dataset_sha256"], train=[None] * 96, validation=[None] * 60))
+            first_level = [.3, .4, .5, .6]
+            write_json(geometry, dict(arm="tree101", archive_sha256=sha256(archive), checkpoint_sha256="weights",
+                                      mean_fractions=[first_level, [.7] * 8]))
+            original, geometry_sha = geometry.read_bytes(), sha256(geometry)
+            rollout = root / "fixed_ratio_mean.json"
+            write_json(rollout, dict(status="incomplete", episodes=[dict(seed=68000)],
+                                     plan=dict(checkpoint_sha256="weights", geometry_report_sha256=geometry_sha,
+                                               temporal_geometry="fixed_ratio_mean")))
+            policy = SimpleNamespace(model=SimpleNamespace(hierarchical=True, T={}), rollout_metadata=lambda: {})
+            argv = ["geometry", "--run", str(root), "--out", str(root), "--archive", str(archive),
+                    "--dataset", str(dataset), "--count", "256", "--arm", "s102_adaptive",
+                    "--rollout-modes", "fixed_ratio_mean"]
+
+            def resume(loaded, _parent, _snapshot, _bank, out):
+                self.assertEqual(out, rollout)
+                self.assertEqual(loaded.rollout_metadata()["geometry_report_sha256"], geometry_sha)
+                self.assertEqual(json.loads(out.read_text())["episodes"], [dict(seed=68000)])
+                _, cuts = loaded.model.T["split"](torch.tensor([[[0., 1.]] * 4]), None, None)
+                torch.testing.assert_close(cuts, torch.tensor([first_level]))
+
+            with (patch.object(sys, "argv", argv),
+                  patch.object(split_geometry, "load_trained", return_value=(policy, parent, dict(weights_sha256="weights"))),
+                  patch.object(split_geometry, "measure_geometry") as measure,
+                  patch.object(split_geometry, "rollout_bank"),
+                  patch.object(split_geometry, "replay", side_effect=resume) as replay):
+                split_geometry.main()
+                self.assertEqual(geometry.read_bytes(), original)
+                geometry.write_bytes(original + b"\n")
+                with self.assertRaisesRegex(ValueError, "rollout plan does not match the saved geometry"):
+                    split_geometry.main()
+                measure.assert_not_called()
+                replay.assert_called_once()
 
     def test_lift_render_preflight_and_rollout_use_rgb_channels(self):
         cameras, proprio = camera_keys("lift"), proprio_keys("lift")
