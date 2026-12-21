@@ -327,3 +327,29 @@ The [SmolVLA seed queue](run_smolvla_tree_seed.sh) uses the original aicenter1 A
 The full Lift A/A re-render found 62/256 external-camera differences between processes, each within one intensity unit. The wrist camera matched on all 256 starts. The fresh parent BAR finished at 200/256 with the archived first frames. Square froze calibrated coefficients of 6.9019e−5 for Asymmetry and 4.8364e−5 for Adaptive before the first dev rollout. For both, the median weighted penalty-gradient norm was 5% of the action-gradient norm by the calibration estimate. The real SmolVLA Root-only smoke reproduced the Joint initial active weights and batch list, loaded a saved checkpoint and ran a full simulator episode. Its counters were `[4,4,4,4,4,4]`, `heads=[6]` and `prefix_layers=16`. All 31 CPU tests passed, including the split gradients on both levels of a small K-34 and the active Root-only parameter groups.
 
 After review, the Lift preflight and rollout use the same 64-channel and one-intensity-unit bounds. Old audit reports without channel counters cannot serve as the preflight for a new series. Square freezes and checks the full policy contract on each block, including both horizons and ensemble mode. The new bank pins the archived fresh32, fresh64, fresh256 and dev96 reports, the two earlier confirmation series and all three pilot reports. The verified historical ranges on aicenter1 were 54100–54131, 54200–54263, 55000–55255 and 54000–54095. SmolVLA replication checks each report against its frozen selection and archived FM-10 reference, and checks the common Joint/Root-only schedule and checkpoint identity across Joint depths. The existing aicenter1 Square confirmation watcher was observed waiting for both the gate and the paired pilot table. These code corrections were made in the local checkout, with 36 CPU tests passing.
+
+### Lift confirmation and Square pilot on 21 December 2026
+
+Lift completed the ten-policy series with shared first RGB frames on seeds 64000–64255. The paired report verifies physical state, RGB, proprioception, policy contracts and the frame archive SHA. The audited series supersedes the individual SRs from the earlier attempts for paired comparisons. Reports are in `lift_padded20_main/confirm_rgb_shared_20261221/paired/` on aicenter1.
+
+| Lift outcome | Successes on 256 starts |
+|---|---:|
+| Padded BAR 20k | 200 |
+| Padded BAR 40.5k | 219 |
+| K-26 Tree / Flat | 256 / 254 |
+| K-34 Tree L8 / L16 / L24 | 182 / 256 / 256 |
+| K-34 Flat L8 / L16 / L24 | 182 / 254 / 253 |
+
+Tree L16 and L24 each gained 14.45 pp [10.16, 18.75] against equal-budget BAR, W/L 37/0. Tree L24 versus Flat L24 was +1.17 pp [0.00, 2.73], W/L 3/0. Both Tree L24 and its K-26 parent scored 256/256. The A100 command reference for V100 timing was exported and transferred to cds2.
+
+The Square seed-101 regularization pilot completed on seeds 54000–54031. Temporal boundary SD is in action steps. Split fraction SD is in percentage points of the parent's interval, averaged within each level on the held-out observations.
+
+| Square seed-101 arm | L24 +2k | L8 / L16 / L24 at +4k | Boundary SD | Split fraction SD, levels 1 / 2 |
+|---|---:|---:|---:|---:|
+| Baseline | 24/32 | 1 / 20 / 26 out of 32 | 0.199 | 1.63 / 2.99 |
+| Asymmetry | 21/32 | 0 / 15 / 23 out of 32 | 0.196 | 1.76 / 1.77 |
+| Adaptive | 18/32 | 0 / 16 / 26 out of 32 | 0.216 | 2.16 / 4.71 |
+
+Adaptive versus Baseline at L24 +4k gave 0.00 pp [−12.50, 12.50], W/L 2/2. Asymmetry versus Baseline gave −9.38 pp [−21.88, 3.12], W/L 1/4. Adaptive met the frozen threshold with greater split variation and no observations over the saturation limit. Freezing mean split ratios on dev32 gave 26/32 for Baseline and 22/32 for Adaptive. Learned minus fixed gave W/L 2/2 and 5/1 respectively, with matching physical and sensor starts. The dev results are under `split_pilot_s101_20261221/` and `split_mechanism_20261221/`. Square seed 102 Baseline finished training, and Adaptive was at 3,682/4,500 updates. The approved `7274e1b` confirmation runner verified the historical-bank exclusions before training the second seed.
+
+Can seed 102 finished both training stages on ccmplanner. K-26 scored 241/256, compared with 240/256 on seed 101, with matching physical and sensor starts. K-34 L8 was at 27 successes in 45/256 episodes on the second seed. L16 and L24 are queued. SmolVLA Joint seed 102 reached 30k on aicenter1. At 24k its L6/L10/L16 dev100 scores were 73/73/67, and L16 at 28k was in progress. Joint confirm300 precedes Root-only training. The independent CPU analysis on `7274e1b` is waiting for those reports. LIBERO, Can and Lift clean timing remain queued. The LIBERO watcher was blocked by a CUDA context on each cds2 V100 at the 14:50 MSK snapshot.
