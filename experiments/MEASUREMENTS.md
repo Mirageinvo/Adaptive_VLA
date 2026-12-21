@@ -353,3 +353,16 @@ The Square seed-101 regularization pilot completed on seeds 54000–54031. Tempo
 Adaptive versus Baseline at L24 +4k gave 0.00 pp [−12.50, 12.50], W/L 2/2. Asymmetry versus Baseline gave −9.38 pp [−21.88, 3.12], W/L 1/4. Adaptive met the frozen threshold with greater split variation and no observations over the saturation limit. Freezing mean split ratios on dev32 gave 26/32 for Baseline and 22/32 for Adaptive. Learned minus fixed gave W/L 2/2 and 5/1 respectively, with matching physical and sensor starts. The dev results are under `split_pilot_s101_20261221/` and `split_mechanism_20261221/`. Square seed 102 Baseline finished training, and Adaptive was at 3,682/4,500 updates. The approved `7274e1b` confirmation runner verified the historical-bank exclusions before training the second seed.
 
 Can seed 102 finished both training stages on ccmplanner. K-26 scored 241/256, compared with 240/256 on seed 101, with matching physical and sensor starts. K-34 L8 was at 27 successes in 45/256 episodes on the second seed. L16 and L24 are queued. SmolVLA Joint seed 102 reached 30k on aicenter1. At 24k its L6/L10/L16 dev100 scores were 73/73/67, and L16 at 28k was in progress. Joint confirm300 precedes Root-only training. The independent CPU analysis on `7274e1b` is waiting for those reports. LIBERO, Can and Lift clean timing remain queued. The LIBERO watcher was blocked by a CUDA context on each cds2 V100 at the 14:50 MSK snapshot.
+
+### LIBERO BAR and K-34 batch-one latency on cds2
+
+The timing finished on cds2 V100 1 using the reviewed runner `faa9d7f` and the historical model checkout `9e3274f`. Each policy ran on the same 80 prepared observations in three rotated orders, giving 240 measurements per policy. The timer includes input preparation, model computation, ActionCodec decoding for BAR, and eight controller commands returned to CPU. SR is from the same seed-0 weights and the frozen confirm500 bank.
+
+| Policy | Confirm500 SR | Plan p50 (ms) | Plan p95 (ms) | p50 speedup vs BAR |
+|---|---:|---:|---:|---:|
+| BAR | 441/500 (88.2%) | 206.18 | 210.64 | 1.00× |
+| K-34 L8 | 440/500 (88.0%) | 71.61 | 74.37 | 2.88× |
+| K-34 L16 | 452/500 (90.4%) | 99.26 | 102.77 | 2.08× |
+| K-34 L24 | 457/500 (91.4%) | 127.85 | 130.75 | 1.61× |
+
+The 98 process checks and 168 host profiler samples for resident PID 1500854 reported no SM or memory-controller activity from that context. The GPU ran one active timing process with one idle resident context. The primary result is `reports/k34_k33_confirm500_run/latency.json` on cds2, SHA-256 `0834bb26927574e30cf1221b427d0af6577f91a320b2a113e5bfa3f6f0376566`. The archived plan digest and timing runner digest matched the report. The Lift timing queue uses its separate exclusive-GPU gate.
