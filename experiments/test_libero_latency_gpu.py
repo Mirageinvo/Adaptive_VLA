@@ -1,7 +1,9 @@
 """Regression tests for allowing only an explicitly monitored idle GPU context."""
 import unittest
+from unittest.mock import patch
+from uuid import UUID
 
-from libero_latency_gpu import check_process_list, idle_samples
+from libero_latency_gpu import check_process_list, cuda_driver_uuid, idle_samples
 
 
 class IdleContextTests(unittest.TestCase):
@@ -30,3 +32,25 @@ class IdleContextTests(unittest.TestCase):
             check_process_list([own, idle], 1)
         with self.assertRaisesRegex(ValueError, "Unexpected GPU"):
             check_process_list([own, idle, "3333333, python"], 1, 1500854)
+
+    def test_cuda_driver_uuid_fallback_uses_the_cuda_ordinal(self):
+        expected = "6325104e-9447-4ce3-1272-7b436a1b61af"
+
+        class Driver:
+            def cuInit(self, flags):
+                return 0
+
+            def cuDeviceGet(self, device, ordinal):
+                device._obj.value = ordinal
+                return 0
+
+            def cuDeviceGetUuid(self, raw_uuid, device):
+                if device.value != 1:
+                    return 101
+                raw_uuid._obj[:] = UUID(expected).bytes
+                return 0
+
+        with patch("libero_latency_gpu.ctypes.CDLL", return_value=Driver()):
+            self.assertEqual(cuda_driver_uuid(1), expected)
+            with self.assertRaisesRegex(RuntimeError, "cuDeviceGetUuid.*101"):
+                cuda_driver_uuid(0)

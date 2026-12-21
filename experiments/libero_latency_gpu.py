@@ -1,8 +1,27 @@
 """Audit an explicitly allowed idle CUDA context during LIBERO timing."""
 from contextlib import contextmanager
+import ctypes
 import os
 from pathlib import Path
 import time
+from uuid import UUID
+
+
+def cuda_driver_uuid(index):
+    """Read the UUID by CUDA ordinal on PyTorch builds without device UUIDs."""
+    driver = ctypes.CDLL("libcuda.so.1")
+
+    def call(name, *args):
+        status = getattr(driver, name)(*args)
+        if status:
+            raise RuntimeError(f"{name} failed with CUDA driver status {status}")
+
+    call("cuInit", 0)
+    device = ctypes.c_int()
+    call("cuDeviceGet", ctypes.byref(device), index)
+    raw_uuid = (ctypes.c_ubyte * 16)()
+    call("cuDeviceGetUuid", ctypes.byref(raw_uuid), device)
+    return str(UUID(bytes=bytes(raw_uuid)))
 
 
 def idle_samples(output, index, pid):

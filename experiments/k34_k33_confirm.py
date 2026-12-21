@@ -15,7 +15,7 @@ import k33_bank as bank
 import k33_eval as old_eval
 import k34_policy
 import k34_protocol
-from libero_latency_gpu import check_process_list, monitor_idle_context
+from libero_latency_gpu import check_process_list, cuda_driver_uuid, monitor_idle_context
 from robomimic_can_replay import lock_output, write_json
 
 
@@ -242,7 +242,9 @@ def latency(plan, plan_path, root, device, idle_context=None):
     processes(0)
     torch.cuda.set_device(dev)
     gpu = torch.cuda.get_device_properties(dev)
-    require(str(gpu.uuid).removeprefix("GPU-") == uuid.removeprefix("GPU-"), "CUDA and timing GPU differ")
+    cuda_uuid = getattr(gpu, "uuid", None)
+    detected_uuid = cuda_driver_uuid(dev.index) if cuda_uuid is None else str(cuda_uuid).removeprefix("GPU-")
+    require(detected_uuid.lower() == uuid.removeprefix("GPU-").lower(), "CUDA and timing GPU differ")
     data = k21_data.load_prepared(require_teacher=False)
     rows = np.stack(k21_latency.make_queue(data["task"], data["val_rows"], 1, 80)).astype(int)
     images = {int(i): np.array(data["IMG"][i], copy=True) for i in np.unique(rows)}
