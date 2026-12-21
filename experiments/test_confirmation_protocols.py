@@ -1,4 +1,5 @@
 """Regression tests for the Lift, Square and SmolVLA confirmation gates."""
+from contextlib import nullcontext
 from copy import deepcopy
 import json
 from pathlib import Path
@@ -13,6 +14,7 @@ import numpy as np
 import torch
 
 import robomimic_square_split_geometry as split_geometry
+import robomimic_transport_anchor_replay as anchor_replay
 from k34_k33_confirm import depth_comparisons, timing_result_path
 from robomimic_can_bar_eval import observation_fingerprint
 from robomimic_can_replay import sha256, write_json
@@ -26,6 +28,55 @@ from smolvla_tree_replication import check_budgets, check_report
 
 
 class ConfirmationProtocols(unittest.TestCase):
+    def test_transport_recorded_state_segments_measure_error_before_the_next_reset(self):
+        class TransportEnv:
+            def __init__(self):
+                self.env = self
+                self.sim = SimpleNamespace(get_state=lambda: np.array([self.position]))
+                self.robots = [SimpleNamespace(gripper=0), SimpleNamespace(gripper=1)]
+                self.transport = self
+
+            @property
+            def payload_pos(self):
+                return np.array([self.position / 1000., 0., 0.])
+
+            payload_quat = np.array([0., 0., 0., 1.])
+            payload = False
+
+            @property
+            def trash_in_trash_bin(self):
+                return self.position >= 6
+
+            @property
+            def payload_in_target_bin(self):
+                return self.position >= 34
+
+            def _check_grasp(self, gripper, _payload):
+                return gripper == 0 and self.position >= 4
+
+            def reset_to(self, state):
+                self.position = state["states"][0]
+
+            def step(self, action):
+                self.position += action[0]
+                return None, 0., False, {}
+
+        raw = np.ones((41, 1))
+        states = np.arange(len(raw), dtype=float)[:, None]
+        with patch.object(anchor_replay, "environment", return_value=nullcontext(TransportEnv())):
+            result = anchor_replay.analyze_demo({}, {}, states, raw, raw + .25, seed=101)
+        self.assertEqual(result["phases"], dict(trash=6, payload=34, payload_grasp=4,
+                                                payload_carry=24, payload_grasp_by_arm=[4, None]))
+        segment = next(row for row in result["segments"] if (row["start"], row["end"]) == (32, 40))
+        self.assertEqual(segment["raw"]["state_max_abs"], 0.)
+        self.assertEqual(segment["decoded"]["state_max_abs"], 2.)
+        self.assertEqual(segment["continuous_decoded"]["state_max_abs"], 10.)
+        self.assertAlmostEqual(segment["decoded"]["payload_position_mm"], 2.)
+        summary = anchor_replay.summarize([result])
+        for period, observations in ((8, 5), (16, 2), (32, 1)):
+            self.assertEqual(summary[period]["planned_endpoints"], observations)
+            self.assertEqual(summary[period]["variants"]["decoded"]["state_max_abs"]["p50"], period / 4)
+
     def test_libero_depth_comparisons_keep_seed_outcomes_paired_in_the_bootstrap(self):
         labels = ["BAR", *[f"parents_attn24_s{seed}_d{depth}" for seed in (0, 1) for depth in (8, 16, 24)]]
         observed = np.array([[1, 0, 1, 0, 1, 0, 1], [1, 0, 0, 1, 1, 1, 0]])
