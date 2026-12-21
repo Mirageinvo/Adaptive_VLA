@@ -1,13 +1,17 @@
 """Regression tests for the Lift, Square and SmolVLA confirmation gates."""
 from copy import deepcopy
+import json
 from pathlib import Path
+import subprocess
+import sys
 from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 
+from k34_k33_confirm import depth_comparisons
 from robomimic_can_bar_eval import observation_fingerprint
-from robomimic_can_replay import write_json
+from robomimic_can_replay import sha256, write_json
 from robomimic_lift_rgb_audit import verify_audit_pair
 from robomimic_measurements import policy_contract
 from robomimic_square_split_confirm import freeze_bank, merge
@@ -18,6 +22,53 @@ from smolvla_tree_replication import check_budgets, check_report
 
 
 class ConfirmationProtocols(unittest.TestCase):
+    def test_libero_depth_comparisons_keep_seed_outcomes_paired_in_the_bootstrap(self):
+        labels = ["BAR", *[f"parents_attn24_s{seed}_d{depth}" for seed in (0, 1) for depth in (8, 16, 24)]]
+        observed = np.array([[1, 0, 1, 0, 1, 0, 1], [1, 0, 0, 1, 1, 1, 0]])
+        comparisons = depth_comparisons(labels, observed, observed)
+        self.assertEqual(set(comparisons), {"L8-L16", "L8-L24", "L16-L24"})
+        paired = comparisons["L16-L24"]
+        self.assertEqual(paired["by_seed"]["0"]["wins"], 1)
+        self.assertEqual(paired["by_seed"]["1"]["losses"], 1)
+        self.assertEqual(paired["two_seed_mean"], dict(delta=0., ci95=[0., 0.], pooled_wins=2, pooled_losses=2))
+
+    def test_square_fixed_ratio_reports_are_reused_after_a_negative_main_effect(self):
+        scripts = Path(__file__).resolve().parent
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            (root / "experiments").symlink_to(scripts, target_is_directory=True)
+            py = root / "data/robomimic/can_ph_v15/venv/bin/python"
+            py.parent.mkdir(parents=True)
+            py.symlink_to(sys.executable)
+            pilot, confirm, out = (root / d for d in ("pilot", "confirm", "out"))
+            for d, name in ((pilot, "paired_pilot"), (confirm, "paired")):
+                (d / name).mkdir(parents=True)
+                (d / name / "paired.csv").write_text('contrast,delta_pp,ci95_pp\nAdaptive vs baseline,-1,"[-2,0]"\n')
+            write_json(pilot / "gate.json", dict(adaptive_second_seed_eligible=True))
+            for mode in ("none", "adaptive"):
+                write_json(out / f"dev_{mode}" / "fixed_ratio_mean.json", dict(status="completed"))
+            seeds = list(range(68000, 68256))
+            for seed in (101, 102):
+                for mode in ("none", "adaptive"):
+                    label = f"s{seed}_{mode}"
+                    native = confirm / f"{label}.json"
+                    geometry = out / label / "geometry_eval.json"
+                    rows = [dict(seed=s, state_sha256=f"state{s}", rgb_sha256=f"rgb{s}",
+                                 proprio_sha256=f"proprio{s}", success=True) for s in seeds]
+                    plan = dict(seeds=seeds, horizon=400, exit_depth=24, execute=8, plan_horizon=20,
+                                architecture="k34_parents_attn24_exits", policy_mode="parents_attn24",
+                                checkpoint_sha256=f"weights_{label}", train_sha256=f"train_{label}")
+                    write_json(native, dict(status="completed", plan=plan, episodes=rows))
+                    write_json(geometry, dict(checkpoint_sha256=plan["checkpoint_sha256"]))
+                    rows[0]["success"] = mode == "none"
+                    intervened = dict(plan, temporal_geometry="fixed_ratio_mean", reference_report_sha256=sha256(native),
+                                      geometry_report_sha256=sha256(geometry))
+                    write_json(out / label / "fixed_ratio_mean.json", dict(status="completed", plan=intervened, episodes=rows))
+            subprocess.run(["bash", str(scripts / "run_square_split_mechanism.sh"), str(pilot), str(confirm), str(out)],
+                           cwd=root, check=True, capture_output=True, text=True, timeout=30)
+            result = json.loads((out / "paired_mechanism.json").read_text())
+            self.assertAlmostEqual(result["two_seed_mean"]["delta_pp"], 100 / 256)
+
     def test_lift_render_preflight_and_rollout_use_rgb_channels(self):
         cameras, proprio = camera_keys("lift"), proprio_keys("lift")
         reference = np.zeros((8, 8, 3), dtype=np.uint8)

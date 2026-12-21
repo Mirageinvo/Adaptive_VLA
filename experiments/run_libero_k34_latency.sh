@@ -8,6 +8,7 @@ archive=${LIBERO_MODEL_CHECKOUT:-$HOME/.avla_k34_bank_9e3274f}
 container=${AVLA_CONTAINER:-avla_malinin_aa}
 out=$main/reports/k34_k33_confirm500_run
 device=${DEVICE:-cuda:1}
+seed=${TIMING_SEED:-0}
 idle_pid=${1:-}
 [[ $device =~ ^cuda:[0-9]+$ && $# -le 1 ]] || { echo 'Expected an explicit CUDA device and at most one host PID' >&2; exit 2; }
 if [[ -n $idle_pid && ! $idle_pid =~ ^[1-9][0-9]*$ ]]; then
@@ -34,4 +35,4 @@ docker exec -w "$archive" -e PYTHONDONTWRITEBYTECODE=1 \
     -e HF_HUB_OFFLINE=1 -e HF_DATASETS_OFFLINE=1 -e OMP_NUM_THREADS=4 -e MKL_NUM_THREADS=4 \
     "$container" sh -c 'export PYTHONPATH="$HOME/LIBERO${PYTHONPATH:+:$PYTHONPATH}"; exec python3 -u "$@"' sh \
     "$here/run_libero_k34_latency.py" --model-checkout "$archive" \
-    --out "$out" --device "$device" "${args[@]}"
+    --out "$out" --device "$device" --timing-seed "$seed" "${args[@]}"

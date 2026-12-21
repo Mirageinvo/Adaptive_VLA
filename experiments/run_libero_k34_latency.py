@@ -15,6 +15,7 @@ def main():
     p.add_argument("--model-checkout", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True, help="Directory containing the frozen confirmation plan")
     p.add_argument("--device", default="cuda:1")
+    p.add_argument("--timing-seed", type=int, choices=(0, 1), default=0)
     p.add_argument("--allow-idle-pid", type=int)
     p.add_argument("--idle-profiler-log", type=Path)
     args = p.parse_args()
@@ -28,6 +29,7 @@ def main():
         p.error(f"Expected unchanged historical model sources at {MODEL_REVISION}")
     runner = Path(__file__).resolve().with_name("k34_k33_confirm.py")
     argv = [str(runner), "latency", "--out", str(out), "--device", args.device]
+    argv.extend(["--timing-seed", str(args.timing_seed)])
     if args.allow_idle_pid is not None:
         argv.extend(["--allow-idle-pid", str(args.allow_idle_pid)])
     if args.idle_profiler_log is not None:

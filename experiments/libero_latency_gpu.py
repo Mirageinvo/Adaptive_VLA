@@ -61,9 +61,13 @@ class IdleContextAudit:
                 raise RuntimeError("The host GPU profiler produced no final sample")
             time.sleep(.2)
         samples = self.check()
+        metrics = [line.split()[4:6] for line in samples]
+        utilization = {name: dict(explicit_zero=sum(row[i] == "0" for row in metrics),
+                                  unreported=sum(row[i] == "-" for row in metrics))
+                       for i, name in enumerate(("sm", "memory_controller"))}
         return dict(pid=self.pid, gpu_index=self.index, profiler="nvidia-smi pmon -s u, 1s",
-                    condition="one timing process with an idle resident CUDA context",
-                    host_log=str(Path(self.output.name).resolve()), samples=samples)
+                    condition="one timing process with no positive utilization reported for the resident context",
+                    host_log=str(Path(self.output.name).resolve()), samples=samples, utilization=utilization)
 
 
 @contextmanager

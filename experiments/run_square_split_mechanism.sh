@@ -20,9 +20,14 @@ until [[ -s "$pilot/gate.json" && -s "$pilot/paired_pilot/paired.csv" ]]; do
 done
 measure() { "$py" -u "$code/robomimic_square_split_geometry.py" --archive "$archive" --dataset "$dataset" \
     --device "$device" --rollout-modes fixed_ratio_mean "$@"; }
+completed() {
+    [[ -s "$1" ]] && "$py" -c 'import json,sys; sys.exit(json.load(open(sys.argv[1]))["status"] != "completed")' "$1"
+}
 for mode in none adaptive; do
-    measure --run "$pilot/$mode" --reference "$pilot/$mode/dev4k/depth_24.json" \
-        --count 32 --out "$out/dev_$mode"
+    if ! completed "$out/dev_$mode/fixed_ratio_mean.json"; then
+        measure --run "$pilot/$mode" --reference "$pilot/$mode/dev4k/depth_24.json" \
+            --count 32 --out "$out/dev_$mode"
+    fi
 done
 if ! "$py" -c 'import json,sys; sys.exit(not json.load(open(sys.argv[1]))["adaptive_second_seed_eligible"])' "$pilot/gate.json"; then
     echo 'Adaptive failed the pilot gate. Saved the dev mechanism checks.'
@@ -32,24 +37,14 @@ until [[ -s "$confirm/paired/paired.csv" ]]; do
     if (( SECONDS >= deadline )); then exit 1; fi
     sleep 60
 done
-if ! "$py" - "$confirm/paired/paired.csv" <<'PY'
-import csv, json, sys
-with open(sys.argv[1], newline='') as f:
-    rows={r['contrast']:r for r in csv.DictReader(f)}
-good=(all(float(rows[f's{s}_adaptive:s{s}_none']['delta_pp'])>0 for s in (101,102))
-      and json.loads(rows['Adaptive vs baseline']['ci95_pp'])[0]>0)
-sys.exit(not good)
-PY
-then
-    echo 'Main effect did not meet the confirmation gate. Saved the dev mechanism checks.'
-    exit
-fi
 for seed in 101 102; do
     for mode in none adaptive; do
         label=s${seed}_$mode
         model=$confirm/$label
         if [[ $seed == 101 ]]; then model=$pilot/$mode; fi
-        measure --run "$model" --reference "$confirm/$label.json" --count 256 --out "$out/$label"
+        if ! completed "$out/$label/fixed_ratio_mean.json"; then
+            measure --run "$model" --reference "$confirm/$label.json" --count 256 --out "$out/$label"
+        fi
     done
 done
 "$py" - "$confirm" "$out" <<'PY'
@@ -57,7 +52,7 @@ import numpy as np
 import sys
 from pathlib import Path
 from robomimic_can_replay import sha256, write_json
-from robomimic_measurements import episodes, signature, start_keys, summarize_diff
+from robomimic_measurements import episodes, policy_contract, signature, start_keys, summarize_diff
 confirm,out=map(Path,sys.argv[1:]); by_seed={}; bank=None
 for seed in (101,102):
     effects={}
@@ -65,7 +60,10 @@ for seed in (101,102):
         label=f's{seed}_{mode}'; path=confirm/f'{label}.json'
         plan,a=episodes(path); other,b=episodes(out/label/'fixed_ratio_mean.json')
         k=start_keys(a,True)
-        if (bank is not None and bank!=k or k!=start_keys(b,True) or signature(plan)!=signature(other)
+        if (len(k)!=256 or (bank is not None and bank!=k) or k!=start_keys(b,True)
+                or signature(plan)!=signature(other) or policy_contract(plan)!=policy_contract(other)
+                or any(plan[key]!=other[key] for key in ('checkpoint_sha256','train_sha256'))
+                or other['geometry_report_sha256']!=sha256(out/label/'geometry_eval.json')
                 or other['temporal_geometry']!='fixed_ratio_mean' or other['reference_report_sha256']!=sha256(path)):
             raise ValueError(f'{label}: incomparable starts or intervention')
         bank=k; effects[mode]=np.array([int(x['success'])-int(y['success']) for x,y in zip(a,b,strict=True)])

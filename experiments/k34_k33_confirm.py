@@ -6,6 +6,7 @@ import json
 import subprocess
 import sys
 from functools import lru_cache
+from itertools import combinations
 from pathlib import Path
 from time import perf_counter_ns
 
@@ -175,7 +176,25 @@ def run(plan, plan_path, root, device, smoke):
             print(f"{label} task {task} block {start}: {sum(e['success'] for e in rows)}/5", flush=True)
 
 
-def analyze(plan, plan_path, root):
+def depth_comparisons(labels, observed, draws):
+    result = {}
+    for left, right in combinations(DEPTHS, 2):
+        first = [labels.index(k34_policy.label("parents_attn24", seed, left)) for seed in SEEDS]
+        second = [labels.index(k34_policy.label("parents_attn24", seed, right)) for seed in SEEDS]
+        delta = observed[:, first] - observed[:, second]
+        boot = draws[:, first] - draws[:, second]
+        by_seed = {}
+        for i, seed in enumerate(SEEDS):
+            by_seed[str(seed)] = dict(delta=float(delta[:, i].mean()), wins=int((delta[:, i] > 0).sum()),
+                                      losses=int((delta[:, i] < 0).sum()),
+                                      ci95=np.quantile(boot[:, i], [.025, .975]).tolist())
+        result[f"L{left}-L{right}"] = dict(by_seed=by_seed, two_seed_mean=dict(
+            delta=float(delta.mean()), ci95=np.quantile(boot.mean(1), [.025, .975]).tolist(),
+            pooled_wins=int((delta > 0).sum()), pooled_losses=int((delta < 0).sum())))
+    return result
+
+
+def paired_panel(plan, plan_path, root, verify=verify_block):
     labels = ["BAR", *plan["arms"]]
     per_task = []
     for task in TASKS:
@@ -183,7 +202,7 @@ def analyze(plan, plan_path, root):
         for start in plan["starts"][str(task)]:
             pred["BAR"].extend(e["success"] for e in plan["baseline"][f"{task}:{start}"]["episodes"])
             for label in plan["arms"]:
-                pred[label].extend(e["success"] for e in verify_block(
+                pred[label].extend(e["success"] for e in verify(
                     plan, plan_path, label, task, start, path_for(root, label, task, start)))
         per_task.append(np.array([pred[k] for k in labels], dtype=int).T)
     rng = np.random.default_rng(plan["bootstrap_seed"])
@@ -193,6 +212,11 @@ def analyze(plan, plan_path, root):
         draws += rng.multinomial(len(data), counts / len(data), size=len(draws)) @ unique
     observed = np.concatenate(per_task)
     draws /= len(observed)
+    return labels, observed, draws
+
+
+def analyze(plan, plan_path, root):
+    labels, observed, draws = paired_panel(plan, plan_path, root)
     comparisons = {}
     for i, label in enumerate(labels[1:], 1):
         delta = observed[:, i] - observed[:, 0]
@@ -208,12 +232,13 @@ def analyze(plan, plan_path, root):
         averaged[str(depth)] = dict(delta=float(observed[:, indices].mean() - observed[:, 0].mean()),
                                     ci95=np.quantile(diff, [.025, .975]).tolist())
     result = dict(episodes=len(observed), counts=dict(zip(labels, observed.sum(0).tolist())),
-                  comparisons=comparisons, averaged=averaged, plan_sha1=digest(plan_path))
+                  comparisons=comparisons, averaged=averaged,
+                  depth_comparisons=depth_comparisons(labels, observed, draws), plan_sha1=digest(plan_path))
     write_json(root / "summary.json", result)
     print(json.dumps(result, indent=2))
 
 
-def latency(plan, plan_path, root, device, idle_context=None):
+def latency(plan, plan_path, result_path, device, seed, idle_context=None):
     import torch
 
     import k15h_protocol
@@ -223,7 +248,6 @@ def latency(plan, plan_path, root, device, idle_context=None):
     import k21_model
     import k34_model
 
-    result_path = root / "latency.json"
     require(not result_path.exists(), "Choose a fresh latency report")
     dev = torch.device(device)
     gpu = subprocess.check_output(["nvidia-smi", "-i", str(dev.index), "--query-gpu=uuid,name",
@@ -248,7 +272,6 @@ def latency(plan, plan_path, root, device, idle_context=None):
     data = k21_data.load_prepared(require_teacher=False)
     rows = np.stack(k21_latency.make_queue(data["task"], data["val_rows"], 1, 80)).astype(int)
     images = {int(i): np.array(data["IMG"][i], copy=True) for i in np.unique(rows)}
-    seed = SEEDS[0]
     spec = plan["arms"][k34_policy.label("parents_attn24", seed, 24)]["spec"]
     tree, _, _, _ = k34_policy.load_trained(torch, "parents_attn24", seed, 24, spec, device)
     tree.checkpoint = False
@@ -321,6 +344,7 @@ def main():
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--per-task", type=int, choices=(50, 300), default=50)
     p.add_argument("--device", default="cuda:1")
+    p.add_argument("--timing-seed", type=int, choices=SEEDS, help="Training seed to benchmark, default 0")
     p.add_argument("--allow-idle-pid", type=int, help="Audit and allow this idle resident CUDA context for timing")
     p.add_argument("--idle-profiler-log", type=Path, help="Live nvidia-smi pmon log collected on the GPU host")
     p.add_argument("--label")
@@ -331,6 +355,8 @@ def main():
         p.error("--allow-idle-pid is only available for latency and requires a positive PID")
     if (args.allow_idle_pid is None) != (args.idle_profiler_log is None):
         p.error("Supply --allow-idle-pid and --idle-profiler-log together")
+    if args.timing_seed is not None and args.stage != "latency":
+        p.error("--timing-seed is only available for latency")
     root = args.out.resolve()
     plan_path = root / "plan.json"
     if args.stage == "freeze":
@@ -349,8 +375,10 @@ def main():
         analyze(plan, plan_path, root)
     elif args.stage == "latency":
         index = int(args.device.removeprefix("cuda:"))
-        with lock_output(root / "latency.json"), monitor_idle_context(index, args.allow_idle_pid, args.idle_profiler_log) as idle:
-            latency(plan, plan_path, root, args.device, idle)
+        seed = SEEDS[0] if args.timing_seed is None else args.timing_seed
+        result_path = root / ("latency.json" if seed == SEEDS[0] else f"latency_seed{seed}.json")
+        with lock_output(result_path), monitor_idle_context(index, args.allow_idle_pid, args.idle_profiler_log) as idle:
+            latency(plan, plan_path, result_path, args.device, seed, idle)
     else:
         run(plan, plan_path, root, args.device, args.stage == "smoke")
 

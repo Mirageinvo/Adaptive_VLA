@@ -365,4 +365,16 @@ The timing finished on cds2 V100 1 using the reviewed runner `faa9d7f` and the h
 | K-34 L16 | 452/500 (90.4%) | 99.26 | 102.77 | 2.08× |
 | K-34 L24 | 457/500 (91.4%) | 127.85 | 130.75 | 1.61× |
 
-The 98 process checks and 168 host profiler samples for resident PID 1500854 reported no SM or memory-controller activity from that context. The GPU ran one active timing process with one idle resident context. The primary result is `reports/k34_k33_confirm500_run/latency.json` on cds2, SHA-256 `0834bb26927574e30cf1221b427d0af6577f91a320b2a113e5bfa3f6f0376566`. The archived plan digest and timing runner digest matched the report. The Lift timing queue uses its separate exclusive-GPU gate.
+The 98 process checks recorded one timing process and one resident CUDA context. In the 168 samples saved for resident PID 1500854, `pmon` showed `-` for both SM and memory-controller utilization in every row. There were no explicit zeros and no positive utilization readings for that PID. The full host log contains 170 rows for the same PID with the same readings. The primary result is `reports/k34_k33_confirm500_run/latency.json` on cds2, SHA-256 `0834bb26927574e30cf1221b427d0af6577f91a320b2a113e5bfa3f6f0376566`. The archived plan digest and timing runner digest matched the report. The Lift timing queue uses its separate exclusive-GPU gate.
+
+### Exploratory paired comparisons between LIBERO K-34 exits
+
+All 600 Tree rollout blocks were revalidated against the frozen plan and their common start fingerprints. The paired bootstrap used the original 20,000 task-stratified draws and kept the outcomes for both training seeds together for each scene. The entries show ΔSR and paired percentile 95% CI in percentage points, with wins/losses for each seed.
+
+| Contrast | Seed 0, Δ [95% CI], W/L | Seed 1, Δ [95% CI], W/L | Equal-weight mean, Δ [95% CI] |
+|---|---:|---:|---:|
+| L8 − L16 | −2.4 [−5.6, 0.8], 30/42 | −5.4 [−9.0, −2.0], 28/55 | −3.9 [−6.3, −1.5] |
+| L8 − L24 | −3.4 [−6.6, −0.2], 27/44 | −5.2 [−8.6, −1.8], 26/52 | −4.3 [−6.7, −2.0] |
+| L16 − L24 | −1.0 [−4.2, 2.0], 30/35 | +0.2 [−2.6, 3.0], 28/27 | −0.4 [−2.6, 1.7] |
+
+For L16 versus L24, the lower confidence bound of the two-seed mean exceeds the exploratory −3 pp reference. Seed 0 alone has a lower bound of −4.2 pp. The primary predeclared analysis compared each exit with BAR. The [supplemental analyzer](analyze_libero_k34_depths.py) uses the original frozen verifier and writes a separate report. Timing seed 1 is supported through `TIMING_SEED=1` and writes `latency_seed1.json` alongside the seed-0 report.
