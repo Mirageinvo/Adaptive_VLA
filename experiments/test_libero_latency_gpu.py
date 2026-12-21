@@ -1,9 +1,10 @@
 """Regression tests for allowing only an explicitly monitored idle GPU context."""
 import unittest
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 from uuid import UUID
 
 from libero_latency_gpu import check_process_list, cuda_driver_uuid, idle_samples
+from robomimic_policy_latency import audit_timing
 
 
 class IdleContextTests(unittest.TestCase):
@@ -32,6 +33,20 @@ class IdleContextTests(unittest.TestCase):
             check_process_list([own, idle], 1)
         with self.assertRaisesRegex(ValueError, "Unexpected GPU"):
             check_process_list([own, idle, "3333333, python"], 1, 1500854)
+
+    def test_robomimic_shared_timing_audits_the_pinned_context(self):
+        context = Mock(pid=1500854)
+        processes = "2222222, python3\n1500854, python\n"
+        with patch("robomimic_policy_latency.subprocess.check_output", return_value=processes) as query:
+            self.assertEqual(audit_timing("test-uuid", context), processes.splitlines())
+            self.assertEqual(query.call_args.args[0][2], "GPU-test-uuid")
+            context.check.assert_called_once_with()
+            query.return_value += "3333333, python\n"
+            with self.assertRaisesRegex(ValueError, "Unexpected GPU"):
+                audit_timing("test-uuid", context)
+        with patch("robomimic_policy_latency.audit", return_value=["own"]) as exclusive:
+            self.assertEqual(audit_timing("test-uuid", None), ["own"])
+            exclusive.assert_called_once_with("test-uuid")
 
     def test_cuda_driver_uuid_fallback_uses_the_cuda_ordinal(self):
         expected = "6325104e-9447-4ce3-1272-7b436a1b61af"

@@ -254,6 +254,8 @@ The local prefix diagnostic now executes the original float64 prefix independent
 
 The aicenter3 CPU queue `codec20k_prefix_queue` was started in the Transport run directory and awaits the reviewed `34f13b5` sources. The exact checkpoint manifest's 20k step and weight hashes match the archived validation replay. The queue runs dev8 first and checks the measured raw branch on all three periods before starting validation20. Each table reports raw and decoded coverage against the planned endpoints, and uses common reached endpoints for error and retention statistics. The coverage and paired tables are saved separately for each split. The queue records endpoints unavailable after original reference termination.
 
+The pull to `5880ef9` changed only this journal relative to `34f13b5`. After excluding the journal from the source check, the replacement CPU queue opened the dev8 report at the verified codec step 20,000. The nominal sequential workload is 255,348 simulator commands for dev8 and 649,370 for validation20, including both replays of each prefix and the two continuous references. The prior CPU audit's throughput implies about two hours for dev8 and another five hours for validation20.
+
 The LIBERO BAR K-34 paired rollout on cds2 saved 28 complete five-episode blocks before a subprocess failed during `forkserver` semaphore reconstruction. This is 140 of 3,000 planned policy episodes on the 500-start bank. The separate V100 timing watcher is still pending, as V100 1 retains another process's CUDA context.
 
 ### Follow-up confirmation and tail controls
@@ -406,3 +408,24 @@ For an exclusive repeat of the LIBERO timing, run with `EXCLUSIVE_TIMING_REPEAT=
 The obsolete Square mechanism waiter was terminated on aicenter1 and its lock was acquired successfully in a nonblocking check. The separate confirm queue continued its rollouts. The previous dev mechanism evaluations are available for reuse. The main checkouts were still at `6812b47` on aicenter1 and `faa9d7f` on cds2 when checked, so the replacement queue and exclusive LIBERO repeats await the reviewed cluster revision. The geometry runner now reuses the original report and mean fractions when a fixed-ratio rollout already exists. It validates the stored geometry SHA, archive and weights before resuming. The regression test resumed a partial rollout with a legacy label and rejected a changed report digest. All 44 CPU tests passed.
 
 After the pull to `af02e52`, the replacement Square mechanism queue acquired its lock on aicenter1 and began waiting for the paired confirmation table. On cds2, a single queue now waits for an exclusive V100, measures LIBERO seeds 0 and 1 in separate reports on the selected card, and then runs the pinned Lift timing. It replaces the two previous waiting processes. Both V100s still had other CUDA contexts at the launch check. The original LIBERO timing report retained its SHA-256.
+
+### Completed Square, Can and SmolVLA confirmations
+
+Square completed all 1,024 confirmation episodes and all 1,024 fixed-fraction episodes on the same starts. Learned Baseline/Adaptive scores were 201/203 out of 256 on seed 101 and 191/196 on seed 102. The average Adaptive gain was +1.37 pp with paired 95% CI [−2.54, +5.27]. With fractions fixed, Baseline/Adaptive scored 205/197 on seed 101 and 181/186 on seed 102. Adaptive minus Baseline in loss from fixing the fractions was +1.95 pp [−3.71, +7.62]. The paired mechanism table is `split_mechanism_20261221/results.md` on aicenter1.
+
+Can Padded Tree seed 102 completed all exits. K-26 scored 241/256, and K-34 L8, L16 and L24 scored 148/256, 235/256 and 246/256. The equal-weight L24 mean across seeds was 96.48%, compared with 87.11% for the 52.5k Padded BAR on the common bank. The paired mean contrast was +9.38 pp [5.08, 13.87]. Can timing saved its command agreement checks and 720 individual samples, but its final exclusivity check detected another CUDA context. The incomplete report remains in place. The replacement `can_latency_retry_queue` waits for an exclusive V100 0 on ccmplanner and saves a separate report for each attempt. The two LIBERO repeats and Lift timing are still waiting for an exclusive V100 on cds2.
+
+SmolVLA Joint seed 102 completed confirm300 with 226/300 at L6, 217/300 at L10 and 211/300 at L16. Root-only reached 70/100 at the 4k dev evaluation, then resumed training. It was above 5.9k/30k at the status check, with seven dev100 evaluations and its L6 confirm300 scheduled after training.
+
+At the user's direction, the cds2 exclusive wait was replaced by a monitored timing of both LIBERO seeds on `cuda:1` using the same frozen bank. The resident context is PID 1500854. The preflight GPU utilization was 0%, and the per-process `pmon` fields were unreported. The run writes into `reports/k34_k33_confirm500_run/resident_cuda1.7xBnqM/`; the original latency report remains untouched. The local Robomimic timing runner now supports the same explicit monitored context for a subsequent Lift run, using separate output and retaining command agreement checks. The new option awaits review and pull.
+
+Both LIBERO repeats completed on that V100 with the original plan digest and identical observations. Each row contains 240 samples per seed.
+
+| Policy | Seed 0 p50 / p95 (ms) | Seed 1 p50 / p95 (ms) |
+|---|---:|---:|
+| BAR | 207.40 / 255.06 | 204.89 / 209.83 |
+| K-34 L8 | 72.74 / 87.60 | 71.56 / 74.04 |
+| K-34 L16 | 100.40 / 103.08 | 99.20 / 102.11 |
+| K-34 L24 | 129.12 / 159.75 | 127.81 / 130.71 |
+
+The seed-0 BAR round medians were 206.44, 204.60, and 252.27 ms. The seed-1 BAR round medians were 205.93, 204.31, and 204.49 ms. Both seed series put the L16 p50 speedup near 2.07×. The resident context's SM and memory-controller activity were unreported in all 338 cumulative samples. The slow seed-0 round is visible in the report. The original `latency.json` retained its digest. All 47 CPU tests passed after adding the monitored-context option to the local Robomimic runner.

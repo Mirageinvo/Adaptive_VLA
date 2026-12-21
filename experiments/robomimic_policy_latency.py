@@ -3,10 +3,12 @@ import argparse
 from importlib import metadata
 import json
 from pathlib import Path
+import subprocess
 
 import numpy as np
 import torch
 
+from libero_latency_gpu import check_process_list, monitor_idle_context
 from robomimic_can_bar_eval import ChunkPolicy, checked_bar_run, load_bar_models, observation_fingerprint
 from robomimic_can_replay import lock_output, sha256, write_json
 from robomimic_measurements import episodes
@@ -15,6 +17,17 @@ from robomimic_square_tree import DATASETS, checked_tree_run, load_tree_policy
 from robomimic_square_tree_exits import load_trained
 from robomimic_tasks import camera_keys, proprio_keys
 from smolvla_latency import audit
+
+
+def audit_timing(uuid, idle_context):
+    if idle_context is None:
+        return audit(uuid)
+    uuid = "GPU-" + uuid.removeprefix("GPU-")
+    rows = subprocess.check_output(["nvidia-smi", "-i", uuid, "--query-compute-apps=pid,process_name",
+                                    "--format=csv,noheader"], text=True).strip().splitlines()
+    check_process_list(rows, 1, idle_context.pid)
+    idle_context.check()
+    return rows
 
 
 def policy_for(args, run, plan):
@@ -43,7 +56,7 @@ def policy_for(args, run, plan):
     return policy, parent
 
 
-def main(args):
+def main(args, idle_context=None):
     if args.out.exists():
         raise ValueError("Choose a fresh timing output")
     args.profile = "v100"
@@ -51,6 +64,11 @@ def main(args):
     props = torch.cuda.get_device_properties(args.device)
     if not args.write_reference and "V100" not in props.name:
         raise ValueError("Use the V100 for comparable Robomimic measurements")
+    if idle_context is not None:
+        host_uuid = subprocess.check_output(["nvidia-smi", "-i", str(idle_context.index), "--query-gpu=uuid",
+                                             "--format=csv,noheader"], text=True).strip()
+        if host_uuid.removeprefix("GPU-").lower() != str(props.uuid).removeprefix("GPU-").lower():
+            raise ValueError("CUDA device and the monitored host GPU differ")
     variants = {}
     for label, run, replay in args.arm:
         if label in variants:
@@ -88,7 +106,7 @@ def main(args):
             report["policies"][label] = dict(run=str(run.resolve()), weights_sha256=plan["checkpoint_sha256"],
                                               depth=plan.get("exit_depth"), replay_sha256=sha256(rollout))
             if not args.write_reference:
-                report["audits"].append(audit(str(props.uuid)))
+                report["audits"].append(audit_timing(str(props.uuid), idle_context))
             with torch.no_grad():
                 if repeat == 1:
                     probe = []
@@ -130,14 +148,16 @@ def main(args):
                     frames = bank[i % len(bank)][2]
                     time_calls(policy, frames[:1])
                     time_calls(policy, frames)
-                for demo, start, frames in bank:
+                for index, (demo, start, frames) in enumerate(bank):
+                    if idle_context is not None and index % 10 == 0:
+                        report["audits"].append(audit_timing(str(props.uuid), idle_context))
                     plan_ms = time_calls(policy, frames[:1])
                     plan_calls = len(policy.chunk_ms)
                     eight_calls_ms = time_calls(policy, frames)
                     report["samples"].append(dict(round=repeat, policy=label, demo=demo, start=start,
                                                    plan_calls=plan_calls, eight_calls=len(policy.chunk_ms),
                                                    plan_ms=plan_ms, eight_calls_ms=eight_calls_ms))
-            report["audits"].append(audit(str(props.uuid)))
+            report["audits"].append(audit_timing(str(props.uuid), idle_context))
             del policy
             torch.cuda.empty_cache()
             write_json(args.out, report)
@@ -150,6 +170,8 @@ def main(args):
         rows = [r for r in report["samples"] if r["policy"] == label]
         report["latency_ms"][label] = {key: dict(zip(("p50", "p95"), np.percentile(
             [r[key] for r in rows], [50, 95]).tolist())) for key in ("plan_ms", "eight_calls_ms")}
+    if idle_context is not None:
+        report["idle_context"] = idle_context.report()
     report["status"] = "completed"
     write_json(args.out, report)
     print(json.dumps(report["latency_ms"], indent=2))
@@ -164,11 +186,21 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=8)
     parser.add_argument("--seed", type=int, default=101)
+    parser.add_argument("--allow-idle-pid", type=int, help="Allow one monitored resident CUDA context during timing")
+    parser.add_argument("--idle-profiler-log", type=Path, help="Live host nvidia-smi pmon log for the resident process")
     reference = parser.add_mutually_exclusive_group()
     reference.add_argument("--write-reference", action="store_true")
     reference.add_argument("--reference-plans", type=Path)
     a = parser.parse_args()
     if min(a.warmup, a.rounds) < 1:
         parser.error("Expected positive timing parameters")
-    with lock_output(a.out):
-        main(a)
+    if (a.allow_idle_pid is None) != (a.idle_profiler_log is None):
+        parser.error("Supply --allow-idle-pid and --idle-profiler-log together")
+    index = None
+    if a.allow_idle_pid is not None:
+        device = torch.device(a.device)
+        if a.allow_idle_pid <= 0 or a.write_reference or device.type != "cuda" or device.index is None:
+            parser.error("Expected a positive PID and an explicit CUDA index for monitored timing")
+        index = device.index
+    with lock_output(a.out), monitor_idle_context(index, a.allow_idle_pid, a.idle_profiler_log) as idle:
+        main(a, idle)
