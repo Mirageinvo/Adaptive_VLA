@@ -51,6 +51,12 @@ def require(check, message):
         raise ValueError(message)
 
 
+def timing_result_path(root, seed, exclusive_repeat):
+    if exclusive_repeat:
+        return root / f"latency_seed{seed}_exclusive.json"
+    return root / ("latency.json" if seed == SEEDS[0] else f"latency_seed{seed}.json")
+
+
 def freeze(out, count):
     import k21_data
 
@@ -345,6 +351,7 @@ def main():
     p.add_argument("--per-task", type=int, choices=(50, 300), default=50)
     p.add_argument("--device", default="cuda:1")
     p.add_argument("--timing-seed", type=int, choices=SEEDS, help="Training seed to benchmark, default 0")
+    p.add_argument("--exclusive-repeat", action="store_true", help="Save a separate timing on a GPU with no other CUDA contexts")
     p.add_argument("--allow-idle-pid", type=int, help="Audit and allow this idle resident CUDA context for timing")
     p.add_argument("--idle-profiler-log", type=Path, help="Live nvidia-smi pmon log collected on the GPU host")
     p.add_argument("--label")
@@ -357,6 +364,8 @@ def main():
         p.error("Supply --allow-idle-pid and --idle-profiler-log together")
     if args.timing_seed is not None and args.stage != "latency":
         p.error("--timing-seed is only available for latency")
+    if args.exclusive_repeat and (args.stage != "latency" or args.allow_idle_pid is not None):
+        p.error("--exclusive-repeat requires latency with an exclusive GPU")
     root = args.out.resolve()
     plan_path = root / "plan.json"
     if args.stage == "freeze":
@@ -376,7 +385,7 @@ def main():
     elif args.stage == "latency":
         index = int(args.device.removeprefix("cuda:"))
         seed = SEEDS[0] if args.timing_seed is None else args.timing_seed
-        result_path = root / ("latency.json" if seed == SEEDS[0] else f"latency_seed{seed}.json")
+        result_path = timing_result_path(root, seed, args.exclusive_repeat)
         with lock_output(result_path), monitor_idle_context(index, args.allow_idle_pid, args.idle_profiler_log) as idle:
             latency(plan, plan_path, result_path, args.device, seed, idle)
     else:

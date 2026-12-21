@@ -9,7 +9,7 @@ import unittest
 
 import numpy as np
 
-from k34_k33_confirm import depth_comparisons
+from k34_k33_confirm import depth_comparisons, timing_result_path
 from robomimic_can_bar_eval import observation_fingerprint
 from robomimic_can_replay import sha256, write_json
 from robomimic_lift_rgb_audit import verify_audit_pair
@@ -45,6 +45,9 @@ class ConfirmationProtocols(unittest.TestCase):
                 (d / name).mkdir(parents=True)
                 (d / name / "paired.csv").write_text('contrast,delta_pp,ci95_pp\nAdaptive vs baseline,-1,"[-2,0]"\n')
             write_json(pilot / "gate.json", dict(adaptive_second_seed_eligible=True))
+            archive = pilot / "code/experiments/tree101_offline.json"
+            write_json(archive, dict(train=[["demo_train", i] for i in range(96)],
+                                     validation=[dict(demo="demo_val", step=i) for i in range(60)]))
             for mode in ("none", "adaptive"):
                 write_json(out / f"dev_{mode}" / "fixed_ratio_mean.json", dict(status="completed"))
             seeds = list(range(68000, 68256))
@@ -59,15 +62,42 @@ class ConfirmationProtocols(unittest.TestCase):
                                 architecture="k34_parents_attn24_exits", policy_mode="parents_attn24",
                                 checkpoint_sha256=f"weights_{label}", train_sha256=f"train_{label}")
                     write_json(native, dict(status="completed", plan=plan, episodes=rows))
-                    write_json(geometry, dict(checkpoint_sha256=plan["checkpoint_sha256"]))
+                    write_json(geometry, dict(checkpoint_sha256=plan["checkpoint_sha256"],
+                                              archive_sha256=sha256(archive),
+                                              arm="tree101" if label == "s101_none" else label))
                     rows[0]["success"] = mode == "none"
                     intervened = dict(plan, temporal_geometry="fixed_ratio_mean", reference_report_sha256=sha256(native),
                                       geometry_report_sha256=sha256(geometry))
                     write_json(out / label / "fixed_ratio_mean.json", dict(status="completed", plan=intervened, episodes=rows))
-            subprocess.run(["bash", str(scripts / "run_square_split_mechanism.sh"), str(pilot), str(confirm), str(out)],
-                           cwd=root, check=True, capture_output=True, text=True, timeout=30)
-            result = json.loads((out / "paired_mechanism.json").read_text())
+            cmd = ["bash", str(scripts / "run_square_split_mechanism.sh"), str(pilot), str(confirm), str(out)]
+            subprocess.run(cmd, cwd=root, check=True, capture_output=True, text=True, timeout=30)
+            result_path = out / "paired_mechanism.json"
+            result = json.loads(result_path.read_text())
             self.assertAlmostEqual(result["two_seed_mean"]["delta_pp"], 100 / 256)
+            self.assertEqual(result["archive_sha256"], sha256(archive))
+            self.assertEqual([r["arm"] for r in result["policies"]], ["s101_none", "s101_adaptive", "s102_none", "s102_adaptive"])
+            self.assertIn("| Adaptive, seed 102 | 256/256 (100.00%) | 255/256 (99.61%) | +0.39 |",
+                          (out / "results.md").read_text())
+            geometry = out / "s102_adaptive/geometry_eval.json"
+            fixed = geometry.with_name("fixed_ratio_mean.json")
+            original_geometry = json.loads(geometry.read_text())
+            for field, expected in (("archive_sha256", "different observation archive"), ("arm", "different policy")):
+                with self.subTest(field=field):
+                    write_json(geometry, dict(original_geometry, **{field: "different"}))
+                    replay = json.loads(fixed.read_text())
+                    replay["plan"]["geometry_report_sha256"] = sha256(geometry)
+                    write_json(fixed, replay)
+                    rejected = subprocess.run(cmd, cwd=root, capture_output=True, text=True, timeout=30)
+                    self.assertNotEqual(rejected.returncode, 0)
+                    self.assertIn(expected, rejected.stderr)
+                    self.assertEqual(json.loads(result_path.read_text()), result)
+
+    def test_libero_exclusive_repeat_uses_a_new_result_path(self):
+        root = Path("confirm")
+        self.assertEqual(timing_result_path(root, 0, False), root / "latency.json")
+        self.assertEqual(timing_result_path(root, 1, False), root / "latency_seed1.json")
+        self.assertEqual(timing_result_path(root, 0, True), root / "latency_seed0_exclusive.json")
+        self.assertEqual(timing_result_path(root, 1, True), root / "latency_seed1_exclusive.json")
 
     def test_lift_render_preflight_and_rollout_use_rgb_channels(self):
         cameras, proprio = camera_keys("lift"), proprio_keys("lift")

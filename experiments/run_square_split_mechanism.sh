@@ -25,7 +25,7 @@ completed() {
 }
 for mode in none adaptive; do
     if ! completed "$out/dev_$mode/fixed_ratio_mean.json"; then
-        measure --run "$pilot/$mode" --reference "$pilot/$mode/dev4k/depth_24.json" \
+        measure --arm "dev_$mode" --run "$pilot/$mode" --reference "$pilot/$mode/dev4k/depth_24.json" \
             --count 32 --out "$out/dev_$mode"
     fi
 done
@@ -37,38 +37,17 @@ until [[ -s "$confirm/paired/paired.csv" ]]; do
     if (( SECONDS >= deadline )); then exit 1; fi
     sleep 60
 done
+analyze() { "$py" -u "$code/robomimic_square_split_mechanism.py" --archive "$archive" \
+    --confirm "$confirm" --out "$out" "$@"; }
+analyze --verify-existing
 for seed in 101 102; do
     for mode in none adaptive; do
         label=s${seed}_$mode
         model=$confirm/$label
         if [[ $seed == 101 ]]; then model=$pilot/$mode; fi
         if ! completed "$out/$label/fixed_ratio_mean.json"; then
-            measure --run "$model" --reference "$confirm/$label.json" --count 256 --out "$out/$label"
+            measure --arm "$label" --run "$model" --reference "$confirm/$label.json" --count 256 --out "$out/$label"
         fi
     done
 done
-"$py" - "$confirm" "$out" <<'PY'
-import numpy as np
-import sys
-from pathlib import Path
-from robomimic_can_replay import sha256, write_json
-from robomimic_measurements import episodes, policy_contract, signature, start_keys, summarize_diff
-confirm,out=map(Path,sys.argv[1:]); by_seed={}; bank=None
-for seed in (101,102):
-    effects={}
-    for mode in ('adaptive','none'):
-        label=f's{seed}_{mode}'; path=confirm/f'{label}.json'
-        plan,a=episodes(path); other,b=episodes(out/label/'fixed_ratio_mean.json')
-        k=start_keys(a,True)
-        if (len(k)!=256 or (bank is not None and bank!=k) or k!=start_keys(b,True)
-                or signature(plan)!=signature(other) or policy_contract(plan)!=policy_contract(other)
-                or any(plan[key]!=other[key] for key in ('checkpoint_sha256','train_sha256'))
-                or other['geometry_report_sha256']!=sha256(out/label/'geometry_eval.json')
-                or other['temporal_geometry']!='fixed_ratio_mean' or other['reference_report_sha256']!=sha256(path)):
-            raise ValueError(f'{label}: incomparable starts or intervention')
-        bank=k; effects[mode]=np.array([int(x['success'])-int(y['success']) for x,y in zip(a,b,strict=True)])
-    by_seed[seed]=effects['adaptive']-effects['none']
-draws=np.random.default_rng(42).integers(0,256,(20000,256))
-write_json(out/'paired_mechanism.json',dict(by_seed={s:summarize_diff(d,draws) for s,d in by_seed.items()},
-    two_seed_mean=summarize_diff(np.stack(list(by_seed.values())).mean(0),draws)))
-PY
+analyze

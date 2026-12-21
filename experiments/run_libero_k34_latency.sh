@@ -15,6 +15,10 @@ if [[ -n $idle_pid && ! $idle_pid =~ ^[1-9][0-9]*$ ]]; then
     echo 'Expected the positive host PID of an idle CUDA context' >&2
     exit 2
 fi
+if [[ ${EXCLUSIVE_TIMING_REPEAT:-0} == 1 && -n $idle_pid ]]; then
+    echo 'An exclusive repeat requires a GPU with no other CUDA contexts' >&2
+    exit 2
+fi
 test -s "$out/plan.json"
 test -s "$out/summary.json"
 
@@ -29,6 +33,9 @@ if [[ -n $idle_pid ]]; then
     }
     trap stop_profiler EXIT
     args=(--allow-idle-pid "$idle_pid" --idle-profiler-log "$pmon_log")
+fi
+if [[ ${EXCLUSIVE_TIMING_REPEAT:-0} == 1 ]]; then
+    args+=(--exclusive-repeat)
 fi
 
 docker exec -w "$archive" -e PYTHONDONTWRITEBYTECODE=1 \
