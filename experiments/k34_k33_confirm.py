@@ -15,6 +15,7 @@ import k33_bank as bank
 import k33_eval as old_eval
 import k34_policy
 import k34_protocol
+from libero_latency_gpu import check_process_list, monitor_idle_context
 from robomimic_can_replay import lock_output, write_json
 
 
@@ -212,7 +213,7 @@ def analyze(plan, plan_path, root):
     print(json.dumps(result, indent=2))
 
 
-def latency(plan, plan_path, root, device):
+def latency(plan, plan_path, root, device, idle_context=None):
     import torch
 
     import k15h_protocol
@@ -233,7 +234,9 @@ def latency(plan, plan_path, root, device):
     def processes(expected):
         active = subprocess.check_output(["nvidia-smi", "-i", uuid, "--query-compute-apps=pid,process_name",
                                           "--format=csv,noheader"], text=True).strip().splitlines()
-        require(len(active) == expected, f"Foreign compute context on timing GPU: {active}")
+        check_process_list(active, expected, idle_context.pid if idle_context else None)
+        if idle_context:
+            idle_context.check()
         return active
 
     processes(0)
@@ -300,11 +303,13 @@ def latency(plan, plan_path, root, device):
     result = {f"L{k}" if k is not None else "BAR":
               dict(p50_ms=float(np.median(v)), p95_ms=float(np.percentile(v, 95)), raw_ms=v)
               for k, v in raw.items()}
+    audits.append(processes(1))
+    condition = dict(idle_context=idle_context.report()) if idle_context else {}
     write_json(result_path, dict(plan_sha1=digest(plan_path), timing_runner_sha1=digest(__file__),
                                  gpu=gpu.name, uuid=uuid, torch=torch.__version__,
                                  source_weight_sha1=spec["ckpt_sha1"], seed=seed, rows=rows.ravel().tolist(),
                                  orders=orders, results=result, process_audits=audits,
-                                 boundary="preloaded observation to eight controller commands on CPU"))
+                                 boundary="preloaded observation to eight controller commands on CPU", **condition))
     print({name: (r["p50_ms"], r["p95_ms"]) for name, r in result.items()}, flush=True)
 
 
@@ -314,10 +319,16 @@ def main():
     p.add_argument("--out", required=True, type=Path)
     p.add_argument("--per-task", type=int, choices=(50, 300), default=50)
     p.add_argument("--device", default="cuda:1")
+    p.add_argument("--allow-idle-pid", type=int, help="Audit and allow this idle resident CUDA context for timing")
+    p.add_argument("--idle-profiler-log", type=Path, help="Live nvidia-smi pmon log collected on the GPU host")
     p.add_argument("--label")
     p.add_argument("--task", type=int)
     p.add_argument("--start", type=int)
     args = p.parse_args()
+    if args.allow_idle_pid is not None and (args.allow_idle_pid <= 0 or args.stage != "latency"):
+        p.error("--allow-idle-pid is only available for latency and requires a positive PID")
+    if (args.allow_idle_pid is None) != (args.idle_profiler_log is None):
+        p.error("Supply --allow-idle-pid and --idle-profiler-log together")
     root = args.out.resolve()
     plan_path = root / "plan.json"
     if args.stage == "freeze":
@@ -335,8 +346,9 @@ def main():
     elif args.stage == "analyze":
         analyze(plan, plan_path, root)
     elif args.stage == "latency":
-        with lock_output(root / "latency.json"):
-            latency(plan, plan_path, root, args.device)
+        index = int(args.device.removeprefix("cuda:"))
+        with lock_output(root / "latency.json"), monitor_idle_context(index, args.allow_idle_pid, args.idle_profiler_log) as idle:
+            latency(plan, plan_path, root, args.device, idle)
     else:
         run(plan, plan_path, root, args.device, args.stage == "smoke")
 
