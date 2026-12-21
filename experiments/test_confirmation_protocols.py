@@ -30,15 +30,19 @@ from smolvla_tree_replication import check_budgets, check_report
 class ConfirmationProtocols(unittest.TestCase):
     def test_transport_recorded_state_segments_measure_error_before_the_next_reset(self):
         class TransportEnv:
-            def __init__(self):
+            def __init__(self, *, remembers_history=False):
                 self.env = self
                 self.sim = SimpleNamespace(get_state=lambda: np.array([self.position]))
                 self.robots = [SimpleNamespace(gripper=0), SimpleNamespace(gripper=1)]
                 self.transport = self
+                self.position_buffer = np.zeros(3)
+                self.remembers_history = remembers_history
+                self.steps_after_resets = []
 
             @property
             def payload_pos(self):
-                return np.array([self.position / 1000., 0., 0.])
+                self.position_buffer[0] = self.position / 1000.
+                return self.position_buffer
 
             payload_quat = np.array([0., 0., 0., 1.])
             payload = False
@@ -56,9 +60,13 @@ class ConfirmationProtocols(unittest.TestCase):
 
             def reset_to(self, state):
                 self.position = state["states"][0]
+                self.steps_after_resets.append(0)
 
             def step(self, action):
+                if self.remembers_history:
+                    self.position += self.steps_after_resets[-1] / 8.
                 self.position += action[0]
+                self.steps_after_resets[-1] += 1
                 return None, 0., False, {}
 
         raw = np.ones((41, 1))
@@ -76,6 +84,30 @@ class ConfirmationProtocols(unittest.TestCase):
         for period, observations in ((8, 5), (16, 2), (32, 1)):
             self.assertEqual(summary[period]["planned_endpoints"], observations)
             self.assertEqual(summary[period]["variants"]["decoded"]["state_max_abs"]["p50"], period / 4)
+
+        states += states * (states - 1) / 16.
+        states[1:] += .5
+        stateful_env = TransportEnv(remembers_history=True)
+        with patch.object(anchor_replay, "environment", return_value=nullcontext(stateful_env)):
+            replayed = anchor_replay.analyze_demo({}, {}, states, raw, raw + .25, seed=101, replay_prefix=True)
+        segment = next(row for row in replayed["segments"] if (row["start"], row["end"]) == (32, 40))
+        self.assertEqual(replayed["original_vs_recorded"][40]["state_max_abs"], .5)
+        self.assertEqual(segment["raw"]["state_max_abs"], 0.)
+        self.assertEqual(segment["decoded"]["state_max_abs"], 2.)
+        self.assertEqual(segment["continuous_decoded"]["state_max_abs"], 10.)
+        self.assertEqual(stateful_env.steps_after_resets[-2:], [40, 40])
+        self.assertEqual(replayed["raw_action_dtype"], "float64")
+        self.assertEqual((segment["grasp_steps"], segment["carry_steps"]), (8, 8))
+        self.assertEqual(replayed["endpoints_after_original_termination"], 0)
+        summary = anchor_replay.summarize([replayed], replay_prefix=True)
+        self.assertEqual(summary[16]["variants"]["decoded"]["state_max_abs"]["p50"], 4.)
+        controls = summary[8]["by_phase"]["carry"]["variants"]["raw"]
+        self.assertEqual(controls["exact_state_endpoints"], controls["endpoints"])
+        self.assertGreater(controls["grasp_by_arm"]["robot0"]["reference_stable"], 0)
+        self.assertEqual(controls["grasp_by_arm"]["robot1"]["reference_stable"], 0)
+        self.assertEqual(controls["subtasks"]["payload"]["reference_completed"], controls["subtasks"]["payload"]["retained"])
+        with self.assertRaisesRegex(ValueError, "original float64"):
+            anchor_replay.analyze_demo({}, {}, states, raw.astype(np.float32), raw, seed=101, replay_prefix=True)
 
     def test_libero_depth_comparisons_keep_seed_outcomes_paired_in_the_bootstrap(self):
         labels = ["BAR", *[f"parents_attn24_s{seed}_d{depth}" for seed in (0, 1) for depth in (8, 16, 24)]]
