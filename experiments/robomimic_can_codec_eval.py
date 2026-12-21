@@ -63,6 +63,33 @@ def hybrid_commands(recorded, decoded, spec=DEFAULT_ACTION_SPEC):
     return variants
 
 
+def transport_rotation_commands(recorded, decoded, trash_step):
+    """Intervene in rotation only, slicing at the recorded trash completion step."""
+    if recorded.shape != decoded.shape or recorded.ndim != 2 or recorded.shape[1] != 14:
+        raise ValueError("Transport rotation replay requires aligned 14-channel actions")
+    if not 0 < trash_step < len(recorded):
+        raise ValueError("The recorded trash completion must split the trajectory")
+    first_arm = slice(3, 6)
+    second_arm = slice(10, 13)
+    rounded = recorded.astype(np.float32).astype(recorded.dtype)
+    full = slice(None)
+    before, after = slice(None, trash_step), slice(trash_step, None)
+    variants = {"identity_rounded": rounded}
+    for name, steps, axes, source in (
+        ("rotation_robot0", full, first_arm, decoded),
+        ("rotation_robot1", full, second_arm, decoded),
+        ("rotation_both", full, (3, 4, 5, 10, 11, 12), decoded),
+        ("rotation_robot0_before_trash", before, first_arm, decoded),
+        ("rotation_robot0_after_trash", after, first_arm, decoded),
+        ("rounded_rotation_robot0_before_trash", before, first_arm, rounded),
+        ("rounded_rotation_robot0_after_trash", after, first_arm, rounded),
+    ):
+        values = recorded.copy()
+        values[steps, axes] = source[steps, axes]
+        variants[name] = values
+    return variants
+
+
 def arm_metrics(recorded, decoded):
     recorded = recorded[:, :6].astype(np.float64, copy=False)
     decoded = decoded[:, :6].astype(np.float64, copy=False)
@@ -285,6 +312,8 @@ def run(args):
         indices = np.linspace(0, len(bank) - 1, min(args.count, len(bank)), dtype=int)
         names = [bank[i] for i in indices]
         report.update(selection=names, episodes=rows)
+        if args.transport_rotation:
+            report["diagnostic"] = "transport_rotation"
         write_json(args.out, report)
         if args.arm_errors:
             analyze_arm(codec, fit["embodiment"], source["data"], names, report, args.out)
@@ -293,10 +322,22 @@ def run(args):
             actions, states, initial = episode(source["data"], name, action_dim=spec.action_dim)
             reconstructed = reconstruct(codec, actions, fit["embodiment"], spec=spec)
             variants = dict(raw=actions, decoded=reconstructed)
+            outcomes = {}
             if args.hybrids:
                 variants.update(hybrid_commands(actions, reconstructed, spec))
-            outcomes = {variant: raw_replay(env_meta, commands, states, initial, args.seed, args.state_atol)
-                        for variant, commands in variants.items()}
+            if args.transport_rotation:
+                raw = raw_replay(env_meta, variants.pop("raw"), states, initial, args.seed, args.state_atol,
+                                 transport_subtasks=True)
+                trash_step = raw["first_subtask_steps"]["trash"]
+                if trash_step is None:
+                    raise ValueError(f"{name}: recorded commands did not complete the trash subtask")
+                outcomes["raw"] = raw
+                variants.update(transport_rotation_commands(actions, reconstructed, trash_step))
+            outcomes.update({variant: raw_replay(env_meta, commands, states, initial, args.seed, args.state_atol,
+                                                 transport_subtasks=args.transport_rotation)
+                             for variant, commands in variants.items()})
+            if args.transport_rotation and len({row["state_sha256"] for row in outcomes.values()}) != 1:
+                raise RuntimeError(f"{name}: Transport rotation variants start from different states")
             arm_diff = reconstructed[:, spec.arm_axes] - actions[:, spec.arm_axes]
             rows.append(dict(demo=name, **outcomes, arm_rmse=float(np.sqrt(np.square(arm_diff).mean())),
                              gripper_sign_changes=int(np.count_nonzero(
@@ -306,10 +347,17 @@ def run(args):
             write_json(args.out, report)
     summary = summarize(rows)
     report.update(status="completed", summary=summary)
-    if args.codec_run is not None and args.eval_split == "valid" and len(rows) == 20:
+    if args.codec_run is not None and args.eval_split == "valid" and len(rows) == 20 and not args.transport_rotation:
         report["retained_at_least_16"] = summary["raw_successes"] == 20 and summary["retained_successes"] >= 16
     if args.hybrids:
         report["hybrids"] = {name: summarize(rows, name) for name in variants if name not in ("raw", "decoded")}
+    if args.transport_rotation:
+        report["transport_rotation"] = {
+            name: dict(summarize(rows, name), **{
+                f"{subtask}_successes": sum(row[name]["first_subtask_steps"][subtask] is not None for row in rows)
+                for subtask in ("trash", "payload")
+            }) for name in outcomes
+        }
     write_json(args.out, report)
     for name, row in report.get("hybrids", {}).items():
         print(f"{name}: {row['decoded_successes']}/{row['count']}, W/L={row['wins']}/{row['losses']}", flush=True)
@@ -333,6 +381,8 @@ def main():
                       help="Replay one reconstructed robot or gripper group at a time")
     mode.add_argument("--arm-errors", action="store_true", help="Measure arm reconstruction errors without rollouts")
     mode.add_argument("--calibrate-xyz", action="store_true", help="Fit three xyz gains on train and run paired replay")
+    mode.add_argument("--transport-rotation", action="store_true",
+                      help="Replay Transport rotation errors by arm and by recorded trash completion step")
     parser.add_argument("--eval-split", choices=("dev", "valid"), default="valid")
     parser.add_argument("--count", type=int, default=20, help="Scene limit for replay, hybrids or arm errors")
     parser.add_argument("--device", default="cuda:0")
@@ -341,6 +391,8 @@ def main():
     args = parser.parse_args()
     if args.task == "transport" and args.arm_errors:
         parser.error("--arm-errors is defined for a single-arm codec. Use --hybrids for Transport.")
+    if args.transport_rotation and args.task != "transport":
+        parser.error("--transport-rotation requires --task transport")
     root, reports = task_paths(args.task)
     args.source = args.source or root / "source/demo_v15.hdf5"
     args.source_sha256 = args.source_sha256 or TASKS[args.task].source_sha256

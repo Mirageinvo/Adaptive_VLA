@@ -21,7 +21,7 @@ import robomimic_measurements
 from robomimic_actions import CODEC_SPECS, DEFAULT_ACTION_SPEC, action_spec, padded_action_windows
 from robomimic_bar_fitcheck import DEFAULT_ORIENTATION_ENCODING, bar_action_window, bar_prompt, observation_state
 from robomimic_can_bar_train import continuation
-from robomimic_can_codec_eval import hybrid_commands, reconstruct
+from robomimic_can_codec_eval import hybrid_commands, reconstruct, transport_rotation_commands
 from robomimic_can_tail_coverage import window_coverage
 from robomimic_square_diversity import capture_live, diversity
 from robomimic_square_factorial import estimates
@@ -310,6 +310,30 @@ class Protocol(unittest.TestCase):
         one = hybrid_commands(raw[:, :7], decoded[:, :7])
         np.testing.assert_array_equal(one["decoded_arm"][:, :6], decoded[:, :6])
         np.testing.assert_array_equal(one["decoded_gripper"][:, 6], decoded[:, 6])
+
+    def test_transport_rotation_probe_preserves_other_commands_and_raw_precision(self):
+        raw = np.arange(5 * 14, dtype=np.float64).reshape(5, 14) / 71
+        decoded = (-raw).astype(np.float32)
+        rounded = raw.astype(np.float32).astype(np.float64)
+        original = raw.copy()
+        variants = transport_rotation_commands(raw, decoded, trash_step=2)
+        np.testing.assert_array_equal(variants.pop("identity_rounded"), rounded)
+        for name, steps, axes, source in (
+            ("rotation_robot0", slice(None), [3, 4, 5], decoded),
+            ("rotation_robot1", slice(None), [10, 11, 12], decoded),
+            ("rotation_both", slice(None), [3, 4, 5, 10, 11, 12], decoded),
+            ("rotation_robot0_before_trash", slice(None, 2), [3, 4, 5], decoded),
+            ("rotation_robot0_after_trash", slice(2, None), [3, 4, 5], decoded),
+            ("rounded_rotation_robot0_before_trash", slice(None, 2), [3, 4, 5], rounded),
+            ("rounded_rotation_robot0_after_trash", slice(2, None), [3, 4, 5], rounded),
+        ):
+            with self.subTest(name=name):
+                expected = raw.copy()
+                expected[steps, axes] = source[steps, axes]
+                np.testing.assert_array_equal(variants[name], expected, strict=True)
+        np.testing.assert_array_equal(raw, original)
+        with self.assertRaisesRegex(ValueError, "must split"):
+            transport_rotation_commands(raw, decoded, trash_step=len(raw))
 
     def test_lift_tree_losses_inherit_and_mask_bar_training_tails(self):
         parent = dict(task="lift", seed=101, dataset_sha256="data", episode_splits={},

@@ -197,18 +197,23 @@ def environment(env_meta, seed, image_size=None, *, cameras=None, proprio=None):
         env.env.close()
 
 
-def raw_replay(env_meta, actions, states, initial, seed, state_atol):
+def raw_replay(env_meta, actions, states, initial, seed, state_atol, *, transport_subtasks=False):
     import numpy as np
 
     first_success = None
     first_difference = None
     max_difference = 0.0
     steps = 0
+    subtasks = dict(trash=None, payload=None)
     with environment(env_meta, seed) as env:
         lower, upper = env.env.action_spec
         outside = int(np.count_nonzero(np.any((actions < lower) | (actions > upper), axis=1)))
         env.reset()
         env.reset_to(initial)
+        extra = {}
+        if transport_subtasks:
+            start = np.ascontiguousarray(env.env.sim.get_state().flatten(), dtype="<f8")
+            extra.update(first_subtask_steps=subtasks, state_sha256=hashlib.sha256(start.tobytes()).hexdigest())
         for i, action in enumerate(actions):
             actual = np.asarray(env.env.sim.get_state().flatten())
             if actual.shape != states[i].shape or not np.isfinite(actual).all():
@@ -221,12 +226,18 @@ def raw_replay(env_meta, actions, states, initial, seed, state_atol):
             steps = i + 1
             if first_success is None and env.is_success()["task"]:
                 first_success = steps
+            if transport_subtasks:
+                group = env.env.transport
+                if subtasks["trash"] is None and group.trash_in_trash_bin:
+                    subtasks["trash"] = steps
+                if subtasks["payload"] is None and group.payload_in_target_bin:
+                    subtasks["payload"] = steps
             if done:
                 break
     return dict(success=first_success is not None, first_success_step=first_success,
                 executed_steps=steps, recorded_steps=len(actions), first_state_difference=first_difference,
                 max_state_difference=max_difference, actions_outside_controller_bounds=outside,
-                controller_bounds=[np.asarray(lower).tolist(), np.asarray(upper).tolist()])
+                controller_bounds=[np.asarray(lower).tolist(), np.asarray(upper).tolist()], **extra)
 
 
 def prefix_trace(env, actions, initial):
