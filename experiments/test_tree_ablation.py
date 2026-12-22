@@ -1,7 +1,10 @@
 from collections import Counter
 from pathlib import Path
+from tempfile import TemporaryDirectory
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
+from uuid import uuid4
 
 import numpy as np
 import torch
@@ -12,11 +15,16 @@ import k34_model
 from profile_tree_cost import Operations
 from robomimic_measurements import policy_contract
 from smolvla_flat4 import Flat4Joint
+from smolvla_prepare import read, sha, write
 from smolvla_tree import Temporal
 from square_tree_variants import configure, contract, feature_diagnostics, frozen_geometry, parent_input
 from test_smolvla import FakeExpert, FakeNative
-from tree_ablation import queue, smolvla_commands
+from tree_ablation import GRID, SMOL, SQUARE, protocol, queue, smolvla_commands
+from tree_ablation_jobs import Job, command_artifacts, command_job, complete, refresh, require_dependencies
+from tree_ablation_manifest import freeze_json
+from tree_ablation_reserve import qpos_matches
 from tree_ablation_smolvla import audit_reserve
+from tree_ablation_square import freeze_weights, verify_aa
 from tree_ablation_statistics import CONTRASTS, bootstrap
 
 
@@ -95,10 +103,115 @@ class TreeAblationTests(unittest.TestCase):
         known = [dict(task_id=task, raw_init_sha256=f"{task}-dev") for task in range(10)]
         unused = [dict(task_id=task, raw_init_sha256=f"{task}-{i}", env_seed=i) for task in range(10) for i in range(3)]
         bank = dict(dev=known, confirm=[], reserve=[*unused, dict(known[0], env_seed=8)])
-        result = audit_reserve(bank, [{"episodes": [dict(unused[0], env_seed=29)]}])
+        result = audit_reserve(bank, [dict(status="completed", target=1,
+                                          episodes=[dict(unused[0], env_seed=29, state_sha256="settled")])])
         self.assertEqual(result["balanced_count"], 20)
         self.assertEqual(Counter(row["task_id"] for row in result["selected"]), {task: 2 for task in range(10)})
         self.assertEqual(len(result["overlap"]), 2)
+        self.assertFalse(result["independence_ready"])
+        with self.assertRaisesRegex(ValueError, "lacks completed"):
+            audit_reserve(bank, [dict(episodes=[])])
+
+    def test_archive_comparison_uses_the_original_joint_values(self):
+        official = np.array([0., 1., 2., 3., 4.], dtype=np.float32)
+        legacy = np.array([[.05, 1.0000005, 2., 9., 8.], [0., 4., 5., 3., 4.]])
+        np.testing.assert_array_equal(qpos_matches(official, legacy, 2, 2), [0])
+        with self.assertRaisesRegex(ValueError, "Incompatible"):
+            qpos_matches(official, legacy[:, :4], 2, 2)
+
+    def test_repeat_protocol_and_selection_preserve_the_original_bytes(self):
+        with TemporaryDirectory() as folder:
+            path = Path(folder) / "protocol.json"
+            written = protocol()
+            write(path, written)
+            start = path.read_bytes()
+            freeze_json(path, protocol())
+            self.assertEqual(path.read_bytes(), start)
+            selection = Path(folder) / "selection.json"
+            values = dict(dev_states=[(2, "dev")], confirm_states=[(3, "confirm")], historical_states=[(4, "old")])
+            freeze_json(selection, values)
+            start = selection.read_bytes()
+            freeze_json(selection, values)
+            self.assertEqual(selection.read_bytes(), start)
+            with self.assertRaises(ValueError):
+                freeze_json(selection, dict(values, dev_states=[]))
+
+    def test_smoke_anchors_all_probes_on_the_selected_gpu(self):
+        args = SimpleNamespace(data=Path("data"), results=Path("reports"), suite="smolvla", arm="J4", seed=102,
+                               action="smoke", device="cuda:0")
+        commands = smolvla_commands(args, {})
+        evals = [command for command in commands if any(part.endswith("smolvla_eval.py") for part in command)]
+        anchor, *heads = evals
+        self.assertNotIn("--checkpoint", anchor)
+        self.assertNotIn("--reference", anchor)
+        self.assertEqual(len(heads), 3)
+        for command in heads:
+            self.assertEqual(command[command.index("--reference") + 1], anchor[anchor.index("--out") + 1])
+        self.assertTrue(all(command[command.index("--device") + 1] == "cuda:0" for command in evals))
+
+    def test_square_freeze_rejects_flat_k34_and_flat_k26(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            bank = root / "bank.json"
+            write(bank, {})
+            paths = {(arm, seed): root / f"{arm}_{seed}" for arm in ("CL", "CU") for seed in (101, 102)}
+            for path in paths.values():
+                write(path / "train.json", {})
+            valid_arch = "k34_parents_attn24_exits"
+            for arch, mode in (("k34_flat_attn24_exits", "flat_attn24"), (valid_arch, "flat_attn24")):
+                with patch("tree_ablation_square.freeze_arm", return_value={"policy": dict(architecture=arch, policy_mode="parents_attn24")}), \
+                     patch("tree_ablation_square.linked_parent", return_value=(root / "parent.json", {"mode": mode})):
+                    with self.assertRaisesRegex(ValueError, "requires a routed K-34"):
+                        freeze_weights(paths, bank, root / "lock.json")
+
+    def test_square_aa_requires_two_trial_ids_and_tree_architecture(self):
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            bank, a, b, out = (root / name for name in ("bank", "a", "b", "out"))
+            rows = [dict(seed=i, state_sha256=f"p{i}", rgb_sha256="rgb", proprio_sha256="state", success=True,
+                         first_plan_sha256="plan", replans=1, steps=4, first_success_step=4, termination="success")
+                    for i in range(16)]
+            write(bank, dict(rows=rows))
+            plan = dict(seeds=list(range(16)), architecture="k34_parents_attn24_exits", policy_mode="parents_attn24",
+                        study_k26_mode="parents_attn24", study_bank_sha256=sha(bank), exit_depth=24,
+                        aa_run_id=uuid4().hex)
+            report = dict(status="completed", plan=plan, episodes=rows)
+            write(a, report)
+            write(b, report)
+            with self.assertRaisesRegex(ValueError, "independent A/A"):
+                verify_aa(bank, a, b, out)
+            write(b, dict(report, plan=dict(plan, aa_run_id=uuid4().hex)))
+            self.assertEqual(verify_aa(bank, a, b, out)["count"], 16)
+            for path in (a, b):
+                row = read(path)
+                row["plan"]["architecture"] = "k34_flat_attn24_exits"
+                write(path, row)
+            with self.assertRaisesRegex(ValueError, "requires a routed K-34"):
+                verify_aa(bank, a, b, out)
+
+    def test_queue_infers_job_and_waits_for_every_unit_and_output(self):
+        rows = queue()
+        args = SimpleNamespace(action="dev", suite="square", arm="S10", seed=101, step=2500, job_id=None)
+        phase = command_job(args, rows, SMOL, SQUARE, GRID)
+        self.assertEqual(phase, Job("S10_101_DEV", "2500", ("2500", "4500")))
+        args.job_id = "S00_101_DEV"
+        with self.assertRaisesRegex(ValueError, "does not match"):
+            command_job(args, rows, SMOL, SQUARE, GRID)
+        with TemporaryDirectory() as folder:
+            results = Path(folder)
+            evidence = results / "depth_24.json"
+            write(evidence, dict(status="completed"))
+            complete(results, rows, phase, [evidence])
+            self.assertEqual(refresh(results, rows)[phase.name]["status"], "partial")
+            with self.assertRaisesRegex(ValueError, "S10_101_DEV"):
+                require_dependencies(results, rows, Job("FINAL"))
+            command = ["python", "robomimic_square_tree_exits.py", "evaluate", "--out", folder, "--depths", "8", "16", "24"]
+            with self.assertRaises(FileNotFoundError):
+                command_artifacts([command])
+            write(results / "depth_08.json", dict(status="completed"))
+            write(results / "depth_16.json", dict(status="completed"))
+            complete(results, rows, Job(phase.name, "4500", phase.expected), command_artifacts([command]))
+            self.assertEqual(refresh(results, rows)[phase.name]["status"], "verified")
 
     def test_queue_and_flat_four_training_command(self):
         self.assertEqual(len(queue()), 95)

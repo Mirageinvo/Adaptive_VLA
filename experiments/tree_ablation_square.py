@@ -1,17 +1,27 @@
 """Freeze Square mechanisms, sensor-matched starts and exact rollout weights."""
 from pathlib import Path
 from types import SimpleNamespace
+from uuid import UUID, uuid4
 
 from robomimic_can_replay import lock_output, sha256
 from robomimic_measurements import checkpoint, episodes, freeze_arm, linked_parent, read, start_keys, verify_rollout_contract
 from robomimic_square_tree import replay
 from square_tree_variants import recorded_variant
-from smolvla_prepare import digest, immutable
+from smolvla_prepare import digest
+from tree_ablation_manifest import freeze_json
 
 
 VARIANTS = {"S00": ("own", "learned"), "S10": ("level_mean", "learned"),
             "S01": ("own", "uniform"), "S11": ("level_mean", "uniform"),
             "CL": ("own", "learned"), "CU": ("own", "uniform")}
+TREE_MODE = "parents_attn24"
+TREE_ARCHITECTURE = "k34_parents_attn24_exits"
+
+
+def require_tree(policy, parent_mode):
+    if ((policy.get("architecture"), policy.get("policy_mode")) != (TREE_ARCHITECTURE, TREE_MODE)
+            or parent_mode != TREE_MODE):
+        raise ValueError("Square requires a routed K-34 tree and a parents_attn24 K-26 parent")
 
 
 def archive_starts(paths):
@@ -74,7 +84,7 @@ def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
             seed += 1
         frozen = dict(suite="square", seed_start=seed_start, horizon=horizon, simulator_versions=versions,
                       environment_sha256=digest(env_meta), bar=entry, rows=rows, rejected=rejected, exclusions=exclusions)
-        immutable(output, frozen)
+        freeze_json(output, frozen)
     return frozen
 
 
@@ -91,6 +101,7 @@ def freeze_weights(paths, bank_path, output):
         m = read(manifest)
         entry = freeze_arm(manifest, 24)
         source_manifest, source = linked_parent(manifest, m, "source", "source")
+        require_tree(entry["policy"], source.get("mode"))
         base_manifest, base = linked_parent(source_manifest, source, "base_run", "base")
         checkpoint(source_manifest, source)
         base_entry = checkpoint(base_manifest, base)
@@ -131,7 +142,7 @@ def freeze_weights(paths, bank_path, output):
             if arms[0] == "S00" and len(head_ids) > 1:
                 raise ValueError(f"Square seed {seed}: short arms started with different exit heads")
     frozen = dict(suite="square", bank_sha256=sha256(bank_path), arms=pinned)
-    immutable(output, frozen)
+    freeze_json(output, frozen)
     return frozen
 
 
@@ -142,16 +153,20 @@ def verify_aa(bank_path, first, second, output):
     expected = start_keys(bank["rows"][:len(left)], True)
     bank_hash = sha256(bank_path)
     fields = ("first_plan_sha256", "success", "first_success_step", "replans", "termination")
-    if (first.resolve() == second.resolve() or a != b or len(left) != 16
+    left_plan, right_plan = dict(a), dict(b)
+    ids = [plan.pop("aa_run_id", None) for plan in (left_plan, right_plan)]
+    require_tree(a, a.get("study_k26_mode"))
+    if (any(not isinstance(i, str) or UUID(i).version != 4 for i in ids)
+            or ids[0] == ids[1] or left_plan != right_plan or len(left) != 16
             or a["study_bank_sha256"] != bank_hash or a["exit_depth"] != 24
             or a.get("parent_feature", "own") != "own" or a.get("temporal_geometry", "learned") != "learned"
             or start_keys(left, True) != expected or start_keys(right, True) != expected
             or any(row["first_plan_sha256"] is None for row in left + right)
             or any(x[k] != y[k] for x, y in zip(left, right, strict=True) for k in fields)):
         raise ValueError("Square independent A/A differs in initial sensors, first commands or outcomes")
-    record = dict(bank_sha256=bank_hash, reports=[sha256(first), sha256(second)], count=len(left),
-                  rollout_plan=a)
-    immutable(output, record)
+    record = dict(bank_sha256=bank_hash, reports=[sha256(first), sha256(second)], run_ids=ids, count=len(left),
+                  rollout_plan=left_plan)
+    freeze_json(output, record)
     return record
 
 
@@ -162,15 +177,22 @@ def confirm(run, bank_path, output, device, depth, *, weights=None, label=None, 
 
     bank = read(bank_path)
     entry = freeze_arm(run / "train.json", depth)
+    manifest_path = run / "train.json"
+    _, source = linked_parent(manifest_path, read(manifest_path), "source", "source")
+    require_tree(entry["policy"], source.get("mode"))
+    aa_metadata = {}
     if aa_probe:
         if (depth != 24 or entry["policy"].get("parent_feature", "own") != "own"
                 or entry["policy"].get("temporal_geometry", "learned") != "learned"):
             raise ValueError("The Square A/A control uses learned tree L24")
         rows = bank["rows"][:16]
+        run_id = read(output)["plan"]["aa_run_id"] if output.is_file() else uuid4().hex
+        aa_metadata = dict(aa_run_id=run_id, study_k26_mode=source["mode"])
     else:
         plan = read(weights)
         audit = read(aa)
         if (plan["bank_sha256"] != sha256(bank_path) or audit["bank_sha256"] != sha256(bank_path)
+                or len(set(audit["run_ids"])) != 2
                 or audit["count"] != 16 or audit["rollout_plan"]["simulator_versions"] != bank["simulator_versions"]
                 or plan["arms"][label] != freeze_arm(run / "train.json", 24)):
             raise ValueError("The requested Square policy or bank is outside the frozen study")
@@ -200,7 +222,7 @@ def confirm(run, bank_path, output, device, depth, *, weights=None, label=None, 
         return commands
 
     policy.start_episode, policy.plan_chunk = start, plan
-    policy.rollout_metadata = lambda: dict(metadata(), study_bank_sha256=sha256(bank_path))
+    policy.rollout_metadata = lambda: dict(metadata(), study_bank_sha256=sha256(bank_path), **aa_metadata)
     replay(policy, parent, dict(manifest, manifest=run / "train.json"), (rows, horizon, versions, None), output)
     frozen, evaluated = episodes(output)
     verify_rollout_contract(output, frozen, entry)

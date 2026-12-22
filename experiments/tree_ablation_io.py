@@ -1,5 +1,4 @@
 """Freeze study artifacts and summarize only validated paired reports."""
-import json
 from pathlib import Path
 
 from robomimic_can_replay import sha256, write_json
@@ -104,40 +103,111 @@ def analyze(blocks, output, *, profiles=(), timings=()):
     (output / "summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
 
 
+def reuse_reference(args, conf):
+    path = args.reference or Path(conf["smolvla_prepared"]) / "confirm_30k/fm10.json"
+    selected, reference = read(args.selection), read(path)
+    if (selected["split"] != "confirm" or reference["status"] != "completed" or reference["plan"]["split"] != "confirm"
+            or reference["plan"]["policy"] != selected["anchor"] or len(reference["episodes"]) != 300
+            or sha256(path) != selected["confirm_reference_sha256"]):
+        raise ValueError("The FM-10 reference does not match the frozen confirm300 bank")
+    print(path)
+    return path
+
+
+def audit_archive(args, conf):
+    from smolvla_train import adaptation_signature, checkpoint, schedule
+    from smolvla_prepare import digest
+
+    prepared = Path(conf["smolvla_prepared"])
+    weights = entries(conf["smolvla_weights"])
+    root_only = args.stage == "root"
+    labels = [("R", 102)] if root_only else [("T", 101), ("T", 102), ("F16", 101)]
+    split = read(prepared / "split.json")
+    base = read(prepared / "confirm_30k/fm10.json")
+    report = {}
+    for arm, seed in labels:
+        mode = "flat" if arm == "F16" else "tree"
+        weights_path = weights[arm, seed]
+        state = checkpoint(weights_path, prepared)
+        adaptation, depths = adaptation_signature(state)
+        recipe = state["plan"]
+        if (recipe["mode"] != mode or recipe["seed"] != seed or state["step"] != recipe["steps"]
+                or state["step"] != 30000 or recipe["schedule"] != digest(schedule(split, 30000, seed))
+                or state["applied"] != recipe["schedule"] or depths != ([6] if root_only else [6, 10, 16])):
+            raise ValueError(f"Wrong archived weights for {arm}/{seed}")
+        report[f"{arm}_{seed}"] = dict(policy=dict(base["plan"]["policy"], architecture=mode, depth=6, steps=None,
+                                                   weights=sha256(weights_path), adaptation=adaptation),
+                                         path=str(weights_path.resolve()))
+    if root_only:
+        from smolvla_tree_replication import check_report
+        directory = Path(conf["smolvla_root_only_102"])
+        path = directory / "confirm/L6.json"
+        if not path.is_file() or read(path).get("status") != "completed":
+            print("Root-only seed 102 has completed 30k; confirm300 is pending")
+            return []
+        bank = read(prepared / "bank.json")
+        reference = sha256(prepared / "confirm_30k/fm10.json")
+        result = read(path)
+        policy = check_report(path, result, read(directory / "confirm_plan.json"), bank, base, reference)
+        if policy != report["R_102"]["policy"]:
+            raise ValueError("Root-only confirmation used different weights")
+        report["R_102"]["confirmation"] = dict(path=str(path.resolve()), sha256=sha256(path))
+    out = args.out or args.results / f"archive_{args.stage}.json"
+    write_json(out, report)
+    return [out]
+
+
 def run(args, conf):
     if args.action == "audit-reserve":
         from tree_ablation_smolvla import audit_reserve
+        from tree_ablation_reserve import legacy_start_exclusions
         prepared = Path(conf["smolvla_prepared"])
-        result = audit_reserve(read(prepared / "bank.json"), [read(Path(p)) for p in conf.get("smolvla_history", [])])
-        print({k: v for k, v in result.items() if k != "selected"})
-        if not args.dry_run:
-            write_json(args.out or args.results / "banks/smolvla_reserve_audit.json", result)
-        return
+        bank = read(prepared / "bank.json")
+        manifest = conf.get("libero_legacy_bank_manifest")
+        legacy = legacy_start_exclusions(bank, manifest) if manifest else None
+        result = audit_reserve(bank, [read(Path(p)) for p in conf.get("smolvla_history", [])], legacy=legacy)
+        print({k: v for k, v in result.items() if k not in ("selected", "legacy")})
+        if args.dry_run:
+            return []
+        out = args.out or args.results / "banks/smolvla_reserve_audit.json"
+        write_json(out, result)
+        return [out]
     if args.dry_run:
         print(dict(action=args.action, suite=args.suite, bank=args.bank, stage=args.stage, configuration=conf))
         return
     if args.action == "freeze":
         from tree_ablation import protocol
-        if read(args.results / "protocol.json") != json.loads(json.dumps(protocol())):
+        if read(args.results / "protocol.json") != protocol():
             raise ValueError("Freeze the registered study protocol before locking the first confirmation")
     if args.action == "analyze":
         analyze(conf["analysis"], args.results / "analysis", profiles=conf.get("profiles", []), timings=conf.get("timings", []))
+        return []
+    if args.action == "audit-archive":
+        return audit_archive(args, conf)
     elif args.action == "aa":
         from tree_ablation_square import verify_aa
-        verify_aa(args.bank_path, args.left, args.right, args.out or args.results / "banks/square_aa.json")
+        out = args.out or args.results / "banks/square_aa.json"
+        verify_aa(args.bank_path, args.left, args.right, out)
     elif args.suite == "smolvla":
         from tree_ablation_smolvla import freeze
         prepared = Path(conf["smolvla_prepared"])
         reserve = args.bank == "reserve"
+        out = args.out or args.results / "banks" / f"smolvla_{args.bank or 'confirm'}.json"
         freeze(prepared, entries(conf["smolvla_weights"]), prepared / "fm10.json",
-               prepared / "confirm_30k/fm10.json", args.out or args.results / "banks" / f"smolvla_{args.bank or 'confirm'}.json",
-               historical=[Path(p) for p in conf.get("smolvla_history", [])], use_reserve=reserve)
+               prepared / "confirm_30k/fm10.json", out,
+               historical=[Path(p) for p in conf.get("smolvla_history", [])], use_reserve=reserve,
+               legacy_manifest=conf.get("libero_legacy_bank_manifest"))
     elif args.suite == "square":
         from tree_ablation_square import freeze_bank, freeze_weights
         if args.stage == "bank":
+            out = args.out or args.results / "banks/square_new256.json"
             freeze_bank(Path(conf["square_bar"]), [Path(p) for p in conf["square_history"]],
-                        args.out or args.results / "banks/square_new256.json")
+                        out)
         else:
-            freeze_weights(entries(conf["square_arms"]), args.bank_path, args.out or args.results / "weights.lock.json")
+            arms = entries(conf["square_arms"])
+            selected = {"CL", "CU"} if args.stage == "cold" else {"S00", "S10", "S01", "S11"}
+            out = args.out or args.results / ("cold_weights.lock.json" if args.stage == "cold" else "weights.lock.json")
+            freeze_weights({key: value for key, value in arms.items() if key[0] in selected}, args.bank_path, out)
     else:
         raise ValueError("Select a suite to freeze its plan")
+    return [out]

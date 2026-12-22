@@ -11,8 +11,10 @@ import subprocess
 import sys
 
 from robomimic_can_replay import lock_output, sha256, write_json
-from smolvla_prepare import immutable, read
-from tree_ablation_statistics import CONTRASTS, PRIMARY, SEEDS, write_table
+from smolvla_prepare import read
+from tree_ablation_jobs import Job, command_artifacts, command_job, complete, require_dependencies
+from tree_ablation_manifest import freeze_json, json_value
+from tree_ablation_statistics import CONTRASTS, PRIMARY, SEEDS
 
 
 CODE = Path(__file__).resolve().parent
@@ -25,13 +27,13 @@ GRID = (8000, 12000, 16000, 20000, 24000, 28000, 30000)
 
 
 def protocol():
-    return dict(study="tree_mechanisms_v1", seeds=SEEDS, sign="left_minus_right_percentage_points",
+    return json_value(dict(study="tree_mechanisms_v1", seeds=SEEDS, sign="left_minus_right_percentage_points",
                 bootstrap=dict(samples=20000, seed=42, paired_unit="physical_start", equal_task_weights=True,
                                intervals=[.95, .9875]), contrasts=CONTRASTS, primary=PRIMARY,
                 smolvla=dict(main_depth=6, updates=30000, bank="audited_reserve", known_bank="confirm300_exploratory",
                              short=4000, warm=500, H=50, execute=10, dev_grid=GRID),
                 square=dict(main_depth=24, k26_updates=16000, warm=500, joint=4000, count=256,
-                            seed_start=70000, H=20, execute=8, horizon=400))
+                            seed_start=70000, H=20, execute=8, horizon=400)))
 
 
 def queue():
@@ -79,10 +81,7 @@ def inventory(args, conf):
         return result
     args.results.mkdir(parents=True, exist_ok=True)
     write_json(args.results / "inventory.json", result)
-    immutable(args.results / "protocol.json", protocol())
-    status = args.results / "queue_status.csv"
-    if not status.exists():
-        write_table(status, [dict(row, status="waiting", reason="", artifact="") for row in queue()])
+    freeze_json(args.results / "protocol.json", protocol())
     return result
 
 
@@ -119,7 +118,7 @@ def smolvla_commands(args, conf):
     def evaluate(weights, output, depth, *, count=100, split="dev", selection=None, reference=None):
         return [python, "-u", str(CODE / "smolvla_eval.py"), *common,
                 *options(out=output, checkpoint=weights, depth=depth, count=count, split=split,
-                         selection=selection, reference=reference or (prepared / "fm10.json" if split == "dev" else None))]
+                         selection=selection, reference=reference)]
 
     if args.action == "fit":
         if args.stage == "short":
@@ -134,8 +133,11 @@ def smolvla_commands(args, conf):
         smoke = root / "smoke"
         resumed, continuous = smoke / "resumed", smoke / "continuous"
         verify = [python, str(CODE / "tree_ablation.py"), "compare-smoke", "--left", str(resumed), "--right", str(continuous)]
+        local_reference = reports / "smoke_fm10.json"
         return [train(resumed, 3, 1) + ["--stop-at", "2"], train(resumed, 3, 1), train(continuous, 3, 1), verify,
-                *(evaluate(resumed / "step_000003.pt", reports / f"smoke_L{d}.json", d, count=1) for d in depths)]
+                evaluate(None, local_reference, 16, count=1),
+                *(evaluate(resumed / "step_000003.pt", reports / f"smoke_L{d}.json", d, count=1,
+                           reference=local_reference) for d in depths)]
     if args.action == "dev":
         step = args.step
         if step != 4000 and step not in GRID:
@@ -143,7 +145,7 @@ def smolvla_commands(args, conf):
         if step not in (4000, 12000, 24000, 30000):
             depths = (depths[-1],)
         weights = args.weights or root / ("short" if step == 4000 else "long") / f"step_{step:06d}.pt"
-        return [evaluate(weights, reports / f"dev_{step:06d}_L{d}.json", d) for d in depths]
+        return [evaluate(weights, reports / f"dev_{step:06d}_L{d}.json", d, reference=prepared / "fm10.json") for d in depths]
     if args.action in ("confirm", "reference"):
         selection = read(args.selection)
         if args.action == "reference":
@@ -216,7 +218,7 @@ def square_commands(args, conf):
         run = args.weights or Path(read(args.selection)["arms"][f"{args.arm}_{args.seed}"]["manifest"]).parent
         return [[python, str(CODE / "tree_ablation.py"), "square-rollout", *common,
                  *options(weights=run, out=output, bank_path=args.bank_path, aa_report=args.aa_report,
-                          selection=args.selection, depth=args.depth or 24, label=f"{args.arm}_{args.seed}"),
+                          selection=args.selection, depth=args.depth or 24, label=f"{args.arm}_{args.seed}", results=args.results),
                  *(["--aa-probe"] if args.aa_probe else [])]]
     raise ValueError(args.action)
 
@@ -255,67 +257,53 @@ def timing_commands(args, conf):
     return [[python, str(CODE / "robomimic_policy_latency.py"), *flags]]
 
 
-def queue_state(results, job, status=None, artifact=None):
-    path = results / "queue_status.csv"
-    with lock_output(path):
-        if path.is_file():
-            with path.open(encoding="utf-8") as stream:
-                rows = list(csv.DictReader(stream))
-        else:
-            rows = [dict(row, status="waiting", reason="", artifact="") for row in queue()]
-        by_id = {row["job_id"]: row for row in rows}
-        row = by_id[job]
-        missing = [dep for dep in row["depends_on"].split() if by_id[dep]["status"] not in ("verified", "reused", "skipped")]
-        if status is not None:
-            row.update(status=status, reason=" ".join(missing), artifact=str(artifact or ""))
-            write_table(path, rows)
-        return missing
-
-
-def run_commands(args, commands):
+def run_commands(args, commands, job, rows):
     sources = {p.name: sha256(p) for p in CODE.glob("*.py")}
     if args.dry_run:
         scripts = {Path(part).name for command in commands for part in command if part.endswith(".py")}
-        job = next((row for row in queue() if row["job_id"] == args.job_id), None)
-        print(json.dumps(dict(commands=commands, job=job, git=version(), device=args.device, gpu_uuid=args.gpu_uuid,
+        scheduled = next(row for row in rows if row["job_id"] == job.name)
+        print(json.dumps(dict(commands=commands, job=scheduled, unit=job.unit, git=version(), device=args.device, gpu_uuid=args.gpu_uuid,
                               sources={name: sources[name] for name in sorted(scripts & sources.keys())}), indent=2))
         return
     args.results.mkdir(parents=True, exist_ok=True)
-    immutable(args.results / "protocol.json", protocol())
+    freeze_json(args.results / "protocol.json", protocol())
+    require_dependencies(args.results, rows, job)
     details = subprocess.check_output([commands[0][0], "-c", "import json,sys,torch; p=torch.cuda.get_device_properties(sys.argv[1]); "
                                        "print(json.dumps(dict(uuid=str(p.uuid),gpu=p.name,torch=str(torch.__version__),cuda=torch.version.cuda)))",
                                        args.device], text=True)
     gpu = json.loads(details)
     if args.gpu_uuid and gpu["uuid"].removeprefix("GPU-").lower() != args.gpu_uuid.removeprefix("GPU-").lower():
         raise ValueError("Selected CUDA device does not match the scheduled GPU UUID")
-    if args.job_id and (missing := queue_state(args.results, args.job_id)):
-        raise ValueError(f"{args.job_id}: dependencies still open: {', '.join(missing)}")
     name = "_".join(str(x) for x in (args.suite, args.arm, args.seed, args.action, args.stage or args.step or args.depth or "default"))
     log = args.results / "jobs" / name / (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S%fZ") + ".json")
     with lock_output(log.parent / "stage"):
-        record = dict(status="running", host=socket.gethostname(), gpu=gpu, device=args.device, git=version(), job_id=args.job_id,
+        record = dict(status="running", host=socket.gethostname(), gpu=gpu, device=args.device, git=version(), job_id=job.name, unit=job.unit,
                       commands=commands, start=datetime.now(timezone.utc).isoformat(), sources=sources)
         write_json(log, record)
         try:
             with log.with_suffix(".log").open("w", encoding="utf-8") as stream:
                 for command in commands:
                     subprocess.run(command, check=True, stdout=stream, stderr=subprocess.STDOUT)
+            if job.unit is not None:
+                complete(args.results, rows, job, command_artifacts(commands))
         except subprocess.CalledProcessError as exc:
             record.update(status="failed", exit_code=exc.returncode)
+            raise
+        except (OSError, ValueError) as exc:
+            record.update(status="failed", error=str(exc))
             raise
         else:
             record.update(status="verified", exit_code=0)
         finally:
             record["end"] = datetime.now(timezone.utc).isoformat()
             write_json(log, record)
-            if args.job_id:
-                queue_state(args.results, args.job_id, record["status"], log)
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("inventory", "smoke", "fit", "dev", "audit-reserve", "freeze", "confirm",
-                                           "square-rollout", "aa", "compare-smoke", "reference", "timing", "analyze"))
+                                           "square-rollout", "aa", "compare-smoke", "reference", "timing", "analyze",
+                                           "verify-code", "audit-archive"))
     parser.add_argument("--suite", choices=("smolvla", "square"))
     parser.add_argument("--study", default="tree_mechanisms_v1", choices=("tree_mechanisms_v1",))
     parser.add_argument("--data", type=Path, default=Path("data/tree_mechanisms_v1"))
@@ -331,13 +319,26 @@ def main():
     parser.add_argument("--depth", type=int)
     parser.add_argument("--device", default=os.environ.get("DEVICE", "cuda:0"))
     parser.add_argument("--gpu-uuid")
-    parser.add_argument("--job-id", choices=[row["job_id"] for row in queue()])
+    rows = queue()
+    parser.add_argument("--job-id", choices=[row["job_id"] for row in rows])
     parser.add_argument("--dry-run", action="store_true")
     parser.add_argument("--aa-probe", action="store_true")
     args = parser.parse_args()
     conf = read(args.config) if args.config else {}
+    if args.action == "square-rollout":
+        args.suite = "square"
+        args.arm, seed = args.label.rsplit("_", 1)
+        args.seed = int(seed)
+        args.action = "confirm"
+        job = command_job(args, rows, SMOL, SQUARE, GRID)
+        args.action = "square-rollout"
+    else:
+        job = command_job(args, rows, SMOL, SQUARE, GRID)
     if args.action == "inventory":
         print(inventory(args, conf))
+        if not args.dry_run:
+            complete(args.results, rows, job, [args.results / "inventory.json"])
+            complete(args.results, rows, Job("PROTO"), [args.results / "protocol.json"])
     elif args.action == "compare-smoke":
         if args.dry_run:
             print(dict(left=str(args.left), right=str(args.right)))
@@ -348,26 +349,52 @@ def main():
             print(dict(weights=str(args.weights), bank=str(args.bank_path), out=str(args.out), device=args.device))
         else:
             from tree_ablation_square import confirm
+            require_dependencies(args.results, rows, job)
             confirm(args.weights, args.bank_path, args.out, args.device, args.depth, weights=args.selection,
                     label=args.label, aa=args.aa_report, aa_probe=args.aa_probe)
     elif args.action == "reference":
         if args.suite != "smolvla":
             parser.error("A separate reference stage is only used for the SmolVLA reserve")
         args.arm, args.seed = "T", 101
-        run_commands(args, smolvla_commands(args, conf))
+        if job.name == "MS_REF":
+            from tree_ablation_io import reuse_reference
+            if not args.dry_run:
+                require_dependencies(args.results, rows, job)
+            archive = reuse_reference(args, conf)
+            if not args.dry_run:
+                complete(args.results, rows, job, [archive])
+        else:
+            run_commands(args, smolvla_commands(args, conf), job, rows)
     elif args.action == "timing":
         if args.suite is None or args.label is None:
             parser.error("Select the suite and --label of the configured timing series")
-        run_commands(args, timing_commands(args, conf))
-    elif args.action in ("freeze", "aa", "audit-reserve", "analyze"):
+        run_commands(args, timing_commands(args, conf), job, rows)
+    elif args.action == "verify-code":
+        command = [sys.executable, "-m", "unittest", "discover", "-s", str(CODE)]
+        names = ("MS_CODE", "SQ_CODE", "MON", "PROF_CODE")
+        if args.dry_run:
+            print(command)
+        else:
+            for name in names:
+                require_dependencies(args.results, rows, Job(name))
+            subprocess.run(command, check=True)
+            report = args.results / "code_verification.json"
+            write_json(report, dict(status="completed", command=command, git=version()))
+            for name in names:
+                complete(args.results, rows, Job(name), [report])
+    elif args.action in ("freeze", "aa", "audit-reserve", "analyze", "audit-archive"):
         from tree_ablation_io import run
-        run(args, conf)
+        if job and not args.dry_run:
+            require_dependencies(args.results, rows, job)
+        paths = run(args, conf)
+        if job and not args.dry_run and paths:
+            complete(args.results, rows, job, paths)
     else:
         options_by_suite = {"smolvla": SMOL, "square": SQUARE}
         if args.suite not in options_by_suite or args.arm not in options_by_suite[args.suite] or args.seed is None:
             parser.error("Select a suite, a valid arm and a training seed")
         commands = smolvla_commands(args, conf) if args.suite == "smolvla" else square_commands(args, conf)
-        run_commands(args, commands)
+        run_commands(args, commands, job, rows)
 
 
 if __name__ == "__main__":
