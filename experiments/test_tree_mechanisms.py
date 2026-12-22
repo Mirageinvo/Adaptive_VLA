@@ -363,3 +363,123 @@ class SquareTraceReview(unittest.TestCase):
         archive["closed_b_pose"][1] = 1
         with self.assertRaisesRegex(ValueError, "Proprioception"):
             select_observations(archive, ("external", "wrist"), ("pose",), 8)
+
+
+class ReviewRegression(unittest.TestCase):
+    def test_k28_control_preserves_bank_order_and_flat_capacity(self):
+        from tree_mechanisms_pose_controls import fixed_window_indices, temporal_control
+
+        windows = SimpleNamespace(splits={"valid": [("square", "demo_2", 3), ("square", "demo_3", 1)]})
+        saved = dict(demo=np.array(["demo_3", "demo_2"]), start=np.array([1, 3]))
+        self.assertEqual(fixed_window_indices(windows, "valid", saved), [1, 0])
+        with self.assertRaisesRegex(ValueError, "windows missing"):
+            fixed_window_indices(windows, "valid", dict(saved, start=np.array([1, 4])))
+        data = {f"h{depth}": np.broadcast_to(np.arange(16, dtype=np.float32)[None, :, None], (2, 16, 8))
+                for depth in (8, 16, 24)}
+        flat = temporal_control(data, "flat")
+        self.assertEqual([flat[f"h{depth}"].shape[1] for depth in (8, 16, 24)], [4, 8, 16])
+        np.testing.assert_array_equal(flat["h8"][0, :, 0], [1.5, 5.5, 9.5, 13.5])
+        np.testing.assert_array_equal(flat["iv8"][0, :, 1], [5, 10, 15, 20])
+        self.assertFalse(np.shares_memory(flat["iv8"], flat["iv16"]))
+
+    def test_pose_feedback_preserves_grip_and_uses_bounded_world_frame_delta(self):
+        from scipy.spatial.transform import Rotation
+        from robomimic_square_pose_feedback import corrected_action
+
+        action = np.array([0.95, 0.0, 0.0, 0.0, 0.0, 0.0, -1], dtype=np.float32)
+        p, r = np.zeros(3), np.eye(3)
+        scale = np.array([.05, .05, .05, .5, .5, .5], dtype=np.float32)
+        unchanged = corrected_action(action, (p, r), (p, r), scale)
+        np.testing.assert_array_equal(unchanged, action)
+        desired = (np.array([0.1, -0.1, 0.0]), Rotation.from_rotvec([0.05, 0, 0]).as_matrix())
+        adjusted = corrected_action(action, desired, (p, r), scale)
+        np.testing.assert_allclose(adjusted, [1, -.2, 0, .1, 0, 0, -1], atol=1e-7)
+
+    def test_position_landmarks_record_successive_refinements(self):
+        from tree_mechanisms_pose_controls import position_landmarks
+
+        data = {name: value[:1] for name, value in fake_cache().items()}
+        levels = position_landmarks(PoseProbe([8, 8, 8]), data)
+        self.assertEqual([len(levels[depth][0]) for depth in (8, 16, 24)], [5, 9, 17])
+        np.testing.assert_array_equal(levels[8][0], levels[24][0][::4])
+        np.testing.assert_array_equal(levels[8][1], levels[24][1][::4])
+
+    def test_overlay_does_not_rewrite_timed_k34(self):
+        from tree_mechanisms_k35_panel import isolated_compact
+        from tree_mechanisms_routes import overlay
+
+        torch.manual_seed(101)
+        dense = fake_square()
+        batch = k26_model.fake_batch(torch, B=1, pad=0, seed=123)
+        state = k21_model.state11(np.zeros((1, 8), np.float32))
+        with torch.inference_mode(), TemporaryDirectory() as temp:
+            before = dense(batch, 1, state, exit_depth=24)["arm"].clone()
+            compact = isolated_compact(dense)
+            params = {k: p.clone() for k, p in compact.named_parameters() if p.requires_grad}
+            for name, p in params.items():
+                if name.startswith("bar."):
+                    p.add_(torch.randn_like(p) * .01)
+            path = Path(temp) / "weights.pt"
+            torch.save(dict(weights=params), path)
+            overlay(compact, path)
+            self.assertTrue(torch.equal(before, dense(batch, 1, state, exit_depth=24)["arm"]))
+            self.assertFalse(torch.equal(before, compact.source_forward(batch, 1, state)["arm"]))
+
+    def test_fixed_route_sign_and_root_contribution(self):
+        from tree_mechanisms_k35_panel import loss_pair, verify_fixed_routes
+
+        model = compact_from_square(fake_square())
+        batch = k26_model.fake_batch(torch, B=1, pad=0)
+        state = k21_model.state11(np.zeros((1, 8), np.float32))
+        with torch.inference_mode():
+            output = model(batch, 1, state, cuts=[12])
+            verify_fixed_routes(dict(fixed_no_selector=output, fixed_with_selector=output), 12)
+            altered = dict(output, grip_logit=output["grip_logit"] + 1)
+            with self.assertRaisesRegex(ValueError, "grip_logit"):
+                verify_fixed_routes(dict(fixed_no_selector=altered, fixed_with_selector=output), 12)
+            target = torch.zeros(1, 20, 7)
+            target[0, :10, 6] = torch.tensor([-1, 1, 0, -1, -1, -1, -1, -1, 1, -1])
+            valid = torch.ones(1, 20, dtype=torch.bool)
+            valid[:, 9:] = False
+            output["grip_logit"].zero_()
+            metrics = loss_pair(output, target, valid)
+            self.assertEqual((metrics["switches8"], metrics["wrong_sign8"]), (1, 1))
+            self.assertEqual((metrics["switches20"], metrics["wrong_sign20"]), (2, 2))
+            roots = output["term_roots"][0]
+            expected = output["snap"]["W0"][0, :8][:, roots].sum(-1).mean()
+            self.assertAlmostEqual(metrics["terminal_root_mass8"], float(expected), places=6)
+
+    def test_render_probe_uses_policy_orientation_without_new_render(self):
+        from robomimic_square_render_probe import CAMERAS, policy_images
+
+        class Wrapper:
+            def get_observation(self, *, di):
+                return {"object": di["object-state"], **{key: di[key][::-1].copy() for key in CAMERAS}}
+
+        raw = {key: np.arange(18, dtype=np.uint8).reshape(3, 2, 3) + i for i, key in enumerate(CAMERAS)}
+        for convention in (-1, 1):
+            images = policy_images(Wrapper(), raw, convention, {"object": np.zeros(24)})
+            for key in CAMERAS:
+                np.testing.assert_array_equal(images[key], raw[key][::convention][::-1])
+
+    def test_selector_rejects_replaced_upstream_report(self):
+        import json
+        from robomimic_can_replay import sha256
+        from tree_mechanisms import OUTPUTS, stages
+        from tree_mechanisms_k35_panel import check_stages
+
+        with TemporaryDirectory() as temp:
+            root = Path(temp)
+            hashes = {}
+            for stage in ("X01", "X03", "A01", "A02", "A03", "A04", "A05"):
+                path = root / stage / OUTPUTS[stage]
+                path.parent.mkdir()
+                path.write_text(json.dumps(dict(status="completed", eligible=True, stage=stage)))
+                hashes[stage] = sha256(path)
+                inputs = {s: hashes[s] for s in stages()[stage]["requires"].split()}
+                pin = dict(plan_sha256="plan", result_sha256=hashes[stage], inputs=inputs)
+                path.with_name("receipt.json").write_text(json.dumps(pin))
+            self.assertEqual(check_stages(root, "plan", "A05"), hashes)
+            (root / "A02" / OUTPUTS["A02"]).write_text('{"status":"completed"}')
+            with self.assertRaisesRegex(ValueError, "A02"):
+                check_stages(root, "plan", "A05")

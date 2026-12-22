@@ -50,6 +50,21 @@ def archived_case(traces, seed):
             states, commands, selected["cases"]["AA"], bar, summary["simulator_versions"])
 
 
+def policy_images(env, raw, convention, live_obs):
+    # robosuite camera convention first, then the very same wrapper as env.step.
+    # Passing di explicitly avoids a second render in get_observation.
+    di = {key: raw[key][::convention].copy() for key in CAMERAS}
+    if "object" in live_obs:  # EnvRobosuite 0.4 requires the raw object-state field.
+        di["object-state"] = live_obs["object"]
+    obs = env.get_observation(di=di)
+    images = {}
+    for key in CAMERAS:
+        if obs[key].dtype != np.uint8 or obs[key].shape != raw[key].shape:
+            raise ValueError(f"Unexpected wrapped RGB observation for {key}")
+        images[key] = obs[key].copy()
+    return images
+
+
 def render_frames(args, case):
     import mujoco
     from robomimic.utils import env_utils, obs_utils
@@ -98,19 +113,29 @@ def render_frames(args, case):
             context.scn.flags[shadow] = 0
         if args.worker == "no_msaa" and context.con.offSamples:
             raise ValueError("The offscreen context still uses MSAA")
+        live = {key: obs[key].copy() for key in CAMERAS}
         for _ in range(args.repeats):
+            raw = {}
             for key in order:
                 height, width = archived[key].shape[:2]
                 rgb = sim.render(width=width, height=height, camera_name=key.removesuffix("_image"), depth=False)
-                frames[key].append(rgb[::convention].copy())
+                raw[key] = rgb.copy()
+            for key, image in policy_images(env, raw, convention, obs).items():
+                frames[key].append(image)
             if not np.array_equal(states[-1], sim.get_state().flatten()):
                 raise ValueError("Rendering changed the physical state")
         if args.worker == "no_shadows" and context.scn.flags[shadow]:
             raise ValueError("The renderer re-enabled shadows")
+        contract["first_render"] = {
+            key: dict(vs_live=image_delta(live[key][None], frames[key][0][None])[0],
+                      vs_archive=image_delta(archived[key][None], frames[key][0][None])[0])
+            for key in CAMERAS}
         contract.update(offscreen_samples=int(context.con.offSamples), shadows=bool(context.scn.flags[shadow]),
                         egl_device=int(context.device_id), camera_order=list(order))
     path = args.out / "frames.npz"
-    save_trace(path, {key: np.stack(rows) for key, rows in frames.items()})
+    arrays = {key: np.stack(rows) for key, rows in frames.items()}
+    arrays.update({f"live_{key}": live[key] for key in CAMERAS})
+    save_trace(path, arrays)
     freeze_json(args.out / "worker.json", dict(**contract, pid=os.getpid(), frames_sha256=sha256(path),
                                                variant=args.worker, repeats=args.repeats))
 
@@ -159,7 +184,7 @@ def run(args, case):
     summary, maps = {}, {}
     preprocess = pixel_preprocessor(case[3], case[4])
     for variant in CONDITIONS:
-        contracts, frames = [], []
+        contracts, frames, live = [], [], []
         for repeat in (1, 2):
             folder = args.out / f"{variant}_{repeat}"
             subprocess.run([sys.executable, "-u", str(Path(__file__).resolve()), "--traces", str(args.traces),
@@ -171,6 +196,7 @@ def run(args, case):
                 raise ValueError(f"Render archive changed: {npz}")
             with np.load(npz, allow_pickle=False) as archive:
                 frames.append({key: archive[key] for key in CAMERAS})
+                live.append({key: archive[f"live_{key}"] for key in CAMERAS})
             contracts.append(metadata)
         keys = ("state_sha256", "trace_sha256", "offscreen_samples", "shadows", "egl_device", "camera_order")
         if any(contracts[0][key] != contracts[1][key] for key in keys):
@@ -189,6 +215,9 @@ def run(args, case):
                 maps[f"{variant}_{key}_{label}_count"] = count
                 maps[f"{variant}_{key}_{label}_max_abs"] = intensity
         prepared = {}
+        for j, obs in enumerate(live):
+            first = {key: frames[j][key][0] for key in CAMERAS}
+            prepared[f"live_vs_first_{j+1}"] = compare_preprocessed(preprocess(obs), preprocess(first))
         for label, left_run, right_run in (("within_1", 0, 0), ("within_2", 1, 1), ("across", 0, 1)):
             earliest = min((stats[label]["first_difference"] for stats in results.values()
                             if stats[label]["first_difference"] is not None), default=0)

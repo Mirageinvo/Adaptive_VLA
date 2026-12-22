@@ -1,5 +1,6 @@
 """Measure all initial K-35 cuts and dense exits on a frozen 64+32 Square panel."""
 import argparse
+from copy import deepcopy
 from pathlib import Path
 from time import perf_counter
 
@@ -19,8 +20,39 @@ from tree_mechanisms_square import compact_from_square, load_square, require_fin
 
 def loss_pair(output, target, valid):
     require_finite_plan(output, "pre-adaptation panel")
-    return dict(loss=float(k21_model.loss_fn(torch, output, target, valid)[0].mean()),
-                arm8_mae=float((output["arm"][:, :8] - target[:, :8, :6]).abs().mean()))
+    total, arm, _ = k21_model.loss_fn(torch, output, target, valid)
+    grip = target[..., 6]
+    ok = valid.bool() & (grip != 0)
+    switch = ok[:, 1:] & ok[:, :-1] & ((grip[:, 1:] > 0) != (grip[:, :-1] > 0))
+    incorrect = (output["grip_logit"][:, 1:] > 0) != (grip[:, 1:] > 0)
+    metrics = dict(loss=float(total.mean()), arm20_mae=float(arm.mean()),
+                   arm8_mae=float((output["arm"][:, :8] - target[:, :8, :6]).abs().mean()))
+    for horizon in (8, 20):
+        metrics[f"switches{horizon}"] = int(switch[:, :horizon - 1].sum())
+        metrics[f"wrong_sign{horizon}"] = int((switch & incorrect)[:, :horizon - 1].sum())
+    if "term_roots" in output:
+        weights = output["snap"]["W0"][:, :8]
+        roots = output["term_roots"].to(weights.device)[:, None, :].expand(-1, 8, -1)
+        metrics["terminal_root_mass8"] = float(weights.gather(-1, roots).sum(-1).mean())
+    return metrics
+
+
+def isolated_compact(dense):
+    # compact_from_square reuses its input BAR. An A03 overlay must never mutate the timed L24.
+    compact = compact_from_square(deepcopy(dense))
+    dense_storages = {p.untyped_storage().data_ptr() for p in dense.parameters() if p.numel()}
+    if any(p.numel() and p.untyped_storage().data_ptr() in dense_storages for p in compact.parameters()):
+        raise ValueError("Compact and dense decoders still share parameter storage")
+    return compact
+
+
+def verify_fixed_routes(outputs, cut):
+    left, right = outputs["fixed_with_selector"], outputs["fixed_no_selector"]
+    if any(out["c"].reshape(-1).tolist() != [cut] for out in (left, right)):
+        raise ValueError("Fixed selector and explicit route must execute c_train")
+    for key in ("arm", "grip_logit"):
+        if not torch.equal(left[key], right[key]):
+            raise ValueError(f"Fixed route predictions disagree for {key}")
 
 
 @torch.inference_mode()
@@ -55,6 +87,14 @@ def summarize_panel(panel):
                   **{depth: [row["dense"][depth] for row in valid] for depth in ("L16", "L24")})
     means = {name: {k: float(np.mean([x[k] for x in values])) for k in ("loss", "arm8_mae")}
              for name, values in series.items()}
+    for name, values in series.items():
+        for key in ("arm20_mae", "terminal_root_mass8"):
+            if key in values[0]:
+                means[name][key] = float(np.mean([x[key] for x in values]))
+        for horizon in (8, 20):
+            count, errors = f"switches{horizon}", f"wrong_sign{horizon}"
+            if count in values[0]:
+                means[name].update({k: sum(v[k] for v in values) for k in (count, errors)})
     return dict(c_train=cut, validation=means)
 
 
@@ -83,7 +123,7 @@ def profile_selector(policy, windows, dataset, seed, directory, plan_hash, base)
     bundle = load_bundle(torch, bundle_path, want_hash=selector["bundle_hash"])
     if bundle["meta"]["oracle_sha256"] != sha256(paths[1]):
         raise ValueError("The selector was trained on another oracle report")
-    compact = compact_from_square(policy.model)
+    compact = isolated_compact(policy.model)
     checkpoint = overlay(compact, weights)
     if checkpoint["plan"] != decoder["plan"] or checkpoint["step"] != decoder["step"]:
         raise ValueError("Compact checkpoint and decoder manifest disagree")
@@ -101,7 +141,7 @@ def profile_selector(policy, windows, dataset, seed, directory, plan_hash, base)
             ("fixed_no_selector", lambda: compact(batch, POSITION_OFFSET, state, cuts=[cut]), 0),
         )
         offset = position % len(calls)
-        values = {}
+        values, fixed, routes = {}, {}, {}
         with torch.autocast("cuda", dtype=policy.dtype):
             for name, forward, decisions in calls[offset:] + calls[:offset]:
                 if position == 0:
@@ -115,7 +155,12 @@ def profile_selector(policy, windows, dataset, seed, directory, plan_hash, base)
                 require_finite_plan(output, name)
                 if decisions is not None and k35_model.counters_problems(compact.counters, decisions=decisions):
                     raise ValueError(f"Unexpected compact execution for {name}")
-        samples.append(dict(window=list(windows.splits["valid"][index]), forward_ms=values))
+                if decisions is not None:
+                    routes[name] = int(output["c"].item())
+                if name.startswith("fixed_"):
+                    fixed[name] = {k: output[k] for k in ("arm", "grip_logit", "c")}
+        verify_fixed_routes(fixed, cut)
+        samples.append(dict(window=list(windows.splits["valid"][index]), forward_ms=values, routes=routes))
     timing = {name: dict(zip(("p50", "p95"), np.percentile([s["forward_ms"][name] for s in samples], (50, 95)).tolist(),
                             strict=True))
               for name in samples[0]["forward_ms"]}
@@ -124,7 +169,32 @@ def profile_selector(policy, windows, dataset, seed, directory, plan_hash, base)
                 warmup_per_policy=3, samples=samples, forward_ms=timing)
 
 
+def check_stages(directory, plan_hash, last):
+    from tree_mechanisms import OUTPUTS, stages
+
+    queue = stages()
+    seen = {}
+
+    def check(stage):
+        if stage not in seen:
+            path = directory / stage / OUTPUTS[stage]
+            pin = read(path.with_name("receipt.json"))
+            inputs = {key: check(key) for key in queue[stage]["requires"].split()}
+            digest = sha256(path)
+            record = read(path)
+            if (pin != dict(plan_sha256=plan_hash, result_sha256=digest, inputs=inputs)
+                    or record["status"] != "completed"
+                    or (stage in ("A04", "A05") and not record["eligible"])):
+                raise ValueError(f"Unverified study dependency: {stage}")
+            seen[stage] = digest
+        return seen[stage]
+
+    check(last)
+    return seen
+
+
 def main():
+    from tree_mechanisms import source_hashes
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--plan", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -132,6 +202,8 @@ def main():
     parser.add_argument("--profile-selector", action="store_true")
     args = parser.parse_args()
     plan = read(args.plan)
+    if plan["code"] != source_hashes():
+        raise ValueError("Use the pinned study code")
     source = args.plan.parent / "X03" / "bases.json"
     base = read(source)
     receipt = read(source.with_name("receipt.json"))
@@ -139,6 +211,7 @@ def main():
     if (base["status"] != "completed" or receipt["plan_sha256"] != plan_hash
             or receipt["result_sha256"] != sha256(source)):
         raise ValueError("The plan and registered Square base disagree")
+    inputs = check_stages(args.plan.parent, plan_hash, "A05" if args.profile_selector else "X03")
     dataset = Path(plan["dataset"])
     policy, windows, actual = load_square(Path(plan["run"]), args.device, dataset)
     if actual != {k: v for k, v in base.items() if k != "status"}:
@@ -151,6 +224,8 @@ def main():
         result = dict(scope="losses on prepared Square windows before compact adaptation", rows=panel,
                       **summarize_panel(panel))
     freeze_json(args.out, dict(status="completed", plan_sha256=plan_hash, base_sha256=sha256(source),
+                               inputs=inputs, panel_sha256=sha256(Path(__file__)),
+                               controller_sha256=sha256(Path(__file__).with_name("k35_policy.py")),
                                device=args.device, gpu_uuid=gpu_uuid, **result))
 
 

@@ -16,6 +16,7 @@ import os
 from pathlib import Path
 import sys
 import tempfile
+from unittest.mock import patch
 
 import numpy as np
 import torch
@@ -172,7 +173,7 @@ def audit(model, data, provenance, original):
                                                    rtol=0, atol=1e-10)
                 at, ap, base = at[:, :8, :6], ap[:, :8, :6], b["dense_arm"][:, :8]
                 diff = rms(at - ap)
-                if name == "B03_diagonal" and offset == 0:
+                if original is not None and name == "B03_diagonal" and offset == 0:
                     prior = original["levels"][level]
                     require(prior["level"] == level and prior["nodes"] == node.tolist(), "B03 selection differs")
                     residue.append(float((diff - torch.tensor(prior["rms_executed_arm8"])).abs().max()))
@@ -192,11 +193,41 @@ def audit(model, data, provenance, original):
             summary[level][name] = d
     return dict(provenance=provenance, windows=len(rows), demonstrations=len(set(d for d, _ in rows)),
                 scope="Offline, first eight arm actions. Diagnostic only. No SR or pilot decision.",
-                first16_max_abs_rms_change_vs_B03=dict(zip(results, residue, strict=True)),
+                first16_max_abs_rms_change_vs_B03=dict(zip(results, residue, strict=True)) if original is not None else None,
                 numeric_control_max_abs=controls,
                 child_gate={k: stats(v) for k, v in gates.items()},
                 parent_tanh_derivative={k: stats(v) for k, v in derivatives.items()},
                 metrics=summary, row_order=rows, per_window=results)
+
+
+def train_open_gate(plan, output):
+    from tree_mechanisms_cache import load_cache
+    import tree_mechanisms_probes as probes
+
+    manifest = read(plan)
+    cache = plan.parent / "X07" / "cache_manifest.json"
+    train, valid = (load_cache(cache, split) for split in ("train", "valid"))
+    constructor = probes.ParentDelta
+
+    def open_model(widths):
+        model = constructor(widths)
+        with torch.no_grad():
+            gate = model.gates[1]
+            gate.weight.zero_()
+            gate.bias.fill_(32.0)  # sigmoid rounds to one in the float32 operator
+            gate.requires_grad_(False)
+        return model
+
+    weights = output.with_name(output.stem + ".pt")
+    weights.parent.mkdir(parents=True, exist_ok=True)
+    if output.exists() or weights.exists():
+        raise FileExistsError(f"Use a fresh open-gate output: {output}")
+    with patch.object(probes, "ParentDelta", open_model):
+        model, history = probes.fit_probe(train, valid, steps=manifest["probe_updates"], device="cpu",
+                                          seed=manifest["seed"])
+    torch.save(model.state_dict(), weights)
+    return model.eval(), dict(updates=manifest["probe_updates"], metrics=history, open_gate="mid_to_leaf",
+                              weights=weights.name, weights_sha256=sha(weights))
 
 
 def main():
@@ -204,10 +235,17 @@ def main():
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--repo", type=Path, default=Path.cwd())
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--open-gate-control", action="store_true", help="Retrain once with the mid-to-leaf gate fixed to one")
     args = parser.parse_args()
     torch.set_num_threads(1)
     model, data, provenance, original = load(args.plan.resolve(), args.repo.resolve())
+    control = None
+    if args.open_gate_control:
+        model, control = train_open_gate(args.plan.resolve(), args.out)
+        original = None
     report = audit(model, data, provenance, original)
+    if control is not None:
+        report["open_gate_control"] = control
     body = json.dumps(report, allow_nan=False, separators=(",", ":")) + "\n"
     args.out.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=args.out.parent) as tmp:
