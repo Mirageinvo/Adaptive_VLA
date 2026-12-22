@@ -24,6 +24,55 @@ def require_tree(policy, parent_mode):
         raise ValueError("Square requires a routed K-34 tree and a parents_attn24 K-26 parent")
 
 
+def reuse_training(args, conf):
+    import hashlib
+    import numpy as np
+    import k34_train
+    from robomimic_square_tree import checked_tree_run
+    from robomimic_square_tree_exits import compatible_sources
+
+    source_path = Path(conf["square_sources"][str(args.seed)]) / "train.json"
+    bar_path = Path(conf["square_bar"]) / "train.json"
+    source, _, _ = checked_tree_run(source_path.parent)
+    actual_bar, bar = linked_parent(source_path, source, "base_run", "base")
+    entry = checkpoint(source_path, source)
+    base = checkpoint(actual_bar, bar)
+    source_variant = recorded_variant(source)
+    if (entry["task"] != "square" or entry["seed"] != args.seed or source["mode"] != TREE_MODE
+            or (entry["step"], source["accumulation"], source["lr"]) != (16000, 4, 3e-5)
+            or source_variant.get("temporal_geometry", "learned") != "learned"
+            or base["step"] != 16000 or base["train_sha256"] != sha256(bar_path)):
+        raise ValueError("Reuse requires the registered learned K-26 and BAR 16k chain")
+    run = args.weights or (source_path.parent if args.stage == "k26" else
+                           Path(conf["square_arms"].get(f"{args.arm}_{args.seed}") or conf["square_arms"][f"S00_{args.seed}"]))
+    path = run / "train.json"
+    if args.stage == "k26":
+        if sha256(path) != entry["train_sha256"] or checkpoint(path)["weights_sha256"] != entry["weights_sha256"]:
+            raise ValueError("The reused K-26 differs from the registered parent")
+        return list(dict.fromkeys((path, source_path, actual_bar)))
+
+    m = read(path)
+    k34 = freeze_arm(path, 24)
+    parent_path, _ = linked_parent(path, m, "source", "source")
+    require_tree(k34["policy"], source["mode"])
+    variant = recorded_variant(m)
+    rng = np.random.default_rng(args.seed)
+    batches = rng.integers(source["window_counts"]["train"], size=(4500, 4), dtype=np.int64)
+    schedule = hashlib.sha256(batches.astype("<i8").tobytes()).hexdigest()
+    if (sha256(parent_path) != entry["train_sha256"] or k34["task"] != "square" or k34["seed"] != args.seed
+            or k34["step"] != 4500 or m["source_step"] != 16000
+            or (m["warm_updates"], m["main_updates"], m["accumulation"]) != (500, 4000, 4)
+            or m["batch_schedule_sha256"] != schedule or m.get("applied_batch_schedule_sha256", schedule) != schedule
+            or (m["loss"], m["warm_lr"], m["joint_lr"], m["joint_lr_warm"], m["joint_lr_floor"])
+            != (k34_train.LOSS, k34_train.WARM_LR, k34_train.LR, k34_train.MAIN_WARM, k34_train.LR_FLOOR)
+            or m["dtype"] != source["dtype"] or m.get("include_tail_windows", False) != source.get("include_tail_windows", False)
+            or m.get("control_of") or m.get("split_regularization", {}).get("mode", "none") != "none"
+            or variant.get("parent_feature", "own") != "own" or variant.get("temporal_geometry", "learned") != "learned"
+            or not compatible_sources(m["model_sha256"])):
+        raise ValueError("The archived K-34 does not implement the registered joint learned recipe")
+    return [path, source_path, actual_bar]
+
+
 def archive_starts(paths):
     reused, states, exclusions = set(), set(), []
     for path in paths:

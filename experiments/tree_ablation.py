@@ -12,7 +12,7 @@ import sys
 
 from robomimic_can_replay import lock_output, sha256, write_json
 from smolvla_prepare import read
-from tree_ablation_jobs import Job, command_artifacts, command_job, complete, require_dependencies
+from tree_ablation_jobs import Job, command_artifacts, command_job, complete, receipts, require_dependencies
 from tree_ablation_manifest import freeze_json, json_value
 from tree_ablation_statistics import CONTRASTS, PRIMARY, SEEDS
 
@@ -193,6 +193,10 @@ def square_commands(args, conf):
             return [first(root / "k26", 16000)]
         if args.stage != "k34":
             raise ValueError("Only CL and CU have a separate K-26 stage")
+        if args.arm == "CL" and (registered := receipts(args.results, f"CL_{args.seed}_K26").get("complete")):
+            candidate = Path(registered["artifacts"][0]["path"]).parent
+            if (candidate / "train.json").is_file() and read(candidate / "train.json").get("step") == 16000:
+                source = candidate
         return [second(root / "k34", args.source or source, False)]
     if args.action == "smoke":
         out = root / "smoke"
@@ -209,7 +213,10 @@ def square_commands(args, conf):
         step = args.step
         if step not in (2500, 4500):
             raise ValueError("Choose total Square K-34 step 2500 or 4500")
-        run = args.weights or (root / "k34/checkpoints/step_002500" if step == 2500 else root / "k34")
+        final = root / "k34"
+        if args.arm in ("CL", "S00") and (registered := receipts(args.results, f"{args.arm}_{args.seed}_K34").get("complete")):
+            final = Path(registered["artifacts"][0]["path"]).parent
+        run = args.weights or (final / "checkpoints/step_002500" if step == 2500 else final)
         return [evaluate(run, reports / f"dev_{step:06d}", args.reference, 32, (24,) if step == 2500 else (8, 16, 24))]
     if args.action == "confirm":
         output = args.out or args.results / "rollouts/square" / args.bank_path.stem / args.arm / str(args.seed) / f"L{args.depth or 24}.json"
@@ -303,7 +310,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("inventory", "smoke", "fit", "dev", "audit-reserve", "freeze", "confirm",
                                            "square-rollout", "aa", "compare-smoke", "reference", "timing", "analyze",
-                                           "verify-code", "audit-archive"))
+                                           "verify-code", "audit-archive", "reuse", "import-measurements"))
     parser.add_argument("--suite", choices=("smolvla", "square"))
     parser.add_argument("--study", default="tree_mechanisms_v1", choices=("tree_mechanisms_v1",))
     parser.add_argument("--data", type=Path, default=Path("data/tree_mechanisms_v1"))
@@ -382,6 +389,19 @@ def main():
             write_json(report, dict(status="completed", command=command, git=version()))
             for name in names:
                 complete(args.results, rows, Job(name), [report])
+    elif args.action in ("reuse", "import-measurements"):
+        if not args.dry_run:
+            require_dependencies(args.results, rows, job)
+        if args.action == "reuse":
+            from tree_ablation_square import reuse_training
+            paths = reuse_training(args, conf)
+        else:
+            from tree_ablation_measurements import import_measurements
+            out = args.out or args.results / "measurements" / f"{job.name}.json"
+            paths = import_measurements(job.name, conf["measurement_imports"][job.name], None if args.dry_run else out)
+        print(dict(job=job.name, verified=[str(path) for path in paths]))
+        if not args.dry_run:
+            complete(args.results, rows, job, paths)
     elif args.action in ("freeze", "aa", "audit-reserve", "analyze", "audit-archive"):
         from tree_ablation_io import run
         if job and not args.dry_run:

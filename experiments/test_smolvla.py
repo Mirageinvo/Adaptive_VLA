@@ -59,6 +59,16 @@ class Protocol(unittest.TestCase):
     def setUp(self):
         torch.manual_seed(101)
 
+    def test_two_arm_readout_does_not_change_smolvla_archive_protocol(self):
+        from smolvla_eval import LEGACY_ROLLOUT, TWO_ARM_READOUT_ROLLOUT, rollout_protocol
+
+        self.assertEqual(rollout_protocol(), TWO_ARM_READOUT_ROLLOUT)
+        archive = dict(rollout_protocol=LEGACY_ROLLOUT, uuid="a100", device="cuda:1", egl_device="1")
+        current = dict(archive, rollout_protocol=TWO_ARM_READOUT_ROLLOUT)
+        self.assertTrue(compatible_env(archive, current))
+        self.assertFalse(compatible_env(archive, dict(current, rollout_protocol="different")))
+        self.assertFalse(compatible_env(archive, dict(current, egl_device="0")))
+
     def test_balanced(self):
         tasks = [(str(i),str(i),np.arange(50+i)[:,None]) for i in range(10)]
         result = bank(tasks)

@@ -36,7 +36,10 @@ def command_job(args, rows, smol, square, grid):
             job = Job("MS_SMOKE", f"{arm}_{seed}", tuple(f"{a}_102" for a in smol))
         else:
             job = Job(f"SQ_SMOKE_{seed}", arm, tuple(square))
-    elif action == "fit":
+    elif action in ("fit", "reuse"):
+        if action == "reuse" and (suite != "square" or (arm, args.stage) not in
+                                  (("S00", "k34"), ("CL", "k26"), ("CL", "k34")) or seed not in (101, 102)):
+            raise ValueError("Reuse supports S00 K-34 and the CL K-26/K-34 checkpoints")
         stage = {"short": "4K", "long": "30K", "k26": "K26", "k34": "K34"}.get(args.stage)
         job = Job(f"{arm}_{seed}_{stage}")
     elif action == "dev":
@@ -63,6 +66,11 @@ def command_job(args, rows, smol, square, grid):
             job = Job(f"C_{arm}_{seed}") if depth == 6 else Job(f"DEEP_{arm}_{seed}", str(depth), ("10", "16"))
     elif action == "timing":
         job = Job("MS_TIME" if suite == "smolvla" else "SQ_TIME", None)
+    elif action == "import-measurements":
+        from tree_ablation_measurements import JOBS
+        if args.stage not in JOBS:
+            raise ValueError("Choose MS_TIME, MS_COST, SQ_TIME or SQ_COST")
+        job = Job(args.stage)
     elif action == "audit-archive":
         job = Job({"smolvla": "MS_OLD", "root": "LIVE_R102"}[args.stage])
     elif action == "analyze" and args.stage:

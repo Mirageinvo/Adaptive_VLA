@@ -20,8 +20,10 @@ from smolvla_tree import Temporal
 from square_tree_variants import configure, contract, feature_diagnostics, frozen_geometry, parent_input
 from test_smolvla import FakeExpert, FakeNative
 from tree_ablation import GRID, SMOL, SQUARE, protocol, queue, smolvla_commands
+from tree_ablation_io import validate_analysis_stage
 from tree_ablation_jobs import Job, command_artifacts, command_job, complete, refresh, require_dependencies
 from tree_ablation_manifest import freeze_json
+from tree_ablation_measurements import import_measurements
 from tree_ablation_reserve import qpos_matches
 from tree_ablation_smolvla import audit_reserve
 from tree_ablation_square import freeze_weights, verify_aa
@@ -29,6 +31,53 @@ from tree_ablation_statistics import CONTRASTS, bootstrap
 
 
 class TreeAblationTests(unittest.TestCase):
+    def test_primary_stages_require_verified_reserve_contrasts(self):
+        smol = [dict(suite="smolvla", bank="confirm", depth=6, bank_split="confirm", role="exploratory", contrast=contrast)
+                for contrast in CONTRASTS["smolvla"]]
+        square = [dict(suite="square", bank="square", depth=24, contrast=contrast) for contrast in CONTRASTS["square"]]
+        for stage in ("smolvla-paired", "primary", "final"):
+            with self.assertRaisesRegex(ValueError, "independent reserve"):
+                validate_analysis_stage(stage, smol + square)
+            with self.assertRaisesRegex(ValueError, "independent reserve"):
+                validate_analysis_stage(stage, [dict(row, role="primary_bank") for row in smol] + square)
+            validate_analysis_stage(stage, [dict(row, bank="reserve", bank_split="reserve", role="primary_bank")
+                                            for row in smol] + square)
+
+    def test_import_requires_the_exact_frozen_profile_suite(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            selection = root / "selection.json"
+            arms = {f"{arm}_{seed}": {"policies": {"6": dict(weights=f"{arm}-{seed}", depth=6)}}
+                    for arm in ("T", "R", "J4", "F16") for seed in (101, 102)}
+            write(selection, dict(arms=arms, anchor={"weights": "anchor"}))
+            paths = []
+            for label, arm in arms.items():
+                for section in ("model", "decoder"):
+                    path = root / f"{label}_{section}.json"
+                    write(path, dict(status="completed", suite="smolvla", section=section, batch=1, report_sha256="sr",
+                                     policy=arm["policies"]["6"], execution={"heads": [6]}, estimated_flops=1,
+                                     vram_bytes={"peak_allocated": 10, "peak_reserved": 12}))
+                    paths.append(path)
+            cfg = dict(selection=selection, reports=paths[:-1])
+            output = root / "import.json"
+            with self.assertRaisesRegex(ValueError, "measurements are still missing"):
+                import_measurements("MS_COST", cfg, output)
+            self.assertFalse(output.exists())
+            cfg["reports"] = paths
+            import_measurements("MS_COST", cfg, output)
+            row = read(paths[-1])
+            row["policy"]["depth"] = 16
+            write(paths[-1], row)
+            with self.assertRaisesRegex(ValueError, "differs from the study lock"):
+                import_measurements("MS_COST", cfg, output)
+
+    def test_square_reuse_resolves_to_the_matching_fit_job(self):
+        args = SimpleNamespace(action="reuse", suite="square", arm="CL", seed=102, stage="k26", job_id=None)
+        self.assertEqual(command_job(args, queue(), SMOL, SQUARE, GRID), Job("CL_102_K26"))
+        args.arm = "CU"
+        with self.assertRaisesRegex(ValueError, "Reuse supports"):
+            command_job(args, queue(), SMOL, SQUARE, GRID)
+
     def test_flat_four_shares_root_initialization_and_geometry(self):
         torch.manual_seed(101)
         tree = Temporal(FakeNative(), "tree")

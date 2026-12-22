@@ -23,6 +23,9 @@ MAX_RENDER_DRIFT_CHANNELS = 64
 # The 4k runner on 9e3274f and 8f44f84 used identical SmolVLA code.
 LEGACY_CODE = "a14a74dca51377bf694d9bb5a18fbb44baf9733c0b7d90e964cb84586d8dd7d5"
 LEGACY_ROLLOUT = "86e6bc76f62308ca4b5eba906a63386da70504bdd684b865ad90cdfc2ba743e9"
+# The only shared-file change between these two fingerprints is the two-arm
+# Readout in k21_tree.py. SmolVLA supplies its own Readout and uses the unchanged geometry helpers.
+TWO_ARM_READOUT_ROLLOUT = "c354b948d87f0ccc96cfd7c86b9e4ef851b3ca4d9a20918ae238d1f71dfc398a"
 
 
 def rollout_protocol():
@@ -47,7 +50,8 @@ def compatible_env(left, right, *, separate_timing=False):
 
     def protocol(env):
         if "rollout_protocol" in env:
-            return env["rollout_protocol"]
+            value = env["rollout_protocol"]
+            return LEGACY_ROLLOUT if value == TWO_ARM_READOUT_ROLLOUT else value
         if digest(env.get("code")) == LEGACY_CODE:
             return LEGACY_ROLLOUT
         return None
