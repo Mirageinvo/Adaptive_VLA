@@ -1,9 +1,11 @@
 """Regression tests for allowing only an explicitly monitored idle GPU context."""
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import Mock, patch
 from uuid import UUID
 
-from libero_latency_gpu import check_process_list, cuda_driver_uuid, idle_samples
+from libero_latency_gpu import IdleContextAudit, check_process_list, cuda_driver_uuid, idle_samples
 from robomimic_policy_latency import audit_timing
 
 
@@ -40,13 +42,55 @@ class IdleContextTests(unittest.TestCase):
         with patch("robomimic_policy_latency.subprocess.check_output", return_value=processes) as query:
             self.assertEqual(audit_timing("test-uuid", context), processes.splitlines())
             self.assertEqual(query.call_args.args[0][2], "GPU-test-uuid")
-            context.check.assert_called_once_with()
-            query.return_value += "3333333, python\n"
-            with self.assertRaisesRegex(ValueError, "Unexpected GPU"):
-                audit_timing("test-uuid", context)
+            context.check_processes.assert_called_once_with(processes.splitlines(), 1)
         with patch("robomimic_policy_latency.audit", return_value=["own"]) as exclusive:
             self.assertEqual(audit_timing("test-uuid", None), ["own"])
             exclusive.assert_called_once_with("test-uuid")
+
+    def test_profiler_rejects_transient_third_pid_between_process_checks(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "pmon.log"
+            log.write_text("15:06:37 1 1111111 C 95 5 - - old_timing\n")
+            with log.open("rb") as monitor, log.open("a", buffering=1) as writer:
+                context = IdleContextAudit(monitor, 1, 1500854)
+                writer.write("15:06:38 1 1500854 C - - - - python\n15:06:38 1 2222222 C 90 5 - - timing\n")
+                active = ["2222222, python", "1500854, python"]
+                context.check_processes(active, 1)
+                writer.write("15:06:39 1 3333333 C 95 31 - - third\n15:06:40 1 1500854 C 0 0 - - python\n")
+                with self.assertRaisesRegex(ValueError, "Unexpected GPU PID 3333333"):
+                    context.check_processes(active, 1)
+
+    def test_fresh_file_with_only_timing_rows_cannot_refresh_the_resident_pid(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "pmon.log"
+            log.touch()
+            with log.open("rb") as monitor, log.open("a", buffering=1) as writer:
+                context = IdleContextAudit(monitor, 1, 1500854)
+                writer.write("23:59:58 1 1500854 C - - - - python\n00:00:00 1 2222222 C 80 3 - - timing\n")
+                context.check_processes(["2222222, python", "1500854, python"], 1)
+                writer.write("00:00:03 1 2222222 C 80 3 - - timing\n")
+                with self.assertRaisesRegex(RuntimeError, "No fresh host GPU sample for CUDA PID 1500854"):
+                    context.check()
+
+    def test_final_sample_must_come_from_the_resident_pid(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "pmon.log"
+            log.touch()
+            with log.open("rb") as monitor, log.open("a", buffering=1) as writer:
+                context = IdleContextAudit(monitor, 1, 1500854)
+                writer.write("15:06:38 1 1500854 C - - - - python\n")
+                context.check_processes(["2222222, python", "1500854, python"], 1)
+
+                now = [context.resident_seen_at]
+
+                def append_only_timing(_):
+                    now[0] += 2.
+                    writer.write("15:06:39 1 2222222 C 80 3 - - timing\n")
+
+                with (patch("libero_latency_gpu.time.monotonic", side_effect=lambda: now[0]),
+                      patch("libero_latency_gpu.time.sleep", side_effect=append_only_timing)):
+                    with self.assertRaisesRegex(RuntimeError, "no final sample for CUDA PID 1500854"):
+                        context.report()
 
     def test_cuda_driver_uuid_fallback_uses_the_cuda_ordinal(self):
         expected = "6325104e-9447-4ce3-1272-7b436a1b61af"

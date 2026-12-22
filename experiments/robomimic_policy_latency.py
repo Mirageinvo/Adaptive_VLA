@@ -8,7 +8,7 @@ import subprocess
 import numpy as np
 import torch
 
-from libero_latency_gpu import check_process_list, monitor_idle_context
+from libero_latency_gpu import monitor_idle_context
 from robomimic_can_bar_eval import ChunkPolicy, checked_bar_run, load_bar_models, observation_fingerprint
 from robomimic_can_replay import lock_output, sha256, write_json
 from robomimic_measurements import episodes
@@ -25,8 +25,7 @@ def audit_timing(uuid, idle_context):
     uuid = "GPU-" + uuid.removeprefix("GPU-")
     rows = subprocess.check_output(["nvidia-smi", "-i", uuid, "--query-compute-apps=pid,process_name",
                                     "--format=csv,noheader"], text=True).strip().splitlines()
-    check_process_list(rows, 1, idle_context.pid)
-    idle_context.check()
+    idle_context.check_processes(rows, 1)
     return rows
 
 

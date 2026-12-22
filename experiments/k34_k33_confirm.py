@@ -264,9 +264,10 @@ def latency(plan, plan_path, result_path, device, seed, idle_context=None):
     def processes(expected):
         active = subprocess.check_output(["nvidia-smi", "-i", uuid, "--query-compute-apps=pid,process_name",
                                           "--format=csv,noheader"], text=True).strip().splitlines()
-        check_process_list(active, expected, idle_context.pid if idle_context else None)
         if idle_context:
-            idle_context.check()
+            idle_context.check_processes(active, expected)
+        else:
+            check_process_list(active, expected)
         return active
 
     processes(0)

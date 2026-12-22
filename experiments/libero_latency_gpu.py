@@ -1,4 +1,4 @@
-"""Audit an explicitly allowed idle CUDA context during LIBERO timing."""
+"""Audit an explicitly allowed resident CUDA context during timing."""
 from contextlib import contextmanager
 import ctypes
 import os
@@ -38,34 +38,82 @@ def idle_samples(output, index, pid):
     return samples
 
 
+def pmon_frames(output):
+    for line in output.splitlines():
+        fields = line.split()
+        if len(fields) < 6 or not fields[1].isdigit():
+            continue
+        try:
+            stamp = time.strptime(fields[0], "%H:%M:%S")
+        except ValueError:
+            continue
+        yield stamp.tm_hour * 3600 + stamp.tm_min * 60 + stamp.tm_sec, fields, line
+
+
 class IdleContextAudit:
     def __init__(self, output, index, pid):
         self.output = output
         self.index, self.pid = index, pid
+        # A queue may share one profiler across consecutive series. Audit only this series.
+        self.offset = os.fstat(output.fileno()).st_size
+        self.timing_pid = None
+        self.resident_stamp = None
+        self.resident_seen_at = None
 
-    def check(self):
+    def check_processes(self, rows, expected):
+        check_process_list(rows, expected, self.pid)
+        if expected == 1:
+            timing_pid = next(int(row.split(",", 1)[0]) for row in rows if int(row.split(",", 1)[0]) != self.pid)
+            if self.timing_pid is not None and timing_pid != self.timing_pid:
+                raise ValueError(f"The timing PID changed from {self.timing_pid} to {timing_pid}")
+            self.timing_pid = timing_pid
+        self.check()
+
+    def check(self, *, awaiting_samples=False):
         fd = self.output.fileno()
         stats = os.fstat(fd)
-        output = os.pread(fd, stats.st_size, 0).decode(errors="replace")
-        if time.time() - stats.st_mtime > 4:
-            raise RuntimeError(f"The host GPU profiler stopped reporting: {self.output.name}")
+        if stats.st_size < self.offset:
+            raise RuntimeError(f"The host GPU profiler log was truncated: {self.output.name}")
+        output = os.pread(fd, stats.st_size - self.offset, self.offset).rpartition(b"\n")[0].decode(errors="replace")
+        resident_stamp = latest_stamp = None
+        allowed = (self.pid, self.timing_pid)
+        for stamp, fields, line in pmon_frames(output):
+            latest_stamp = stamp
+            if int(fields[1]) != self.index or not fields[2].isdigit():
+                continue
+            pid = int(fields[2])
+            if pid not in allowed:
+                raise ValueError(f"Unexpected GPU PID {pid} in host profiler: {line}")
+            if pid == self.pid:
+                resident_stamp = stamp
+        if resident_stamp is None and awaiting_samples:
+            return []
+        now = time.monotonic()
+        if resident_stamp != self.resident_stamp:
+            self.resident_stamp = resident_stamp
+            self.resident_seen_at = now
+        if (resident_stamp is None or
+                now - self.resident_seen_at > 4 or
+                max(0., time.time() - stats.st_mtime) + (latest_stamp - resident_stamp) % 86400 > 4):
+            raise RuntimeError(f"No fresh host GPU sample for CUDA PID {self.pid}: {self.output.name}")
         return idle_samples(output, self.index, self.pid)
 
     def report(self):
-        # Include a profiler interval after the last measured invocation.
-        fd = self.output.fileno()
-        last_size = os.fstat(fd).st_size
+        # Wait for a sample of the resident PID after the last measured invocation.
+        last_stamp = self.check()[-1].split()[0]
         deadline = time.monotonic() + 4
-        while os.fstat(fd).st_size <= last_size:
+        while True:
+            samples = self.check()
+            if samples[-1].split()[0] != last_stamp:
+                break
             if time.monotonic() >= deadline:
-                raise RuntimeError("The host GPU profiler produced no final sample")
+                raise RuntimeError(f"The host GPU profiler produced no final sample for CUDA PID {self.pid}")
             time.sleep(.2)
-        samples = self.check()
         metrics = [line.split()[4:6] for line in samples]
         utilization = {name: dict(explicit_zero=sum(row[i] == "0" for row in metrics),
                                   unreported=sum(row[i] == "-" for row in metrics))
                        for i, name in enumerate(("sm", "memory_controller"))}
-        return dict(pid=self.pid, gpu_index=self.index, profiler="nvidia-smi pmon -s u, 1s",
+        return dict(pid=self.pid, timing_pid=self.timing_pid, gpu_index=self.index, profiler="nvidia-smi pmon -s u, 1s",
                     condition="one timing process with no positive utilization reported for the resident context",
                     host_log=str(Path(self.output.name).resolve()), samples=samples, utilization=utilization)
 
@@ -78,7 +126,7 @@ def monitor_idle_context(index, pid, profiler_log):
     with profiler_log.open("rb") as output:
         audit = IdleContextAudit(output, index, pid)
         deadline = time.monotonic() + 10
-        while len(audit.check()) < 3:
+        while len({row.split()[0] for row in audit.check(awaiting_samples=True)}) < 3:
             if time.monotonic() >= deadline:
                 raise RuntimeError(f"CUDA PID {pid} was not seen in three profiler samples")
             time.sleep(.25)
