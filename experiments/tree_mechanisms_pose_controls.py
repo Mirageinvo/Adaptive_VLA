@@ -6,6 +6,8 @@ from types import SimpleNamespace
 import numpy as np
 import torch
 
+import k34_train
+
 from robomimic_can_replay import checked_source, environment, episode, sha256
 from robomimic_measurements import freeze_arm, linked_parent
 from robomimic_square_tree import matched_windows, window_inputs
@@ -76,12 +78,24 @@ def extract_matched(policy, windows, saved, split):
     return {**saved, **{key: np.stack(rows) for key, rows in features.items()}}
 
 
+def check_flat_budget(manifest, parent, reference):
+    # A 24-only control can have the same architecture, step count and BAR as a joint model.
+    if (manifest.get("control_of") or manifest.get("depths") != list(DEPTHS)
+            or manifest.get("loss") != k34_train.LOSS
+            or manifest.get("accumulation") != 4 or parent.get("accumulation") != 4
+            or manifest.get("include_tail_windows", False) or parent.get("include_tail_windows", False)
+            or parent.get("window_counts") != reference["window_counts"]
+            or manifest.get("split_regularization", {}).get("mode", "none") != "none"):
+        raise ValueError("Expected joint Flat exits with the registered Square training budget and windows")
+
+
 def load_flat(run, device, dataset, reference):
     path = run / "train.json"
     manifest = read(path)
     entry = freeze_arm(path, 24)
     parent_path, parent = linked_parent(path, manifest, "source", "source")
     bar_path, _ = linked_parent(parent_path, parent, "base_run", "base")
+    check_flat_budget(manifest, parent, reference)
     if (entry["task"] != "square" or entry["mode"] != "k34_flat_attn24_exits" or entry["step"] != 4500
             or parent.get("mode") != "flat_attn24" or parent["step"] != 16000 or parent["seed"] != entry["seed"]
             or (manifest["warm_updates"], manifest["main_updates"]) != (500, 4000)
@@ -268,7 +282,9 @@ def main():
     save_trace(path, forecast)
     if landmarks is not None:
         plot_trajectory(args.out / "trajectory.pdf", forecast, landmarks)
+    first8 = None if labels is None else phase_errors({k: v[:, :8] for k, v in errors.items()}, labels[:, :8])
     freeze_json(args.out / "pose_control.json", dict(
+        runner_sha256=sha256(Path(__file__)), phase_metrics_first8=first8,
         status="completed", variant=args.variant, source=entry, reference_seed=plan["seed"],
         plan_sha256=sha256(args.plan), inputs=inputs, probe_updates=plan["probe_updates"], models=models,
         forecasts_sha256=sha256(path), phase_metrics=phase_errors(errors, labels) if labels is not None else None,

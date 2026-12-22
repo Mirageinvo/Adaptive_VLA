@@ -1,6 +1,7 @@
 """K-28 D03: paired Square simulator pilot with bounded in-chunk pose feedback."""
 import argparse
 from pathlib import Path
+from time import perf_counter_ns
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -16,7 +17,7 @@ from robomimic_can_replay import lock_output, sha256, write_json
 from robomimic_measurements import freeze_arm, start_keys
 from robomimic_square_tree_exits import load_trained
 from robomimic_tasks import camera_keys, proprio_keys
-from smolvla_prepare import digest, read
+from smolvla_prepare import array_hash, digest, read
 from tree_mechanisms_cache import capture
 from tree_mechanisms_k35_panel import check_stages
 from tree_mechanisms_probes import PoseProbe
@@ -26,17 +27,82 @@ from tree_ablation_square import verify_aa
 ARMS = ("base", "direct", "nested", "stale", "replan4")
 DISTURBANCE_STEP = 35
 DISTURBANCE = 0.2
+RECOVERY_STEPS = (1, 4, 8)
 
 
 def osc_scale(parent):
     config = parent["env_metadata"]["env_kwargs"]["controller_configs"]["body_parts"]["right"]
     upper = np.asarray(config["output_max"], np.float32)
-    if (config["type"] != "OSC_POSE" or config["input_ref_frame"] != "world" or not config["control_delta"]
+    # robosuite 1.5 uses input_type. Some historical metadata retains control_delta.
+    delta = (config.get("input_type") == "delta" if "input_type" in config
+             else config.get("control_delta") is True)
+    if (not delta or config.get("control_delta", True) is not True
+            or config["type"] != "OSC_POSE" or config["input_ref_frame"] != "world"
             or not np.all(np.asarray(config["input_max"]) == 1) or not np.all(np.asarray(config["input_min"]) == -1)
             or upper.shape != (6,) or not np.isfinite(upper).all() or np.any(upper <= 0)
             or not np.array_equal(np.asarray(config["output_min"], np.float32), -upper)):
         raise ValueError("Expected the recorded symmetric, normalized, world-frame Square OSC controller")
     return upper
+
+
+def check_runtime_osc(env, scale):
+    osc = env.base_env.robots[0].part_controllers["right"]
+    if (osc.name != "OSC_POSE" or osc.control_dim != 6
+            or osc.input_type != "delta" or osc.input_ref_frame != "world"
+            or not np.all(np.asarray(osc.input_max) == 1) or not np.all(np.asarray(osc.input_min) == -1)
+            or not np.array_equal(np.asarray(osc.output_max, np.float32), scale)
+            or not np.array_equal(np.asarray(osc.output_min, np.float32), -scale)):
+        raise ValueError("The live Square OSC action convention differs from the recorded configuration")
+
+
+def pilot_rows(aa, pilot):
+    rows = pilot["rows"][:64]
+    for field in ("seed", "state_sha256"):
+        values = {r[field] for r in rows}
+        if len(values) != 64 or values.intersection(r[field] for r in aa["rows"]):
+            raise ValueError(f"Pilot requires 64 distinct starts separate from the A/A bank by {field}")
+    return rows
+
+
+def paired_results(episodes, seeds):
+    # The bootstrap unit is the physical start, with all arms and conditions kept together.
+    by_key = {(e["condition"], e["arm"], e["seed"]): e for e in episodes}
+    if len(by_key) != len(episodes) or len(by_key) != 2 * len(ARMS) * len(seeds):
+        raise ValueError("Missing or duplicate D03 results")
+    idx = np.random.default_rng(28).integers(len(seeds), size=(10000, len(seeds)))
+    pairs = {}
+    for condition in ("normal", "perturbed"):
+        y = {arm: np.array([int(by_key[condition, arm, seed]["success"]) for seed in seeds])
+             for arm in ARMS}
+        pairs[condition] = {}
+        for control in ARMS:
+            if control == "nested":
+                continue
+            diff = y["nested"] - y[control]
+            pairs[condition][f"nested_minus_{control}"] = dict(
+                wins=int((diff > 0).sum()), losses=int((diff < 0).sum()),
+                delta_pp=float(100 * diff.mean()),
+                ci95_pp=np.percentile(100 * diff[idx].mean(1), [2.5, 97.5]).tolist())
+    return pairs
+
+
+def paired_recovery(normal, perturbed):
+    baseline = {row["offset"]: row for row in normal}
+    compared = []
+    grasp_lost = []
+    for row in perturbed:
+        control = baseline.get(row["offset"])
+        if control is None:
+            continue
+        if row["offset"] in RECOVERY_STEPS:
+            distance = np.linalg.norm(np.subtract(row["position"], control["position"], dtype=np.float64))
+            rotation = Rotation.from_matrix(row["rotation"]) * Rotation.from_matrix(control["rotation"]).inv()
+            compared.append(dict(offset=row["offset"], position_mm=float(1000 * distance),
+                                 orientation_deg=float(np.rad2deg(rotation.magnitude()))))
+        if control["grasp"] and not row["grasp"]:
+            grasp_lost.append(row["offset"])
+    return dict(trajectory=compared, grasp_loss_offsets=grasp_lost,
+                observed_offsets=[row["offset"] for row in perturbed if row["offset"] in baseline])
 
 
 def pose(observation):
@@ -45,7 +111,7 @@ def pose(observation):
     return position, rotation
 
 
-def corrected_action(action, reference, measured, scale):
+def corrected_action(action, reference, measured, scale, *, with_limits=False):
     ref_pos, ref_rot = reference
     pos, rot = measured
     rotation = Rotation.from_matrix(ref_rot @ rot.T).as_rotvec()
@@ -53,6 +119,8 @@ def corrected_action(action, reference, measured, scale):
     bounded = np.clip(correction, -KAPPA_FRAC, KAPPA_FRAC).astype(np.float32)
     result = action.copy()
     result[:6] = simulator_actions(np.r_[action[:6] + bounded, action[6]])[:6]
+    if with_limits:
+        return result, int(np.count_nonzero(np.abs(correction) >= KAPPA_FRAC))
     return result
 
 
@@ -67,6 +135,11 @@ class FeedbackPolicy:
         self.step = 0
         self.perturbation = 0.0
         self.max_correction = 0.0
+        self.prefix = []
+        self.first_plan_hash = None
+        self.pose_before = None
+        self.correction_channels = self.limited_channels = 0
+        self.correction_ns = []
 
     @torch.no_grad()
     def plan(self, inputs, state):
@@ -85,17 +158,37 @@ class FeedbackPolicy:
         return simulator_actions(np.column_stack((arm, grip)))
 
     def __call__(self, ob):
-        if self.arm in ("direct", "nested", "stale"):
+        feedback = self.arm in ("direct", "nested", "stale")
+        if feedback:
             self.current = pose(ob)
-            with patch.object(self.policy, "plan_chunk", self.plan):
-                base = self.policy(ob=ob)
+        planner = self.plan if feedback else self.policy.plan_chunk
+
+        def record(inputs, state):
+            commands = planner(inputs, state)
+            if self.step == 0:
+                self.first_plan_hash = array_hash(commands)
+            return commands
+
+        with patch.object(self.policy, "plan_chunk", record):
+            base = self.policy(ob=ob)
+        action = base
+        if feedback:
             j = self.step - self.plan_step
-            reference = (self.ref_positions[j], self.ref_rotations[j])
-            measured = self.stale if self.arm == "stale" else self.current
-            action = corrected_action(base, reference, measured, self.scale)
-            self.max_correction = max(self.max_correction, float(np.abs(action[:6] - base[:6]).max()))
-        else:
-            action = self.policy(ob=ob)
+            if not 0 <= j < 8:
+                raise ValueError("Feedback used outside the current execution prefix")
+            if j:
+                reference = (self.ref_positions[j], self.ref_rotations[j])
+                measured = self.stale if self.arm == "stale" else self.current
+                started = perf_counter_ns()
+                action, limited = corrected_action(base, reference, measured, self.scale, with_limits=True)
+                self.correction_ns.append(perf_counter_ns() - started)
+                self.limited_channels += limited
+                self.correction_channels += 6
+                self.max_correction = max(self.max_correction, float(np.abs(action[:6] - base[:6]).max()))
+        if self.step <= DISTURBANCE_STEP:
+            self.prefix.append(action.copy())
+        if self.step == DISTURBANCE_STEP:
+            self.pose_before = array_hash(np.concatenate([ob[k].ravel() for k in proprio_keys("square")]))
         if self.disturbance and self.step == DISTURBANCE_STEP:
             action = action.copy()
             before = float(action[0])
@@ -129,25 +222,22 @@ def load_probes(plan_path, run, device):
 
 
 def main():
-    from robomimic.utils import env_utils, obs_utils
-
     parser = argparse.ArgumentParser(description=__doc__)
     for name in ("plan", "run", "pilot-bank", "aa-bank", "aa-left", "aa-right", "out"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--device", required=True)
     args = parser.parse_args()
     aa_bank, pilot_bank = read(args.aa_bank), read(args.pilot_bank)
-    aa_ids = {row["state_sha256"] for row in aa_bank["rows"]}
-    rows = pilot_bank["rows"][:64]
-    pilot_ids = {row["state_sha256"] for row in rows}
-    if len(pilot_ids) != 64 or aa_ids & pilot_ids:
-        raise ValueError("D03 requires a separate frozen bank with 64 distinct pilot starts")
+    rows = pilot_rows(aa_bank, pilot_bank)
+    from robomimic.utils import env_utils, obs_utils
+    from robomimic_square_routing_phases import square_entities
     args.out.mkdir(parents=True, exist_ok=True)
     aa = verify_aa(args.aa_bank, args.aa_left, args.aa_right, args.out / "aa.json")
     models, entry, probe_hash = load_probes(args.plan, args.run, args.device)
     policy, parent, _ = load_trained(SimpleNamespace(run=args.run, device=args.device, profile="v100"))
     plan = aa["rollout_plan"]
-    if (plan["checkpoint_sha256"] != entry["weights_sha256"] or plan["train_sha256"] != entry["train_sha256"]
+    if (plan["simulator_versions"] != aa_bank["simulator_versions"]
+            or plan["checkpoint_sha256"] != entry["weights_sha256"] or plan["train_sha256"] != entry["train_sha256"]
             or plan["gpu"] != torch.cuda.get_device_name(policy.device)):
         raise ValueError("D03 requires A/A for the same policy weights and GPU model")
     _, horizon, versions = seeded_bank(rows[0]["seed"], 1, parent["env_metadata"])
@@ -167,8 +257,12 @@ def main():
 
     contract = dict(arms=list(ARMS), policy=entry, probes_sha256=probe_hash, pilot_bank_sha256=sha256(args.pilot_bank),
                     aa_sha256=sha256(args.out / "aa.json"), gpu_uuid=str(torch.cuda.get_device_properties(policy.device).uuid),
-                    disturbance=dict(step=DISTURBANCE_STEP, normalized_x=DISTURBANCE, sign="positive on even seeds"),
-                    correction=dict(normalization=scales.tolist(), clip=KAPPA_FRAC, grip="base"))
+                    runner_sha256=sha256(Path(__file__)),
+                    disturbance=dict(zero_based_step=DISTURBANCE_STEP, action_number=DISTURBANCE_STEP + 1,
+                                     normalized_x=DISTURBANCE, sign="positive on even seeds"),
+                    recovery_offsets=list(RECOVERY_STEPS),
+                    correction=dict(kind="bounded_proportional", normalization=scales.tolist(),
+                                    clip=KAPPA_FRAC, grip="base"))
     output = args.out / "pilot.json"
     with lock_output(output):
         result = read(output) if output.is_file() else dict(status="incomplete", contract=contract, episodes=[])
@@ -179,20 +273,78 @@ def main():
         existing = [(e["condition"], e["arm"], e["seed"]) for e in result["episodes"]]
         if existing != expected[:len(existing)]:
             raise ValueError("The saved pilot is not a prefix of the frozen rollout order")
+        starts = {row["seed"]: row for row in rows}
+        evidence, normal_recovery = {}, {}
+
+        def register(episode):
+            seed, arm = episode["seed"], episode["arm"]
+            if start_keys([episode], True) != start_keys([starts[seed]], True):
+                raise ValueError("D03 episode has different start fingerprints")
+            if not episode["first_plan_sha256"]:
+                raise ValueError("D03 first plan missing")
+            if episode["condition"] == "normal" and arm == "base":
+                evidence[seed] = episode["first_plan_sha256"]
+            if episode["first_plan_sha256"] != evidence[seed]:
+                raise ValueError(f"Uncorrected first plan differs on seed {seed}, arm {arm}")
+            marker = (episode["prefix_sha256"], episode["pre_perturbation_proprio_sha256"],
+                      episode["pre_perturbation_state_sha256"])
+            if episode["condition"] == "normal":
+                evidence[seed, arm] = marker
+                normal_recovery[seed, arm] = episode["recovery"]
+            elif marker != evidence[seed, arm]:
+                raise ValueError(f"Normal and perturbed prefixes differ on seed {seed}, arm {arm}")
+            elif episode["paired_recovery"] != paired_recovery(normal_recovery[seed, arm], episode["recovery"]):
+                raise ValueError(f"Saved D03 recovery comparison changed on seed {seed}, arm {arm}")
+
+        for episode in result["episodes"]:
+            register(episode)
         for condition, arm, row in ordered[len(existing):]:
             seed = row["seed"]
             sign = 1 if seed % 2 == 0 else -1
             wrapper = FeedbackPolicy(policy, arm, models, scales, sign * DISTURBANCE if condition == "perturbed" else 0)
             with seeded_scene(environment, seed) as (env, obs, state):
+                check_runtime_osc(env, scales)
                 actual = dict(seed=seed, state_sha256=state, **observation_fingerprint(obs, cameras, proprio))
                 if start_keys([actual], True) != start_keys([row], True):
                     raise ValueError(f"Different physical state or sensors for seed {seed}")
-                outcome = rollout(wrapper, env, obs, horizon, record_termination=True)
-            result["episodes"].append(dict(condition=condition, arm=arm, **actual, **outcome,
-                                           perturbation=wrapper.perturbation, max_correction=wrapper.max_correction,
-                                           replans=len(policy.chunk_ms)))
+                # rollout's callback counts executed commands from one. The policy clock starts at zero.
+                before, recovery = {}, []
+                task, nut, gripper = square_entities(env)
+                step_env = env.step
+
+                def record_state(action):
+                    result = step_env(action)
+                    completed = wrapper.step
+                    if completed == DISTURBANCE_STEP:
+                        before["state"] = array_hash(env.base_env.sim.get_state().flatten())
+                    offset = completed - DISTURBANCE_STEP
+                    if 1 <= offset <= max(RECOVERY_STEPS):
+                        pos, rot = pose(result[0])
+                        held = task._check_grasp(gripper=gripper, object_geoms=nut.contact_geoms)
+                        recovery.append(dict(offset=offset, position=pos.tolist(), rotation=rot.tolist(), grasp=bool(held)))
+                    return result
+
+                with patch.object(env, "step", record_state):
+                    outcome = rollout(wrapper, env, obs, horizon, record_termination=True)
+            episode = dict(condition=condition, arm=arm, **actual, **outcome,
+                           first_plan_sha256=wrapper.first_plan_hash,
+                           prefix_sha256=array_hash(np.stack(wrapper.prefix)),
+                           pre_perturbation_proprio_sha256=wrapper.pose_before,
+                           pre_perturbation_state_sha256=before.get("state"),
+                           reached_disturbance=wrapper.step > DISTURBANCE_STEP,
+                           requested_perturbation=wrapper.disturbance, perturbation=wrapper.perturbation,
+                           limited_channels=wrapper.limited_channels, correction_channels=wrapper.correction_channels,
+                           correction_ms=((np.percentile(wrapper.correction_ns, [50, 95]) / 1e6).tolist()
+                                          if wrapper.correction_ns else None),
+                           recovery=recovery,
+                           max_correction=wrapper.max_correction, replans=len(policy.chunk_ms))
+            if condition == "perturbed":
+                episode["paired_recovery"] = paired_recovery(normal_recovery[seed, arm], recovery)
+            register(episode)
+            result["episodes"].append(episode)
             write_json(output, result)
         result["status"] = "completed"
+        result["paired"] = paired_results(result["episodes"], list(starts))
         result["sr"] = {
             condition: {arm: float(np.mean([e["success"] for e in result["episodes"]
                                             if (e["arm"], e["condition"]) == (arm, condition)])) for arm in ARMS}

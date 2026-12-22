@@ -366,6 +366,28 @@ class SquareTraceReview(unittest.TestCase):
 
 
 class ReviewRegression(unittest.TestCase):
+    def test_feedback_recovery_is_paired_by_executed_command_offset(self):
+        from robomimic_square_pose_feedback import paired_recovery
+
+        common = dict(position=[0, 0, 0], rotation=np.eye(3).tolist(), grasp=True)
+        normal = [dict(common, offset=i) for i in range(1, 9)]
+        disturbed = [dict(common, offset=i, position=[0.003, 0, 0], grasp=i != 2) for i in range(1, 5)]
+        result = paired_recovery(normal, disturbed)
+        self.assertEqual([row["offset"] for row in result["trajectory"]], [1, 4])
+        self.assertEqual(result["grasp_loss_offsets"], [2])
+        self.assertAlmostEqual(result["trajectory"][0]["position_mm"], 3.0)
+
+    def test_learned_feedback_starts_at_zero_and_is_bounded(self):
+        from k28_square_feedback_fit import FeedbackResidual
+
+        model = FeedbackResidual()
+        context, error = torch.randn(4, 19), torch.randn(4, 6)
+        self.assertTrue(torch.equal(model(context, error), torch.zeros_like(error)))
+        with torch.no_grad():
+            model.head[-1].weight.fill_(100)
+        self.assertTrue(torch.equal(model(context, torch.zeros_like(error)), torch.zeros_like(error)))
+        self.assertLessEqual(float(model(context, error).abs().max().detach()), 0.20000001)
+
     def test_k28_control_preserves_bank_order_and_flat_capacity(self):
         from tree_mechanisms_pose_controls import fixed_window_indices, temporal_control
 
@@ -483,3 +505,107 @@ class ReviewRegression(unittest.TestCase):
             (root / "A02" / OUTPUTS["A02"]).write_text('{"status":"completed"}')
             with self.assertRaisesRegex(ValueError, "A02"):
                 check_stages(root, "plan", "A05")
+
+
+class D03Review(unittest.TestCase):
+    def test_osc_delta_metadata_and_runtime_must_agree(self):
+        from robomimic_square_pose_feedback import osc_scale, check_runtime_osc
+
+        scale = [.05] * 3 + [.5] * 3
+        cfg = dict(type="OSC_POSE", input_ref_frame="world", input_type="delta", input_min=-1, input_max=1,
+                   output_max=scale, output_min=[-x for x in scale])
+        parent = dict(env_metadata=dict(env_kwargs=dict(controller_configs=dict(body_parts=dict(right=cfg)))))
+        expected = osc_scale(parent)
+        osc = SimpleNamespace(**cfg, name="OSC_POSE", control_dim=6)
+        env = SimpleNamespace(base_env=SimpleNamespace(robots=[SimpleNamespace(part_controllers={"right": osc})]))
+        check_runtime_osc(env, expected)
+        osc.input_ref_frame = "base"
+        with self.assertRaisesRegex(ValueError, "live Square"):
+            check_runtime_osc(env, expected)
+        cfg.update(control_delta=True, input_type="absolute")
+        with self.assertRaisesRegex(ValueError, "OSC"):
+            osc_scale(parent)
+        del cfg["input_type"]
+        np.testing.assert_array_equal(osc_scale(parent), expected)
+
+    def test_pilot_bank_rejects_reused_seeds_and_states(self):
+        from robomimic_square_pose_feedback import pilot_rows
+
+        pilot = dict(rows=[dict(seed=i, state_sha256=str(i)) for i in range(64)])
+        self.assertEqual(len(pilot_rows(dict(rows=[]), pilot)), 64)
+        for seed, state in ((0, "fresh"), (1000, "2")):
+            with self.assertRaisesRegex(ValueError, "64 distinct"):
+                pilot_rows(dict(rows=[dict(seed=seed, state_sha256=state)]), pilot)
+
+    def test_feedback_perturbation_prefix_and_replanning(self):
+        from robomimic_square_pose_feedback import FeedbackPolicy, DISTURBANCE_STEP
+
+        class Policy:
+            def start_episode(self):
+                self.actions = []
+                self.calls = 0
+
+            def plan_chunk(self, inputs, state):
+                return np.tile(np.array([.95, 0, 0, 0, 0, 0, -1], np.float32), (20, 1))
+
+            def __call__(self, ob):
+                if not self.actions:
+                    self.actions = list(self.plan_chunk(None, None)[:self.execute])
+                    self.calls += 1
+                return self.actions.pop(0)
+
+        class Feedback(FeedbackPolicy):
+            def plan(self, inputs, state):
+                self.plan_step, self.stale = self.step, self.current
+                self.ref_positions = np.zeros((21, 3))
+                self.ref_positions[:, 1] = np.arange(21) * .01
+                self.ref_rotations = np.tile(np.eye(3), (21, 1, 1))
+                return Policy.plan_chunk(self.policy, inputs, state)
+
+        p = Policy()
+        ob = dict(robot0_eef_pos=np.zeros(3), robot0_eef_quat=np.array([0, 0, 0, 1.]),
+                  robot0_gripper_qpos=np.zeros(2))
+        plans, prefixes = set(), {}
+        for arm in ("base", "replan4", "direct", "nested", "stale"):
+            for amplitude in (0, .2):
+                w = Feedback(p, arm, {}, np.ones(6), amplitude)
+                w.start_episode()
+                actions = np.stack([w(ob) for _ in range(40)])
+                plans.add(w.first_plan_hash)
+                self.assertEqual(p.calls, 10 if arm == "replan4" else 5)
+                np.testing.assert_array_equal(actions[:, 6], -1.)
+                if arm not in ("base", "replan4"):
+                    np.testing.assert_allclose(actions[:9, 1], [0, .01, .02, .03, .04, .05, .06, .07, 0])
+                    self.assertEqual(w.correction_channels, 35 * 6)
+                if amplitude:
+                    np.testing.assert_array_equal(w.prefix, prefixes[arm])
+                    np.testing.assert_array_equal(np.where(actions[:, 0] > .96)[0], [DISTURBANCE_STEP])
+                    self.assertAlmostEqual(w.perturbation, .05, places=6)
+                else:
+                    prefixes[arm] = np.stack(w.prefix)
+        self.assertEqual(len(plans), 1)
+
+    def test_paired_results_preserve_direction_and_conditions(self):
+        from robomimic_square_pose_feedback import ARMS, paired_results
+
+        rows = [dict(seed=i, condition=c, arm=a, success=(a == "nested") == (c == "normal"))
+                for i in range(5) for a in ARMS for c in ("normal", "perturbed")]
+        out = paired_results(rows[::-1], list(range(5)))
+        self.assertEqual(out["normal"]["nested_minus_direct"]["wins"], 5)
+        self.assertEqual(out["perturbed"]["nested_minus_base"]["delta_pp"], -100)
+        with self.assertRaisesRegex(ValueError, "duplicate"):
+            paired_results(rows + rows[:1], list(range(5)))
+
+    def test_flat_pose_rejects_24_only_and_different_training_windows(self):
+        from tree_mechanisms_pose_controls import check_flat_budget
+        import k34_train
+
+        ref = dict(window_counts=dict(train=23745, valid=2609))
+        parent = dict(accumulation=4, **ref)
+        joint = dict(depths=[8, 16, 24], accumulation=4, loss=k34_train.LOSS)
+        check_flat_budget(joint, parent, ref)
+        for update in (dict(control_of="other"), dict(depths=[24]), dict(accumulation=1)):
+            with self.assertRaisesRegex(ValueError, "joint Flat"):
+                check_flat_budget(dict(joint, **update), parent, ref)
+        with self.assertRaisesRegex(ValueError, "joint Flat"):
+            check_flat_budget(joint, dict(parent, include_tail_windows=True), ref)
