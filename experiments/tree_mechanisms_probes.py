@@ -4,10 +4,21 @@ import torch
 from torch import nn
 
 import k28_geometry
+from k32_operator import CLIP, N8, RMS_CAP
 
 
 SO3 = k28_geometry.build(torch)
 HORIZON = 20
+
+
+def limited_prefix(shift):
+    """Batched K-32 limit in normalized pre-tanh units, one scale per example."""
+    prefix = shift[:, :N8].float()
+    if prefix.shape[1:] != (N8, 6) or not torch.isfinite(prefix).all():
+        raise ValueError("Expected finite [B,8,6] edits")
+    clipped = prefix.clamp(-CLIP, CLIP)
+    rms = clipped.square().mean(dim=(1, 2), keepdim=True).sqrt()
+    return clipped * (RMS_CAP / rms.clamp_min(RMS_CAP))
 
 
 class ParentDelta(nn.Module):
@@ -57,7 +68,12 @@ class ParentDelta(nn.Module):
         preactivation = batch["dense_y"]
         records = []
         for shift in self.interventions(batch, level, index, vector, inherit=inherit):
-            clipped = torch.where(shift == 0, batch["dense_arm"], (preactivation[..., :6] + shift).tanh())
+            # Raw interventions stay available for T/P diagnostics. Only deliver
+            # the bounded first eight actions. Keep the unexecuted tail intact.
+            delta = limited_prefix(shift)
+            clipped = batch["dense_arm"].clone()
+            clipped[:, :N8] = torch.where(delta == 0, clipped[:, :N8],
+                                          (preactivation[:, :N8, :6] + delta).tanh())
             records.append(torch.cat((clipped, preactivation[..., 6:]), dim=-1))
         return tuple(records)
 

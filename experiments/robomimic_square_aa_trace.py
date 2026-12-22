@@ -1,5 +1,6 @@
 """Locate the first divergence on the 16 frozen Square A/A starts."""
 import argparse
+import json
 from pathlib import Path
 import subprocess
 import sys
@@ -88,6 +89,62 @@ def first_difference(left, right, cameras, proprio):
             return dict(event="executed_command", commands_applied=step)
     return (dict(event="termination", commands_applied=n)
             if len(left["commands"]) != len(right["commands"]) else None)
+
+
+def rgb_drift(left, right, shared, indices):
+    first = None
+    changed = max_pixels = max_channel = squared = channels = 0
+    for step in shared:
+        a, b = left[indices[0][step]], right[indices[1][step]]
+        if a.shape != b.shape or a.ndim != 3 or a.shape[-1] != 3 or a.dtype != np.uint8 or b.dtype != np.uint8:
+            raise ValueError("Expected matching uint8 RGB camera frames")
+        delta = np.subtract(a, b, dtype=np.int16)
+        pixels = int(np.count_nonzero(np.any(delta, axis=-1)))
+        max_abs = int(np.abs(delta).max())
+        sum_squares = int(np.square(delta, dtype=np.int64).sum())
+        squared += sum_squares
+        channels += delta.size
+        max_pixels = max(max_pixels, pixels)
+        max_channel = max(max_channel, max_abs)
+        if pixels:
+            changed += 1
+            if first is None:
+                first = dict(commands_applied=step, changed_pixels=pixels, max_abs=max_abs,
+                             rmse=float(np.sqrt(sum_squares / delta.size)))
+    return dict(frames=len(shared), changed_frames=changed, max_changed_pixels=max_pixels,
+                max_abs=max_channel, rmse=float(np.sqrt(squared / channels)) if channels else None, first=first)
+
+
+def compare_archived_pair(archive, labels, cameras):
+    left, right = labels
+    indices = [{int(step): i for i, step in enumerate(archive[f"{label}_plan_steps"])} for label in labels]
+    shared = sorted(indices[0].keys() & indices[1].keys())
+    rgb = {camera: rgb_drift(archive[f"{left}_{camera}"], archive[f"{right}_{camera}"], shared, indices)
+           for camera in cameras}
+    a, b = archive[f"{left}_states"], archive[f"{right}_states"]
+    physics = next((i for i, (x, y) in enumerate(zip(a, b)) if not np.array_equal(x, y)), None)
+    a, b = archive[f"{left}_plans"], archive[f"{right}_plans"]
+    plan = None
+    if len(a) and len(b):
+        plan = next((step for step in shared if not np.array_equal(a[indices[0][step]], b[indices[1][step]])), None)
+    return dict(rgb=rgb, first_plan_step=plan, first_physics_step=physics)
+
+
+def analyze_traces(directory):
+    source = directory / "summary.json"
+    summary = read(source)
+    if summary["status"] != "completed" or len(summary["rows"]) != 16:
+        raise ValueError("Expected the completed 16-start Square A/A diagnostic")
+    cameras = summary["observations"]["rgb"]
+    rows = []
+    for row in summary["rows"]:
+        path = directory / row["archive"]
+        if sha256(path) != row["archive_sha256"]:
+            raise ValueError(f"Square trace archive changed: {path}")
+        with np.load(path, allow_pickle=False) as archive:
+            rows.append(dict(seed=row["seed"], closed_loop=compare_archived_pair(archive, ("closed_a", "closed_b"), cameras),
+                             fixed_replay=compare_archived_pair(archive, ("fixed_a", "fixed_b"), cameras)))
+    return dict(status="completed", source_summary_sha256=sha256(source), rows=rows)
 
 
 def save_trace(path, payload):
@@ -211,10 +268,22 @@ def run(args):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     for key in ("bank", "run", "out"):
-        parser.add_argument(f"--{key}", type=Path, required=True)
+        parser.add_argument(f"--{key}", type=Path)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--analyze-traces", type=Path, help="Read an existing paired trace directory without loading a model")
     parser.add_argument("--single-process-trace", action="store_true", help=argparse.SUPPRESS)
-    run(parser.parse_args())
+    args = parser.parse_args()
+    if args.analyze_traces:
+        result = analyze_traces(args.analyze_traces)
+        if args.out is None:
+            print(json.dumps(result))
+        else:
+            from tree_ablation_manifest import freeze_json
+            freeze_json(args.out, result)
+    else:
+        if args.bank is None or args.run is None or args.out is None:
+            parser.error("Live tracing requires --bank, --run and --out")
+        run(args)
 
 
 if __name__ == "__main__":

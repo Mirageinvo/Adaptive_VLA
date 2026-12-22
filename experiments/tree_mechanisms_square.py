@@ -1,5 +1,6 @@
 """Square inputs and signed K-34 sources for the new tree mechanism studies."""
 from pathlib import Path
+from time import perf_counter
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -93,8 +94,8 @@ def masked_reference(model, batch, offset, state, cut):
 def route_parity(policy, windows, rows=16):
     compact = compact_from_square(policy.model)
     offsets = np.linspace(0, len(windows.splits["valid"]) - 1, rows, dtype=int)
-    results = []
-    for index in offsets:
+    results, samples = [], []
+    for ordinal, index in enumerate(offsets):
         batch, state, _ = window_inputs(policy, windows, "valid", index)
         state = k21_model.state11(state)
         with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
@@ -102,23 +103,54 @@ def route_parity(policy, windows, rows=16):
             dense = compact.source_forward(batch, POSITION_OFFSET, state)
             for key in ("arm", "grip_logit", "y"):
                 torch.testing.assert_close(dense[key], baseline[key], rtol=0, atol=0)
-            row = int(index) % k35_topology.N_CUTS
+            # 17 is coprime to 36. Vary the cut independently of window spacing.
+            row = (17 * ordinal) % k35_topology.N_CUTS
             mixed = compact(batch, POSITION_OFFSET, state, cuts=[row])
+            counters = compact.counters
+            issues = k35_model.counters_problems(counters, decisions=0)
+            if issues:
+                raise ValueError(f"Unexpected compact execution: {issues}")
             padded = masked_reference(compact, batch, POSITION_OFFSET, state, row)
             alt = compact(batch, POSITION_OFFSET, state, cuts=[6 * (row // 6) + (row + 1) % 6])
-        for key in ("roots_n", "iv_root"):
+        for key in ("roots_n", "iv_root", "mids_n", "iv_mid"):
             torch.testing.assert_close(mixed["snap"][key], alt["snap"][key], rtol=0, atol=0)
-        issues = k35_model.counters_problems(compact.counters, decisions=0)
-        if issues:
-            raise ValueError(f"Unexpected compact execution: {issues}")
+
         torch.testing.assert_close(mixed["w_sum"], torch.ones_like(mixed["w_sum"]), rtol=0, atol=1e-5)
         diff = (mixed["arm"].float() - padded["arm"].float()).abs()
         max_abs, rmse = float(diff.max()), float(diff.square().mean().sqrt())
         if max_abs > .002 or rmse > .0005 or not torch.equal(mixed["grip_logit"] > 0, padded["grip_logit"] > 0):
             raise ValueError(f"Compact route {row} differs from masked attention reference ({max_abs=}, {rmse=})")
-        results.append(dict(window=list(windows.splits["valid"][index]), cut=row, counters=compact.counters,
+        results.append(dict(window=list(windows.splits["valid"][index]), cut=row, counters=counters,
                             masked_reference=dict(max_abs=max_abs, rmse=rmse, grip_sign_match=True)))
-    return results
+        if policy.device.type == "cuda":
+            calls = (
+                ("dense_l24", lambda: policy.model(batch, POSITION_OFFSET, state, exit_depth=24)),
+                ("compact_fixed_route", lambda: compact(batch, POSITION_OFFSET, state, cuts=[row])),
+            )
+            if ordinal % 2:
+                calls = calls[::-1]
+            times = {}
+            with torch.autocast("cuda", dtype=policy.dtype):
+                if ordinal == 0:
+                    for _, forward in calls:
+                        for _ in range(5):
+                            forward()
+                for name, forward in calls:
+                    torch.cuda.synchronize(policy.device)
+                    start = perf_counter()
+                    forward()
+                    torch.cuda.synchronize(policy.device)
+                    times[name] = (perf_counter() - start) * 1e3
+            samples.append(dict(window=results[-1]["window"], cut=row, forward_ms=times))
+    if not samples:
+        return results, None
+    summary = {
+        name: dict(zip(("p50", "p95"), np.percentile([sample["forward_ms"][name] for sample in samples],
+                                                     (50, 95)).tolist(), strict=True))
+        for name in samples[0]["forward_ms"]
+    }
+    return results, dict(scope="synchronized model forward on prepared inputs, fixed compact routes",
+                         batch_size=1, warmup_per_policy=5, samples=samples, forward_ms=summary)
 
 
 def base_inventory(paths):

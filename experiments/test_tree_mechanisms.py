@@ -119,3 +119,91 @@ class FollowUp(unittest.TestCase):
             result = archive_scan(root)["files"]
             self.assertEqual(result["reports/k35/analysis.json"]["status"], "verified_bytes")
             self.assertEqual(result["data/k32/runs/T_s0/final.pt"]["status"], "missing")
+
+
+class MechanismReview(unittest.TestCase):
+    def test_round_robin_stops_inside_last_round(self):
+        from unittest.mock import patch
+        import sys
+        from tree_mechanisms_cache import sampled_rows
+        from contextlib import nullcontext
+        obs = {"obs/robot0_eef_pos": range(30)}
+        demos = {f"demo_{d}": obs for d in range(200)}
+        keys = list(demos)
+        splits = {s: [("square", name, t) for name in names for t in range(11)]
+                  for s, names in (("train", keys[:180]), ("valid", keys[180:]))}
+        w = SimpleNamespace(splits=splits)
+        fake = SimpleNamespace(File=lambda *a: nullcontext({"data": demos}))
+        with patch.dict(sys.modules, h5py=fake):
+            for split, size in (("train", 512), ("valid", 160), ("train", 64), ("valid", 32)):
+                ids = sampled_rows(w, "test", split, size, 101)
+                self.assertEqual(len(set(ids)), size)
+                self.assertEqual(ids, sampled_rows(w, "test", split, size, 101))
+                self.assertTrue(all(w.splits[split][i][2] < 10 for i in ids))
+            with self.assertRaises(ValueError):
+                sampled_rows(w, "test", "valid", 201, 101)
+
+    def test_bounded_edits_match_k32_per_example(self):
+        import k32_operator
+        from tree_mechanisms_probes import limited_prefix
+        shift = torch.randn(4, 20, 6)
+        shift[0].zero_()
+        shift[1].mul_(.001)
+        expected = torch.stack([k32_operator.limit(torch, d[:8])[0] for d in shift])
+        torch.testing.assert_close(limited_prefix(shift), expected, atol=1e-7, rtol=0)
+        batch = fake_cache()
+        model = ParentDelta([8, 8, 8])
+        for out in model.edited_actions(batch, 0, torch.zeros(2, dtype=torch.long), torch.ones(2, 6)):
+            self.assertTrue(torch.equal(out[:, 8:, :6], batch["dense_arm"][:, 8:]))
+            self.assertTrue(torch.equal(out[..., 6], batch["dense_y"][..., 6]))
+
+    def test_gate_failure_stops_selector_stage(self):
+        from unittest.mock import patch
+        import json
+        import k35_selector
+        from tree_mechanisms_routes import selectors
+        from robomimic_can_replay import sha256
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            report = dict(eligible=True, c_train=0, shards={})
+            for split in ("train", "valid"):
+                path = folder / (split + ".npz")
+                x = np.zeros((6, 36))
+                np.savez(path, indices=np.arange(6), demo=[split + str(i) for i in range(6)],
+                         J=x, arm8=x, roots=x, iv_root=x, iv_mid=x, mids_by_root=x)
+                report["shards"][split] = dict(path=path.name, sha256=sha256(path))
+            oracle_path = folder / "oracle.json"
+            oracle_path.write_text(json.dumps(report))
+            def save(*args):
+                (folder / "selector.pt").write_bytes(b"stub")
+                return "stub"
+            with patch.object(k35_selector, "train_selectors", return_value={"fold_report": []}), \
+                    patch.object(k35_selector, "choose", return_value=(None, None, np.zeros(6, dtype=int))), \
+                    patch.object(k35_selector, "save_bundle", side_effect=save):
+                result = selectors(oracle_path, folder)
+                self.assertFalse(result["eligible"])
+                self.assertEqual(result["status"], "stopped")
+
+    def test_indirect_cache_receipt_is_required(self):
+        from unittest.mock import patch
+        import json
+        import sys
+        import tree_mechanisms as tm
+        with TemporaryDirectory() as temp:
+            folder = Path(temp)
+            plan = folder / "plan.json"
+            plan.write_text(json.dumps(dict(output=temp, code=tm.source_hashes())))
+            files = {}
+            for stage in ("X01", "X03", "X07", "D01"):
+                path = folder / stage / tm.OUTPUTS[stage]
+                path.parent.mkdir()
+                path.write_text(json.dumps(dict(status="completed")))
+                files[stage] = path
+                deps = tm.stages()[stage]["requires"].split()
+                receipt = dict(plan_sha256=tm.sha256(plan), result_sha256=tm.sha256(path),
+                               inputs={d: tm.sha256(files[d]) for d in deps})
+                path.with_name("receipt.json").write_text(json.dumps(receipt))
+            files["X07"].with_name("receipt.json").unlink()
+            with patch.object(sys, "argv", ["runner", "run", "--plan", str(plan), "--stage", "D02"]):
+                with self.assertRaisesRegex(ValueError, "upstream receipt"):
+                    tm.main()

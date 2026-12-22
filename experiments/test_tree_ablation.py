@@ -13,7 +13,7 @@ from torch import nn
 import k26_model
 import k34_model
 from profile_tree_cost import Operations
-from robomimic_square_aa_trace import first_difference, needs_independent_repeat, trace
+from robomimic_square_aa_trace import compare_archived_pair, first_difference, needs_independent_repeat, trace
 from robomimic_measurements import policy_contract
 from smolvla_flat4 import Flat4Joint
 from smolvla_prepare import read, sha, write
@@ -99,6 +99,20 @@ class TreeAblationTests(unittest.TestCase):
                          dict(event="success_signal", commands_applied=1, left=True, right=False))
         self.assertTrue(needs_independent_repeat([dict(closed_loop=None, terminal=[summary, summary])]))
         self.assertFalse(needs_independent_repeat([dict(closed_loop=None, terminal=[summary, dict(summary, done=True)])]))
+
+    def test_archived_rgb_drift_matches_commands_and_counts_pixels(self):
+        rgb = np.zeros((2, 1, 2, 3), dtype=np.uint8)
+        changed = rgb.copy()
+        changed[1, 0, 0, :] = [255, 10, 0]
+        archive = dict(a_rgb=rgb, b_rgb=changed, a_plan_steps=[0, 16], b_plan_steps=[8, 16],
+                       a_states=np.zeros((2, 1)), b_states=np.array([[0.], [1.]]),
+                       a_plans=np.array([[0], [1]]), b_plans=np.array([[0], [2]]))
+        comparison = compare_archived_pair(archive, ("a", "b"), ("rgb",))
+        delta = comparison["rgb"]["rgb"]
+        self.assertEqual((delta["frames"], delta["changed_frames"], delta["max_changed_pixels"]), (1, 1, 1))
+        self.assertEqual((delta["max_abs"], delta["first"]["commands_applied"]), (255, 16))
+        self.assertAlmostEqual(delta["rmse"], np.sqrt((255**2 + 10**2) / 6))
+        self.assertEqual((comparison["first_plan_step"], comparison["first_physics_step"]), (16, 1))
 
     def test_primary_stages_require_verified_reserve_contrasts(self):
         smol = [dict(suite="smolvla", bank="confirm", depth=6, bank_split="confirm", role="exploratory", contrast=contrast)

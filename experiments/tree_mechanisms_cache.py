@@ -1,7 +1,6 @@
 """Capture the same signed Square features for the conditional, pose and gate probes."""
 from itertools import zip_longest
 from pathlib import Path
-from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
@@ -58,7 +57,7 @@ def sampled_rows(windows, dataset, split, count, seed):
         selected.extend(index for index in round_rows if index is not None)
         if len(selected) >= count:
             break
-    if len(selected) != count:
+    if len(selected) < count:
         raise ValueError(f"Only {len(selected)} cached rows available for {split}")
     return selected[:count]
 

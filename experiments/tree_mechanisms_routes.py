@@ -242,5 +242,6 @@ def selectors(oracle_report, output):
     metrics, failures = k35_selector.selector_gate(b["C"]["full"], valid, task, choices, entry["c_train"], b["C"]["arm8"])
     path = output / "selector.pt"
     model_hash = k35_selector.save_bundle(torch, model, str(path), dict(oracle_sha256=sha256(oracle_report)))
-    return dict(status="completed", eligible=not failures, failures=failures, metrics=metrics, folds=model["fold_report"],
+    return dict(status="stopped" if failures else "completed", eligible=not failures,
+                failures=failures, metrics=metrics, folds=model["fold_report"],
                 bundle=path.name, bundle_hash=model_hash, bundle_sha256=sha256(path))

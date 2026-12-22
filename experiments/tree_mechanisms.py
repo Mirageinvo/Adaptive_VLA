@@ -18,7 +18,15 @@ OUTPUTS = {"X01": "protocol.json", "X02": "inventory.json", "X03": "bases.json",
 LIVE_SOURCES = ("tree_mechanisms.py", "tree_mechanisms_square.py", "tree_mechanisms_routes.py", "tree_mechanisms_cache.py",
                 "tree_mechanisms_probes.py", "tree_mechanisms_queue.csv", "robomimic_square_tree.py",
                 "robomimic_square_tree_exits.py", "k21_tree.py", "k34_model.py", "k35_model.py", "k35_topology.py",
-                "k35_selector.py", "k35_oracle.py", "k28_geometry.py")
+                "k35_selector.py", "k35_oracle.py", "k28_geometry.py", "k34_train.py", "k21_model.py",
+                "k16_models.py", "k22_model.py", "k26_model.py", "k26_attention.py", "k32_operator.py",
+                "robomimic_bar_fitcheck.py", "robomimic_measurements.py", "square_tree_variants.py",
+                "tree_ablation_square.py", "tree_ablation_manifest.py", "robomimic_actions.py", "smolvla_prepare.py",
+                "robomimic_can_bar_eval.py", "robomimic_can_bar_train.py", "robomimic_can_codec_eval.py",
+                "robomimic_can_replay.py", "robomimic_tasks.py", "k21_train.py", "k34_split_regularization.py",
+                "tree_training_cost.py", "../third_party/actioncodec/smolvla/bar.py",
+                "../third_party/actioncodec/actioncodec/modeling_actioncodec.py",
+                "../third_party/actioncodec/actioncodec/rvq.py")
 ARCHIVES = ("reports/k32/analysis.json", "reports/k36/analysis_a.json", "data/k32/runs/T_s0/final.pt",
             "reports/k35/analysis.json", "reports/k35/oracle_gate.json", "reports/k35/train_s0.json",
             "reports/k44/level/v1/plan.json", "reports/k44/level/v1/analysis.json", "reports/k44/level/v1/shards/*.json",
@@ -126,7 +134,8 @@ def execute(stage, plan, report, output, device, resume):
         if base != {key: value for key, value in read(report("X03")).items() if key != "status"}:
             raise ValueError("Live K-34 source differs from the frozen base")
         if stage == "A02":
-            return dict(status="completed", frames=route_parity(policy, windows), device=device,
+            frames, timing = route_parity(policy, windows)
+            return dict(status="completed", frames=frames, pilot_timing=timing, device=device,
                         gpu_uuid=str(torch.cuda.get_device_properties(device).uuid))
         if stage == "X07":
             from tree_mechanisms_cache import build_cache
@@ -156,10 +165,11 @@ def execute(stage, plan, report, output, device, resume):
         model.load_state_dict(torch.load(path, map_location=device, weights_only=True))
         data = sample_batch(valid, slice(0, 16), device)
         levels = []
-        index = torch.zeros(len(data["state"]), dtype=torch.long, device=device)
-        vector = torch.full((len(index), 6), .1, device=device)
+        leaf = data["w24"][:, :8].sum(dim=1).argmax(dim=-1)
+        vector = torch.full((len(leaf), 6), .1 / (6 ** .5), device=device)
         with torch.no_grad():
             for level in range(3):
+                index = leaf // (4 >> level)
                 t, p = model.interventions(data, level, index, vector)
                 simple = model.interventions(data, level, index, vector, inherit=False)
                 no_edit = model.interventions(data, level, index, vector * 0)
@@ -172,7 +182,8 @@ def execute(stage, plan, report, output, device, resume):
                 for actions in (a, b):
                     torch.testing.assert_close(actions[..., 6], data["dense_y"][..., 6], atol=0, rtol=0)
                 delivered = (a[:, :8, :6] - b[:, :8, :6]).square().mean(dim=(1, 2)).sqrt()
-                levels.append(dict(level=level, rms_t_minus_p=rms.tolist(), rms_executed_arm8=delivered.tolist(),
+                levels.append(dict(level=level, nodes=index.tolist(), edit=vector[0].tolist(),
+                                   rms_t_minus_p=rms.tolist(), rms_executed_arm8=delivered.tolist(),
                                    examples=int((rms > 1e-6).sum())))
         return dict(status="completed", levels=levels, basis_sha256=sha256(path))
     models, errors = {}, {}
@@ -238,7 +249,15 @@ def main():
         inputs = {d: sha256(path_of(d)) for d in queue[stage]["requires"].split() if path_of(d).is_file()}
         if pin != dict(plan_sha256=sha256(args.plan), result_sha256=sha256(path), inputs=inputs):
             raise ValueError(f"{stage}: result or its registered inputs changed")
-        return read(path).get("status")
+        result = read(path)
+        if stage == "A05" and result.get("eligible") is not True:
+            return "stopped"
+        # B03 and D02 also read X07, through B02 and D01 respectively.
+        # Verify the entire provenance chain, including upstream receipts.
+        for dep in queue[stage]["requires"].split():
+            if status(dep) != "completed":
+                raise ValueError(f"{stage}: upstream receipt missing or not admitted: {dep}")
+        return result.get("status")
 
     if args.action == "status":
         for stage in queue:
