@@ -88,6 +88,11 @@ def archive_starts(paths):
     return reused, states, exclusions
 
 
+def recipe_matches(left, right, fields):
+    return all(left.get(key, False if key == "include_tail_windows" else None)
+               == right.get(key, False if key == "include_tail_windows" else None) for key in fields)
+
+
 def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
     from robomimic.utils import env_utils, obs_utils
 
@@ -178,8 +183,8 @@ def freeze_weights(paths, bank_path, output):
             head_ids = set()
             for arm in arms:
                 m, src = sources[arm, seed]
-                if (any(m.get(k) != first.get(k) for k in recipe)
-                        or any(src.get(k) != source.get(k) for k in parent_recipe)
+                if (not recipe_matches(m, first, recipe)
+                        or not recipe_matches(src, source, parent_recipe)
                         or (arms[0] == "S00" and m["source_train_sha256"] != first["source_train_sha256"])):
                     raise ValueError(f"{arm} seed {seed}: mixed source or update schedule")
                 initial = m.get("initial_variant")

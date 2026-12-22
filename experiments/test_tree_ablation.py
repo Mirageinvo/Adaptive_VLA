@@ -26,7 +26,7 @@ from tree_ablation_manifest import freeze_json
 from tree_ablation_measurements import import_measurements
 from tree_ablation_reserve import qpos_matches
 from tree_ablation_smolvla import audit_reserve
-from tree_ablation_square import freeze_weights, verify_aa
+from tree_ablation_square import freeze_weights, recipe_matches, verify_aa
 from tree_ablation_statistics import CONTRASTS, bootstrap
 
 
@@ -212,6 +212,17 @@ class TreeAblationTests(unittest.TestCase):
                      patch("tree_ablation_square.linked_parent", return_value=(root / "parent.json", {"mode": mode})):
                     with self.assertRaisesRegex(ValueError, "requires a routed K-34"):
                         freeze_weights(paths, bank, root / "lock.json")
+
+    def test_square_legacy_manifests_default_to_complete_windows(self):
+        for recipe_key in ("batch_schedule_sha256", "window_counts"):
+            fields = (recipe_key, "include_tail_windows")
+            legacy = {recipe_key: "matched"}
+            complete = dict(legacy, include_tail_windows=False)
+            padded = dict(legacy, include_tail_windows=True)
+            self.assertTrue(recipe_matches(legacy, complete, fields))
+            self.assertTrue(recipe_matches(complete, legacy, fields))
+            self.assertFalse(recipe_matches(legacy, padded, fields))
+            self.assertFalse(recipe_matches(legacy, dict(complete, **{recipe_key: "different"}), fields))
 
     def test_square_aa_requires_two_trial_ids_and_tree_architecture(self):
         with TemporaryDirectory() as folder:
