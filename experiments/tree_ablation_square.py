@@ -1,0 +1,208 @@
+"""Freeze Square mechanisms, sensor-matched starts and exact rollout weights."""
+from pathlib import Path
+from types import SimpleNamespace
+
+from robomimic_can_replay import lock_output, sha256
+from robomimic_measurements import checkpoint, episodes, freeze_arm, linked_parent, read, start_keys, verify_rollout_contract
+from robomimic_square_tree import replay
+from square_tree_variants import recorded_variant
+from smolvla_prepare import digest, immutable
+
+
+VARIANTS = {"S00": ("own", "learned"), "S10": ("level_mean", "learned"),
+            "S01": ("own", "uniform"), "S11": ("level_mean", "uniform"),
+            "CL": ("own", "learned"), "CU": ("own", "uniform")}
+
+
+def archive_starts(paths):
+    reused, states, exclusions = set(), set(), []
+    for path in paths:
+        report = read(path)
+        plan, rows = report["plan"], report["episodes"]
+        if [row["seed"] for row in rows] != plan["seeds"][:len(rows)] or not rows:
+            raise ValueError(f"{path}: invalid archived start order")
+        reused.update(plan["seeds"])
+        states.update(row["state_sha256"] for row in rows)
+        exclusions.append(dict(path=str(path.resolve()), sha256=sha256(path), planned=len(plan["seeds"]), observed=len(rows)))
+    if not exclusions:
+        raise ValueError("Enumerate earlier Square rollout reports before creating a new bank")
+    return reused, states, exclusions
+
+
+def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
+    from robomimic.utils import env_utils, obs_utils
+
+    from robomimic_can_bar_eval import observation_fingerprint, seeded_bank
+    from robomimic_can_bc_eval import seeded_scene
+    from robomimic_tasks import camera_keys, proprio_keys
+
+    parent = read(bar / "train.json")
+    entry = checkpoint(bar / "train.json", parent)
+    if entry["task"] != "square" or count != 256:
+        raise ValueError("Square confirmation requires a Square checkpoint and 256 starts")
+    used_seeds, used_states, exclusions = archive_starts(historical)
+    env_meta = parent["env_metadata"]
+    _, horizon, versions = seeded_bank(seed_start, 1, env_meta)
+    cameras, proprio = camera_keys("square"), proprio_keys("square")
+    obs_utils.initialize_obs_modality_mapping_from_dict({"low_dim": list(proprio), "rgb": list(cameras)})
+
+    def make_env():
+        env = env_utils.create_env_from_metadata(env_meta=env_meta, render=False, render_offscreen=False, use_image_obs=True)
+        env.postprocess_visual_obs = False
+        return env
+
+    rows, rejected = [], []
+    seed = seed_start
+    with lock_output(output):
+        if output.is_file():
+            saved = read(output)
+            if (saved["bar"] != entry or saved["exclusions"] != exclusions
+                    or saved["seed_start"] != seed_start or len(saved["rows"]) != count
+                    or saved["simulator_versions"] != versions):
+                raise ValueError("Existing bank has different sources or settings")
+            return saved
+        while len(rows) < count:
+            if seed in used_seeds:
+                rejected.append(dict(seed=seed, reason="archived_seed"))
+            else:
+                with seeded_scene(make_env, seed) as (_, obs, state):
+                    if state in used_states:
+                        rejected.append(dict(seed=seed, state_sha256=state, reason="repeated_physics"))
+                    else:
+                        rows.append(dict(seed=seed, state_sha256=state, **observation_fingerprint(obs, cameras, proprio)))
+                        used_states.add(state)
+            seed += 1
+        frozen = dict(suite="square", seed_start=seed_start, horizon=horizon, simulator_versions=versions,
+                      environment_sha256=digest(env_meta), bar=entry, rows=rows, rejected=rejected, exclusions=exclusions)
+        immutable(output, frozen)
+    return frozen
+
+
+def freeze_weights(paths, bank_path, output):
+    bank = read(bank_path)
+    seeds = {101, 102}
+    blocks = [arms for arms in (("S00", "S10", "S01", "S11"), ("CL", "CU"))
+              if any(arm in arms for arm, _ in paths)]
+    if set(paths) != {(arm, seed) for arms in blocks for arm in arms for seed in seeds} or not paths:
+        raise ValueError("Freeze a complete two-seed Square block")
+    pinned, sources = {}, {}
+    for (arm, seed), run in paths.items():
+        manifest = run / "train.json"
+        m = read(manifest)
+        entry = freeze_arm(manifest, 24)
+        source_manifest, source = linked_parent(manifest, m, "source", "source")
+        base_manifest, base = linked_parent(source_manifest, source, "base_run", "base")
+        checkpoint(source_manifest, source)
+        base_entry = checkpoint(base_manifest, base)
+        variant = recorded_variant(m)
+        parent_variant = recorded_variant(source)
+        found = (variant.get("parent_feature", "own"), variant.get("temporal_geometry", "learned"))
+        source_geometry = parent_variant.get("temporal_geometry", "learned")
+        if (entry["seed"] != seed or source["seed"] != seed or entry["task"] != "square"
+                or entry["step"] != 4500 or m["source_step"] != source["step"] or source["step"] != 16000
+                or (m["warm_updates"], m["main_updates"], m["accumulation"], source["accumulation"]) != (500, 4000, 4, 4)
+                or source["lr"] != 3e-5 or base_entry["step"] != 16000 or found != VARIANTS[arm]
+                or source_geometry != ("uniform" if arm == "CU" else "learned")
+                or m.get("control_of") or m.get("split_regularization", {}).get("mode", "none") != "none"
+                or base_entry["weights_sha256"] != bank["bar"]["weights_sha256"]
+                or digest(base["env_metadata"]) != bank["environment_sha256"]):
+            raise ValueError(f"{arm} seed {seed}: wrong variant, checkpoint ancestry or recipe")
+        pinned[f"{arm}_{seed}"] = entry
+        sources[arm, seed] = (m, source)
+    recipe = ("dataset_sha256", "dtype", "accumulation", "loss", "warm_lr", "joint_lr", "joint_lr_warm",
+              "joint_lr_floor", "val_windows", "batch_schedule_sha256", "include_tail_windows")
+    parent_recipe = ("dataset_sha256", "dtype", "accumulation", "lr", "window_counts", "valid_windows", "include_tail_windows")
+    for arms in blocks:
+        for seed in seeds:
+            first, source = sources[arms[0], seed]
+            head_ids = set()
+            for arm in arms:
+                m, src = sources[arm, seed]
+                if (any(m.get(k) != first.get(k) for k in recipe)
+                        or any(src.get(k) != source.get(k) for k in parent_recipe)
+                        or (arms[0] == "S00" and m["source_train_sha256"] != first["source_train_sha256"])):
+                    raise ValueError(f"{arm} seed {seed}: mixed source or update schedule")
+                initial = m.get("initial_variant")
+                if initial:
+                    head_ids.add(initial["heads_sha256"])
+                    parity = m["warmup_parity"]
+                    if parity["before"] != parity["after"] or m["applied_batch_schedule_sha256"] != first["batch_schedule_sha256"]:
+                        raise ValueError(f"{arm} seed {seed}: warmup parity or applied batches failed")
+            if arms[0] == "S00" and len(head_ids) > 1:
+                raise ValueError(f"Square seed {seed}: short arms started with different exit heads")
+    frozen = dict(suite="square", bank_sha256=sha256(bank_path), arms=pinned)
+    immutable(output, frozen)
+    return frozen
+
+
+def verify_aa(bank_path, first, second, output):
+    bank = read(bank_path)
+    a, left = episodes(first)
+    b, right = episodes(second)
+    expected = start_keys(bank["rows"][:len(left)], True)
+    bank_hash = sha256(bank_path)
+    fields = ("first_plan_sha256", "success", "first_success_step", "replans", "termination")
+    if (first.resolve() == second.resolve() or a != b or len(left) != 16
+            or a["study_bank_sha256"] != bank_hash or a["exit_depth"] != 24
+            or a.get("parent_feature", "own") != "own" or a.get("temporal_geometry", "learned") != "learned"
+            or start_keys(left, True) != expected or start_keys(right, True) != expected
+            or any(row["first_plan_sha256"] is None for row in left + right)
+            or any(x[k] != y[k] for x, y in zip(left, right, strict=True) for k in fields)):
+        raise ValueError("Square independent A/A differs in initial sensors, first commands or outcomes")
+    record = dict(bank_sha256=bank_hash, reports=[sha256(first), sha256(second)], count=len(left),
+                  rollout_plan=a)
+    immutable(output, record)
+    return record
+
+
+def confirm(run, bank_path, output, device, depth, *, weights=None, label=None, aa=None, aa_probe=False):
+    from robomimic_can_bar_eval import seeded_bank
+    from robomimic_square_tree_exits import load_trained
+    import numpy as np
+
+    bank = read(bank_path)
+    entry = freeze_arm(run / "train.json", depth)
+    if aa_probe:
+        if (depth != 24 or entry["policy"].get("parent_feature", "own") != "own"
+                or entry["policy"].get("temporal_geometry", "learned") != "learned"):
+            raise ValueError("The Square A/A control uses learned tree L24")
+        rows = bank["rows"][:16]
+    else:
+        plan = read(weights)
+        audit = read(aa)
+        if (plan["bank_sha256"] != sha256(bank_path) or audit["bank_sha256"] != sha256(bank_path)
+                or audit["count"] != 16 or audit["rollout_plan"]["simulator_versions"] != bank["simulator_versions"]
+                or plan["arms"][label] != freeze_arm(run / "train.json", 24)):
+            raise ValueError("The requested Square policy or bank is outside the frozen study")
+        rows = bank["rows"]
+    policy, parent, manifest = load_trained(SimpleNamespace(run=run, device=device, profile="v100"))
+    if not aa_probe:
+        import torch
+        if audit["rollout_plan"]["gpu"] != torch.cuda.get_device_name(policy.device):
+            raise ValueError("Square confirmation requires the GPU model used in its A/A control")
+    _, horizon, versions = seeded_bank(rows[0]["seed"], 1, parent["env_metadata"])
+    if (horizon != bank["horizon"] or versions != bank["simulator_versions"]
+            or digest(parent["env_metadata"]) != bank["environment_sha256"]):
+        raise ValueError("Square simulator differs from the frozen bank")
+    policy.model.exit_depth = depth
+    policy.record_mechanism_plans = True
+    reset, plan_chunk, metadata = policy.start_episode, policy.plan_chunk, policy.rollout_metadata
+
+    def start():
+        policy.first_plan_sha256 = None
+        return reset()
+
+    def plan(inputs, state):
+        commands = plan_chunk(inputs, state)
+        if policy.first_plan_sha256 is None:
+            import hashlib
+            policy.first_plan_sha256 = hashlib.sha256(np.ascontiguousarray(commands).tobytes()).hexdigest()
+        return commands
+
+    policy.start_episode, policy.plan_chunk = start, plan
+    policy.rollout_metadata = lambda: dict(metadata(), study_bank_sha256=sha256(bank_path))
+    replay(policy, parent, dict(manifest, manifest=run / "train.json"), (rows, horizon, versions, None), output)
+    frozen, evaluated = episodes(output)
+    verify_rollout_contract(output, frozen, entry)
+    if start_keys(evaluated, True) != start_keys(rows, True):
+        raise ValueError("Square evaluation does not reproduce the frozen starts")

@@ -11,7 +11,7 @@ import torch
 from libero_latency_gpu import monitor_idle_context
 from robomimic_can_bar_eval import ChunkPolicy, checked_bar_run, load_bar_models, observation_fingerprint
 from robomimic_can_replay import lock_output, sha256, write_json
-from robomimic_measurements import episodes
+from robomimic_measurements import episodes, policy_contract
 from robomimic_square_latency import observation_bank, time_calls, verify_rollout_calls
 from robomimic_square_tree import DATASETS, checked_tree_run, load_tree_policy
 from robomimic_square_tree_exits import load_trained
@@ -48,9 +48,13 @@ def policy_for(args, run, plan):
         model, processor, codec, device, dtype = load_bar_models(args, parent, path)
         policy = ChunkPolicy(model, processor, codec, parent, device, dtype)
         weights = parent["best"]["weights_sha256"]
+    meta = policy.rollout_metadata()
+    variant_fields = ("parent_feature", "temporal_geometry", "variant_sha256")
     if (plan["train_sha256"] != sha256(run / "train.json") or plan["checkpoint_sha256"] != weights
             or plan.get("execute", 8) != policy.execute or plan.get("temporal_ensemble", False)
-            or any(plan.get(k) != v for k, v in policy.rollout_metadata().items() if k in plan)):
+            or any(plan.get(k) != v for k, v in meta.items() if k in plan)
+            or ("variant_sha256" in plan or "variant_sha256" in meta)
+            and any(plan.get(k) != meta.get(k) for k in variant_fields)):
         raise ValueError(f"{run}: rollout and timed policy differ")
     return policy, parent
 
@@ -104,6 +108,8 @@ def main(args, idle_context=None):
                 raise ValueError("Policies require different observation banks")
             report["policies"][label] = dict(run=str(run.resolve()), weights_sha256=plan["checkpoint_sha256"],
                                               depth=plan.get("exit_depth"), replay_sha256=sha256(rollout))
+            if "variant_sha256" in plan:
+                report["policies"][label]["contract"] = policy_contract(plan)
             if not args.write_reference:
                 report["audits"].append(audit_timing(str(props.uuid), idle_context))
             with torch.no_grad():

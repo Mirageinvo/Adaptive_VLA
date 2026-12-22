@@ -167,10 +167,11 @@ def batch_loss(model, processor, windows, labels, split, index, device, dtype, b
     return loss
 
 
-def save_trainable(model, path):
+def save_trainable(model, path, *, include_frozen=()):
     import torch
 
-    state = {name: value.detach().cpu() for name, value in model.named_parameters() if value.requires_grad}
+    state = {name: value.detach().cpu() for name, value in model.named_parameters()
+             if value.requires_grad or name in include_frozen}
     tmp = path.with_suffix(".tmp")
     torch.save(state, tmp)
     tmp.replace(path)

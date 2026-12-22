@@ -204,7 +204,10 @@ def check_execution(policy, raw, row):
     else:
         commands = policy.plan(raw)
         counters = policy.direct.counters
-        if counters["prefix_layers"] != 16 or len(counters["active"]) != policy.depth or counters["heads"] != [policy.depth]:
+        active = {"tree": [4] * 6 + [12] * 4 + [28] * 6,
+                  "flat": [16] * 16, "flat4_joint": [4] * 16}[policy.direct.mode]
+        if (counters["prefix_layers"] != 16 or counters["active"] != active[:policy.depth]
+                or counters["heads"] != [policy.depth]):
             raise ValueError("Early exit executed unexpected layers")
     return dict(plan_sha256=array_hash(commands), **counters)
 
@@ -234,6 +237,13 @@ def run(a):
         raise ValueError("Wrong FM execution profile")
     policy = Policy(native, pre, post, direct, a.depth)
     rows = bank[a.split]
+    selection = read(a.selection) if a.split in ("confirm", "reserve") else None
+    if a.split == "reserve":
+        selected = selection["bank_rows"]
+        ordered = [row for row in rows if row in selected]
+        if selected != ordered or len({row["task_id"] for row in selected}) != 10:
+            raise ValueError("Reserve must be a locked ordered subset of official starts covering all tasks")
+        rows = selected
     count = len(rows) if a.count is None else a.count
     if not 1 <= count <= len(rows):
         raise ValueError("Count exceeds available distinct starts")
@@ -244,11 +254,17 @@ def run(a):
     if a.checkpoint:
         signature["adaptation"] = native.adaptation
     env = environment(a.device)
-    selection = None
-    if a.split == "confirm":
-        selection = read(a.selection)
-        if count != len(rows) or signature not in selection["policies"] or not compatible_env(selection["environment"], env):
+    excluded = set()
+    if a.split in ("confirm", "reserve"):
+        if (selection.get("split", "confirm") != a.split or count != len(rows)
+                or signature not in selection["policies"] or not compatible_env(selection["environment"], env)):
             raise ValueError("Unregistered confirmation")
+        excluded = set(map(tuple, selection["dev_states"]))
+        if a.split == "reserve":
+            if not selection.get("confirm_states") or (direct is not None and not a.reference):
+                raise ValueError("Reserve requires the known confirm starts and a reserve FM-10 reference for adapted policies")
+            excluded.update(map(tuple, selection["confirm_states"]))
+            excluded.update(map(tuple, selection.get("historical_states", [])))
     plan = dict(policy=signature, environment=env, split=a.split,
                 selection=digest(selection) if selection else None, smoke=a.smoke,
                 reference_report_sha256=sha(a.reference) if a.reference else None)
@@ -277,6 +293,9 @@ def run(a):
     if ref and (ref["status"] != "completed" or len(ref["episodes"]) < count
                 or ref["plan"]["split"] != a.split or not compatible_env(ref["plan"]["environment"], env)):
         raise ValueError("Invalid reference")
+    if a.split == "reserve" and ref and (ref["plan"]["selection"] != digest(selection)
+            or ref["plan"]["policy"] != selection["anchor"]):
+        raise ValueError("Reserve reference is not the native FM-10 from this locked selection")
     if ref and any(identity(e) != identity(ref["episodes"][i]) for i, e in enumerate(episodes)):
         raise ValueError("Existing starts differ")
     if not report.get("execution"):
@@ -346,8 +365,8 @@ def run(a):
         if any(e["state_sha256"] == episode["state_sha256"] and e["task_id"] == episode["task_id"]
                for e in episodes):
             raise ValueError("Duplicate physical start after settling")
-        if selection and [episode["task_id"], episode["state_sha256"]] in selection["dev_states"]:
-            raise ValueError("Physical overlap with dev")
+        if (episode["task_id"], episode["state_sha256"]) in excluded:
+            raise ValueError("Physical overlap with an excluded bank")
         episodes.append(episode)
         report.update(successes=sum(e["success"] for e in episodes), by_task=summarize(episodes),
                       peak_bytes=torch.cuda.max_memory_allocated(), seconds=sum(e["seconds"] for e in episodes))
@@ -364,7 +383,7 @@ def main():
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--steps", type=int, choices=[1,2,5,10], default=10)
-    p.add_argument("--split", choices=["dev", "confirm"], default="dev")
+    p.add_argument("--split", choices=["dev", "confirm", "reserve"], default="dev")
     p.add_argument("--count", type=int)
     p.add_argument("--smoke", action="store_true")
     p.add_argument("--selection", type=Path)
@@ -382,7 +401,7 @@ def main():
         if a.checkpoint or a.split != "dev" or a.steps != 10:
             p.error("Native smoke requires dev FM10")
         a.count = 2
-    if a.split == "confirm" and not a.selection:
+    if a.split in ("confirm", "reserve") and not a.selection:
         p.error("Freeze selection before confirmation")
     a.out.parent.mkdir(parents=True, exist_ok=True)
     with a.out.with_suffix(".lock").open("a") as lock:

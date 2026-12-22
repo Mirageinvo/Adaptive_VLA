@@ -104,10 +104,10 @@ class ChunkPolicy:
         return decoded_actions(self.codec, labels, self.embodiment, self.spec)[0]
 
 
-def restore_trainable(model, checkpoint):
+def restore_trainable(model, checkpoint, *, include_frozen=()):
     import torch
 
-    parameters = {name: value for name, value in model.named_parameters() if value.requires_grad}
+    parameters = {name: value for name, value in model.named_parameters() if value.requires_grad or name in include_frozen}
     weights = torch.load(checkpoint, map_location="cpu", weights_only=True)
     if weights.keys() != parameters.keys():
         raise SystemExit("BAR checkpoint trainable parameter names do not match the model")
@@ -271,8 +271,9 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
     report = read_report(out, plan, default_plan_fields=legacy)
     rows = report["episodes"]
     for previous, reference in zip(rows, bank):
-        if "state_sha256" in reference and previous["state_sha256"] != reference["state_sha256"]:
-            raise SystemExit("An existing BAR replay starts from a different physical state")
+        if any(key in reference and previous.get(key) != reference[key]
+               for key in ("state_sha256", "rgb_sha256", "proprio_sha256")):
+            raise SystemExit("An existing BAR replay starts from a different physical or sensor state")
     signatures = {row["state_sha256"] for row in rows}
     write_json(out, report)
     for reference in bank[len(rows):]:
@@ -288,16 +289,20 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
                 obs, audit["reset_rgb_drift"] = frame_bank.match(seed, obs, signature, cameras, proprio,
                                                                  observation_fingerprint)
             observation = observation_fingerprint(obs, cameras, proprio)
+            if any(key in reference and value != reference[key] for key, value in observation.items()):
+                raise RuntimeError(f"Seed {seed} does not reproduce the frozen sensor inputs")
             if task == "lift":
                 progress = LiftProgress(env)
                 result = rollout(policy, env, obs, plan["horizon"], after_step=progress.step)
                 result["lift_progress"] = progress.summary()
             else:
-                result = rollout(policy, env, obs, plan["horizon"])
+                result = rollout(policy, env, obs, plan["horizon"], record_termination=getattr(policy, "record_mechanism_plans", False))
         signatures.add(signature)
         episode = dict(seed=seed, state_sha256=signature, chunk_ms=policy.chunk_ms,
                        first_success_step=result["steps"] if result["success"] else None,
                        seconds=time.perf_counter() - episode_started, **audit, **observation, **result)
+        if getattr(policy, "record_mechanism_plans", False):
+            episode.update(first_plan_sha256=policy.first_plan_sha256, replans=len(policy.chunk_ms))
         if "success" in reference:
             episode["bc_success"] = reference["success"]
         rows.append(episode)

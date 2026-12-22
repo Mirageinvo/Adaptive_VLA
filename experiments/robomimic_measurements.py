@@ -84,6 +84,13 @@ def policy_contract(plan):
                     temporal_ensemble=plan.get("temporal_ensemble", False))
     if spec.action_dim != DIM:
         contract["action_dim"] = spec.action_dim
+    fields = ("parent_feature", "temporal_geometry", "variant_sha256")
+    variant = {key: plan[key] for key in fields if key in plan} if any(
+        key in plan for key in ("parent_feature", "variant_sha256")) else {}
+    if variant and (set(variant) != set(fields) or variant["parent_feature"] not in ("own", "level_mean")
+                    or variant["temporal_geometry"] not in ("learned", "uniform")):
+        raise ValueError("Incomplete or invalid mechanism policy identity")
+    contract.update(variant)
     return contract
 
 

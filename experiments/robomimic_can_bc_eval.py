@@ -66,7 +66,7 @@ def seeded_scene(create_env, seed):
         env.base_env.close()
 
 
-def rollout(policy, env, observation, horizon, *, after_step=None):
+def rollout(policy, env, observation, horizon, *, after_step=None, record_termination=False):
     policy.start_episode()
     reward_sum = 0.0
     for step in range(1, horizon + 1):
@@ -78,7 +78,10 @@ def rollout(policy, env, observation, horizon, *, after_step=None):
         success = bool(env.is_success()["task"])
         if success or done:
             break
-    return dict(success=success, steps=step, total_reward=reward_sum)
+    result = dict(success=success, steps=step, total_reward=reward_sum)
+    if record_termination:
+        result["termination"] = "success" if success else "environment_done" if done else "horizon"
+    return result
 
 
 def read_report(path, plan, *, default_plan_fields=None):

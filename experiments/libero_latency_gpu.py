@@ -85,6 +85,8 @@ class IdleContextAudit:
             if pid not in allowed:
                 raise ValueError(f"Unexpected GPU PID {pid} in host profiler: {line}")
             if pid == self.pid:
+                if resident_stamp is not None and (stamp - resident_stamp) % 86400 > 4:
+                    raise RuntimeError(f"Gap in profiler coverage for CUDA PID {self.pid}: {line}")
                 resident_stamp = stamp
         if resident_stamp is None and awaiting_samples:
             return []

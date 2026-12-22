@@ -1,5 +1,7 @@
 # IJCAI evaluation plan for SmolVLA and Robomimic
 
+The December 22 [tree-mechanism study](TREE_ABLATIONS.md) defines the Flat-4, Mean Parent and Uniform controls and keeps their confirmation banks and results separate from the earlier measurements below.
+
 The primary comparisons are Tree versus BAR, Tree versus native and adapted Flow Matching, and the depth–latency tradeoff within one Tree checkpoint. Finish the existing Flat jobs for the architecture ablations. Lift, Tool Hang and Transport use the Tree evaluation route.
 
 ## SmolVLA LIBERO-Long
@@ -435,3 +437,7 @@ The complete host `pmon` log was reconciled with the process audits. It containe
 The [confirmation and latency summary](../reports/sr_latency/summary.md) includes the matched two-seed SmolVLA contrasts and the Pareto figure. All 300 starts passed the frozen-policy, reference and start-identity checks on both seeds. The L6 contrasts averaged over training seeds were +10.17 pp [4.67, 15.67] vs native FM-10, +1.17 pp [−4.00, 6.34] vs the selected FM-10 +4k, +4.83 pp [−0.67, 10.33] vs FM-1 +30k, and +4.50 pp [−0.67, 9.67] vs their own L16 exits. The task-stratified bootstrap sampled the two seed outcomes together on each start. Root-only reached 28,240 of 30,000 updates and remains queued for the matched confirmation.
 
 Transport dev8 passed the prefix raw-control gate at all 843 planned endpoints. Validation20 began automatically. After 13 completed demonstrations the raw branch matched all 813/403/198 endpoints for the 8/16/32-command windows. Decoded reached all endpoints as well. At eight commands it lost none of the 450 reference-stable grasps and had 0.93/5.22 mm median/p95 payload position error. The validation result is still partial. The Can timing retry could not be checked in this status pass because SSH to ccmplanner timed out.
+
+The local monitor additionally rejects gaps greater than four seconds between consecutive samples of the allowed resident PID, including when sampling resumes before the next audit. The regression test also covers midnight rollover. The archived LIBERO `pmon` log has 340 resident samples with 324 one-second and 15 two-second gaps. All 51 CPU tests passed. Lift and the seed-0 repeat await the updated monitor on cds2 for shared-context timing.
+
+SmolVLA Root-only reached its exact 30k checkpoint and began the queued dev100 series. The seed-102 Joint L6 command-reference export waits for Root-only confirm300 on the same A100. It uses the exact Joint 30k weights, the L6 dev report, and the original FM-10 observation bank and anchor. The V100 measurement follows reference export and cross-device parity. Transport validation reached 17/20 demonstrations, with exact Raw at all 1,801 endpoints and 0/575 eight-command endpoint grasp losses. The closed-loop BAR pilot decision awaits the complete validation report.

@@ -72,6 +72,22 @@ class IdleContextTests(unittest.TestCase):
                 with self.assertRaisesRegex(RuntimeError, "No fresh host GPU sample for CUDA PID 1500854"):
                     context.check()
 
+    def test_resident_sample_gap_is_rejected_even_after_reporting_resumes(self):
+        with TemporaryDirectory() as folder:
+            log = Path(folder) / "pmon.log"
+            log.touch()
+            with log.open("rb") as monitor, log.open("a", buffering=1) as writer:
+                context = IdleContextAudit(monitor, 1, 1500854)
+                active = ["2222222, python", "1500854, python"]
+                writer.write("23:59:57 1 1500854 C - - - - python\n")
+                writer.write("00:00:01 1 1500854 C - - - - python\n")
+                context.check_processes(active, 1)
+                writer.write("00:00:04 1 2222222 C 80 3 - - timing\n")
+                writer.write("00:00:08 1 1500854 C - - - - python\n")
+                writer.write("00:00:09 1 1500854 C - - - - python\n")
+                with self.assertRaisesRegex(RuntimeError, "Gap in profiler coverage for CUDA PID 1500854"):
+                    context.check_processes(active, 1)
+
     def test_final_sample_must_come_from_the_resident_pid(self):
         with TemporaryDirectory() as folder:
             log = Path(folder) / "pmon.log"

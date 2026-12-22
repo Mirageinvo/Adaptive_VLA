@@ -17,6 +17,7 @@ import k26_model
 import k34_model
 import k34_train
 import k34_split_regularization as split_reg
+from square_tree_variants import configure, contract, feature_diagnostics, frozen_geometry, recorded_variant
 from robomimic_actions import EXECUTE, action_spec
 from robomimic_bar_fitcheck import POSITION_OFFSET
 from robomimic_can_bar_eval import evaluation_plan, restore_trainable
@@ -43,6 +44,10 @@ SINGLE_ARM_K34_MODEL_SHA256 = "ff909650f3e6ec74eb2fa6f722880e71377676e67afe8aecb
 PRE_SPLIT_REG_RUNNER_SHA256 = "fa5049a735d400cb044706f9bf77e94415f9393d1b210d13f316b148982a3da5"
 
 
+PRE_MECHANISM_EXIT_SHA256 = "25f3aab6180ca0d4cd3a6fbc4b64beee01a43f48b707c80779ec003429daf5ec"
+PRE_MECHANISM_TREE_SHA256 = "5856b6e31538e5968ce732b6ccb1ce99c2cb0b65476d5e836f66758ff1194a8b"
+
+
 class ExitPolicy(TreePolicy):
     def rollout_metadata(self):
         return dict(super().rollout_metadata(), architecture=k34_model.ARCH[self.model.mode],
@@ -63,8 +68,12 @@ def compatible_sources(recorded):
     sources = source_hashes()
     if recorded == sources:
         return True
+    if recorded == {**sources, Path(__file__).name: PRE_MECHANISM_EXIT_SHA256,
+                    "robomimic_square_tree.py": PRE_MECHANISM_TREE_SHA256}:
+        return True
     sources.pop("k34_split_regularization.py")
-    if recorded == {**sources, Path(__file__).name: PRE_SPLIT_REG_RUNNER_SHA256}:
+    if recorded == {**sources, Path(__file__).name: PRE_SPLIT_REG_RUNNER_SHA256,
+                    "robomimic_square_tree.py": PRE_MECHANISM_TREE_SHA256}:
         return True
     previous_runners = (SHORT_RUNNER_SHA256, LONG_RUNNER_SHA256, CONTROL_RUNNER_SHA256, PRE_FLAT_SHA256,
                         "60f21bbea7cffee41febc9e0e70d45423cd27b9a809a0646d95854d5cba077b0",
@@ -89,7 +98,8 @@ def load_source(args, path):
                                   policy_type=ExitPolicy)
     if snapshot.get("include_tail_windows", False) != parent.get("include_tail_windows", False):
         raise SystemExit("The K-26 source and its BAR parent disagree about training tails")
-    restore_trainable(policy.model, weights)
+    configure(policy.model, recorded_variant(snapshot))
+    restore_trainable(policy.model, weights, include_frozen=frozen_geometry(policy.model))
     policy.model.attach_exits()
     policy.model.eval()
     return policy, parent, snapshot
@@ -115,25 +125,31 @@ def load_trained(args):
         raise SystemExit("K-34 architecture, task or source step mismatch")
     if snapshot["weights_sha256"] != report["source_weights_sha256"]:
         raise SystemExit("The K-26 source weights changed")
-    restore_trainable(policy.model, weights)
+    variant = recorded_variant(report)
+    if variant and parent["task"] != "square":
+        raise ValueError("A Square variant cannot be restored on another task")
+    if recorded_variant(snapshot) and not variant:
+        raise ValueError("A K-34 checkpoint must record the variant of its K-26 source")
+    configure(policy.model, variant)
+    restore_trainable(policy.model, weights, include_frozen=frozen_geometry(policy.model))
     policy.model.eval()
     return policy, parent, report
 
 
 @torch.no_grad()
-def check_initial_outputs(policy, inputs, states):
+def check_initial_outputs(policy, inputs, states, *, verify_source=True):
     model = policy.model
     source_forward = k26_model.build(torch)["K26Parents" if model.mode == LEGACY_MODE else "K26Flat"].forward
     states = k21_model.state11(states)
     with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
-        source = source_forward(model, inputs, POSITION_OFFSET, states)
+        source = source_forward(model, inputs, POSITION_OFFSET, states) if verify_source else None
         joint = model.forward_all(inputs, POSITION_OFFSET, states)["exits"]
         for depth in DEPTHS:
             actual = model(inputs, POSITION_OFFSET, states, exit_depth=depth)
             if (k34_model.counters_problems(model.mode, model.counters, depth)
                     or any(not torch.equal(actual[k], joint[depth][k]) for k in ("arm", "grip_logit"))):
                 raise RuntimeError(f"The depth-{depth} exit differs from the joint pass or ran extra layers")
-        if any(not torch.equal(source[k], joint[24][k]) for k in ("arm", "grip_logit")):
+        if source is not None and any(not torch.equal(source[k], joint[24][k]) for k in ("arm", "grip_logit")):
             raise RuntimeError("Attaching exits changed the source plan at depth 24")
 
 
@@ -301,7 +317,7 @@ def joint_lr(update, base, main_updates):
 def save_checkpoint(model, out, report, step):
     weights = out / WEIGHTS
     out.mkdir(parents=True, exist_ok=True)
-    save_trainable(model, weights)
+    save_trainable(model, weights, include_frozen=frozen_geometry(model))
     snapshot = dict(report, status="completed", step=step, weights=WEIGHTS, weights_sha256=sha256(weights))
     write_json(out / "train.json", snapshot)
     print(f"Saved K-34 weights at step {step} in {out}", flush=True)
@@ -327,6 +343,13 @@ def record_control(report, run):
                   loss="L24 = k21_model.loss_fn (L1 + 0.1·BCE) during main phase")
 
 
+def head_hash(model):
+    digest = hashlib.sha256()
+    for param in model.heads_params():
+        digest.update(param.detach().float().cpu().numpy().tobytes())
+    return digest.hexdigest()
+
+
 def train(args, *, stop_requested=None):
     manifest = args.out / "train.json"
     if manifest.exists():
@@ -339,15 +362,30 @@ def train(args, *, stop_requested=None):
                   std_min=getattr(args, "split_std_min", .02), ramp=getattr(args, "split_ramp", 200))
     if split != "none" and (parent["task"] != "square" or policy.model.mode != LEGACY_MODE or args.control_of):
         raise ValueError("Split regularization requires joint training of the Square tree")
+    parent_feature = getattr(args, "parent_feature", None)
+    temporal_geometry = getattr(args, "temporal_geometry", None)
+    variant = recorded_variant(source)
+    if parent_feature is not None or temporal_geometry is not None:
+        variant = contract(parent_feature or variant.get("parent_feature", "own"),
+                           temporal_geometry or variant.get("temporal_geometry", "learned"))
+    if variant and (parent["task"] != "square" or split != "none" or args.control_of):
+        raise ValueError("Square mechanisms use the unregularized joint training recipe")
     windows, counts = matched_windows(parent, args.dataset)
     valid = np.linspace(0, counts["valid"] - 1, min(args.val_windows, counts["valid"]), dtype=int)
     inputs, states, _ = window_inputs(policy, windows, "valid", valid[0])
     check_initial_outputs(policy, inputs, states)
     print("Initial depth 24 matches K-26 exactly; all three exits stop at their selected layers", flush=True)
-    del inputs, states
-    audit_count = getattr(args, "warm_audit", 0)
+    audit_count = max(getattr(args, "warm_audit", 0), int(bool(variant)))
     audit_ids = np.linspace(0, counts["valid"] - 1, min(audit_count, counts["valid"]), dtype=int)
-    before_warmup = warmup_fingerprint(policy, windows, audit_ids, verify_source=True) if audit_count else None
+    initial_variant = None
+    if variant:
+        source_fingerprint = warmup_fingerprint(policy, windows, audit_ids)
+        configure(policy.model, variant)
+        with feature_diagnostics(policy.model) as norms:
+            check_initial_outputs(policy, inputs, states, verify_source=False)
+        initial_variant = dict(source_l24=source_fingerprint, feature_norms=norms, heads_sha256=head_hash(policy.model))
+    before_warmup = warmup_fingerprint(policy, windows, audit_ids, verify_source=not variant) if audit_count else None
+    del inputs, states
 
     model = policy.model.train()
     model.bar.vlm.vision_model.eval()
@@ -366,6 +404,10 @@ def train(args, *, stop_requested=None):
                   warm_lr=k34_train.WARM_LR, joint_lr=k34_train.LR, joint_lr_warm=k34_train.MAIN_WARM,
                   joint_lr_floor=k34_train.LR_FLOOR, checkpoint_steps=sorted(args.checkpoint_steps),
                   checkpoints=[], evaluations=[])
+    if initial_variant is not None:
+        report.update(variant, initial_variant=dict(initial_variant, target_l24=before_warmup),
+                      trainable_parameters=sum(p.numel() for p in model.parameters() if p.requires_grad),
+                      frozen_geometry=list(frozen_geometry(model)))
     control_of = getattr(args, "control_of", None)
     if control_of is not None:
         record_control(report, control_of)
@@ -377,6 +419,10 @@ def train(args, *, stop_requested=None):
     report["split_regularization"] = dict(config, normalization="parent_fraction_equal_level_v1")
     write_json(manifest, report)
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=policy.dtype == torch.float16)
+    cost = None
+    if getattr(args, "record_cost", False):
+        from tree_training_cost import TrainingCost
+        cost = TrainingCost(args.out, policy.device, policy.dtype)
     optimizer = None
     for step in range(1, total + 1):
         warm = step <= args.warm_updates
@@ -399,6 +445,8 @@ def train(args, *, stop_requested=None):
             return
         batch = batches[step-1]
         coefficient = weight * min((step - args.warm_updates) / config["ramp"], 1.) if not warm else 0.
+        if cost:
+            cost.begin(phase, step)
         started = time.perf_counter()
         if coefficient:
             loss, norm, diagnostics = train_update(policy, windows, batch, optimizer, scaler, params,
@@ -406,6 +454,8 @@ def train(args, *, stop_requested=None):
         else:
             loss, norm = train_update(policy, windows, batch, optimizer, scaler, params, full_only=full_only)
             diagnostics = dict(penalty=0., active=None, retries=None)
+        if cost:
+            cost.finish(step)
         if split != "none" or getattr(args, "split_log", False):
             with (args.out / "split_stats.jsonl").open("a", encoding="utf-8") as log:
                 log.write(json.dumps(dict(diagnostics, step=step, phase=phase, coefficient=coefficient, action=loss,
@@ -413,12 +463,9 @@ def train(args, *, stop_requested=None):
                                           seconds=time.perf_counter()-started)) + "\n")
         if before_warmup is not None and step == args.warm_updates:
             model.eval()
-            after_warmup = warmup_fingerprint(policy, windows, audit_ids)
+            after_warmup = warmup_fingerprint(policy, windows, audit_ids, verify_source=not variant)
             report["warmup_parity"]["after"] = after_warmup
-            h = hashlib.sha256()
-            for p in model.heads_params():
-                h.update(p.detach().float().cpu().numpy().tobytes())
-            report["warmup_parity"]["head_weights_sha256"] = h.hexdigest()
+            report["warmup_parity"]["head_weights_sha256"] = head_hash(model)
             write_json(manifest, report)
             if after_warmup != before_warmup:
                 raise RuntimeError("Frozen depth-24 output changed during warmup")
@@ -430,6 +477,8 @@ def train(args, *, stop_requested=None):
             print(f"train {step}/{total}: {losses_text}, grad={norm:.4f}", flush=True)
         checkpoint_due = step - args.warm_updates in args.checkpoint_steps
         halted = stop_requested is not None and stop_requested()
+        if cost and (step % 500 == 0 or step == total or halted):
+            cost.save()
         if not halted and (step % args.eval_every == 0 or step in (args.warm_updates, total) or checkpoint_due):
             model.eval()
             with torch.no_grad():
@@ -452,6 +501,8 @@ def train(args, *, stop_requested=None):
             if halted:
                 raise SystemExit(143)
 
+    if variant:
+        report["applied_batch_schedule_sha256"] = report["batch_schedule_sha256"]
     save_checkpoint(model, args.out, report, total)
 
 
@@ -565,6 +616,8 @@ def main():
     fit.add_argument("--checkpoint-steps", type=int, nargs="+", default=[],
                      help="Joint update numbers at which to save additional checkpoints")
     fit.add_argument("--control-of", type=Path, help="Match this completed joint run and train only L24 after warmup")
+    fit.add_argument("--parent-feature", choices=("own", "level_mean"))
+    fit.add_argument("--temporal-geometry", choices=("learned", "uniform"))
     fit.add_argument("--warm-audit", type=int, default=0, help="Verify fixed validation plans before and after warmup")
     fit.add_argument("--split-reg", choices=("none", "asymmetry", "adaptive"), default="none")
     fit.add_argument("--split-lambda", type=float, default=0.)
@@ -573,6 +626,7 @@ def main():
     fit.add_argument("--split-ramp", type=int, default=200)
     fit.add_argument("--split-calibrate", type=int, default=0)
     fit.add_argument("--split-log", action="store_true")
+    fit.add_argument("--record-cost", action="store_true")
     rollout = commands.add_parser("evaluate")
     prior = rollout.add_mutually_exclusive_group()
     prior.add_argument("--prefix", type=Path, help="Completed shorter evaluation on the same reference")

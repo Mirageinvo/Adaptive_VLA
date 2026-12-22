@@ -154,26 +154,50 @@ def checkpoint(path, prepared):
     return state
 
 
-def restore(native, path, prepared):
-    state = checkpoint(path, prepared)
+def direct_model(native, mode):
+    if mode == "flat4_joint":
+        from smolvla_flat4 import Flat4Joint
+        return Flat4Joint(native)
+    return Temporal(native, mode)
+
+
+def architecture_contract(mode, plan=None):
+    current = None
+    if mode == "flat4_joint":
+        from smolvla_flat4 import geometry_contract
+        current = geometry_contract()
+    if plan is not None and plan.get("temporal_geometry") != current:
+        raise ValueError("Adaptation temporal geometry or its implementation changed")
+    return {} if current is None else {"temporal_geometry": current}
+
+
+def adaptation_signature(state):
     plan = state["plan"]
-    native.adaptation = {k:plan[k] for k in ("seed", "steps", "warm", "micro", "overfit", "schedule", "precision", "split", "sources")}
-    native.adaptation["shared_init"] = digest({k:v for k,v in plan["initial_sha"].items()
-                                               if k.startswith("heads.") or k in plan["expert"]})
-    native.adaptation["expert_init"] = digest({k.removeprefix("native."): plan["initial_sha"][k]
-                                               for k in plan["expert"]})
-    native.adaptation.update(recipe=plan["recipe"], step=state["step"], applied=state["applied"])
+    info = {k:plan[k] for k in ("seed", "steps", "warm", "micro", "overfit", "schedule", "precision", "split", "sources")}
+    info["shared_init"] = digest({k:v for k,v in plan["initial_sha"].items()
+                                  if k.startswith("heads.") or k in plan["expert"]})
+    info["expert_init"] = digest({k.removeprefix("native."): plan["initial_sha"][k] for k in plan["expert"]})
+    info.update(recipe=plan["recipe"], step=state["step"], applied=state["applied"], **architecture_contract(plan["mode"], plan))
     if "continuation" in plan:
-        native.adaptation["continuation"] = plan["continuation"]
+        info["continuation"] = plan["continuation"]
     fm = plan["mode"] == "fm"
-    model = native if fm else Temporal(native, plan["mode"]).to(next(native.parameters()).device)
     objective = plan.get("training_objective", "joint")
     enabled_depths = [16] if fm else [6] if objective == "root_only" else list(DEPTHS)
     if (objective not in ("joint", "root_only") or objective == "root_only" and plan["mode"] != "tree"
             or plan.get("enabled_depths", enabled_depths) != enabled_depths):
         raise ValueError("Invalid trained objective or exit depths")
     if "training_objective" in plan:
-        native.adaptation.update(training_objective=objective, enabled_depths=enabled_depths)
+        info.update(training_objective=objective, enabled_depths=enabled_depths)
+    return info, enabled_depths
+
+
+def restore(native, path, prepared):
+    state = checkpoint(path, prepared)
+    plan = state["plan"]
+    native.adaptation, enabled_depths = adaptation_signature(state)
+    fm = plan["mode"] == "fm"
+    model = native if fm else direct_model(native, plan["mode"]).to(next(native.parameters()).device)
+    objective = plan.get("training_objective", "joint")
     if not fm:
         model.enabled_depths = enabled_depths
     a, b = groups(model, fm, objective)
@@ -240,6 +264,7 @@ def continuation(path, prepared, plan, batches):
     if (state["step"] != old["steps"] or old["steps"] != 4000 or old["overfit"]
             or old.get("training_objective", "joint") != plan.get("training_objective", "joint")
             or old.get("enabled_depths", plan.get("enabled_depths")) != plan.get("enabled_depths")
+            or old.get("temporal_geometry") != plan.get("temporal_geometry")
             or any(old[k] != plan[k] for k in keys)):
         raise ValueError("Continuation requires matching completed 4k weights")
     completed = batches[:4000]
@@ -304,7 +329,7 @@ def train(a):
     windows = Windows(a.root / "dataset", split)
     native, pre, post = load(a.root, a.device)
     torch.manual_seed(a.seed)
-    model = native if fm else Temporal(native, a.mode).to(a.device)
+    model = native if fm else direct_model(native, a.mode).to(a.device)
     model.eval()  # disable stochastic layers in the shared backbone
     objective_mode = getattr(a, "training_objective", "joint")
     new, expert = groups(model, fm, objective_mode)
@@ -320,6 +345,9 @@ def train(a):
                 initial_sha={k:hashlib.sha256(p.detach().cpu().numpy().tobytes()).hexdigest() for k,p in params.items()})
     if objective_mode == "root_only":
         plan.update(training_objective=objective_mode, enabled_depths=[6])
+    elif a.mode == "flat4_joint":
+        plan.update(training_objective=objective_mode, enabled_depths=list(DEPTHS))
+    plan.update(architecture_contract(a.mode))
     plan.update(recipe=dict(betas=[.9,.95], decay=.01, clip=1., warm_lr=.0003, expert_lr=.00002,
                             new_lr=.0001, lr_warm=200, floor=.1, batch=8))
     origin = 0
@@ -355,6 +383,10 @@ def train(a):
         torch.set_rng_state(state["rng"])
         torch.cuda.set_rng_state(state["cuda_rng"], device=a.device)
         del state
+    cost = None
+    if getattr(a, "record_cost", False):
+        from tree_training_cost import TrainingCost
+        cost = TrainingCost(a.out, a.device, a.precision)
     t0 = perf_counter()
     for step in range(start+1, a.steps+1):
         warm = step <= a.warm
@@ -365,6 +397,8 @@ def train(a):
         for group in opt.param_groups:
             group["lr"] = group["peak"] * ratio
         ids = schedule_rows[step-1]
+        if cost:
+            cost.begin("warmup" if warm else "main", step)
         for attempt in range(9):
             opt.zero_grad(set_to_none=True)
             total = 0.
@@ -391,6 +425,8 @@ def train(a):
                 raise FloatingPointError(f"Nonfinite update {step}")
             skipped += 1
             scaler.update(new_scale=scaler.get_scale()/2)
+        if cost:
+            cost.finish(step)
         group_norms = {}
         for key, tensors in (("expert", expert), ("new", new)):
             norms = [p.grad.detach().norm() for p in tensors.values() if p.grad is not None]
@@ -399,6 +435,8 @@ def train(a):
             print(f"train {step}/{a.steps} loss={total:.6f} grad={float(norm):.4f} elapsed={perf_counter()-t0:.1f}s",
                   flush=True)
         if step % 500 == 0 or step in (a.warm, a.steps, a.stop_at):
+            if cost:
+                cost.save()
             metrics = validation(model, fm, windows, split["validation"] if not a.overfit else ids,
                                  pre, a.device, a.micro, objective_mode)
             history.append(dict(step=step, commit=current_commit, valid=metrics, train=total, grad=float(norm), clipped_groups=group_norms, lr=[g["lr"] for g in opt.param_groups], elapsed=perf_counter()-t0))
@@ -423,8 +461,9 @@ if __name__ == "__main__":
     p.add_argument("--root", type=Path, default=ROOT)
     p.add_argument("--prepared", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--mode", choices=("tree","flat","fm"), required=True)
+    p.add_argument("--mode", choices=("tree", "flat", "flat4_joint", "fm"), required=True)
     p.add_argument("--training-objective", choices=("joint", "root_only"), default="joint")
+    p.add_argument("--record-cost", action="store_true")
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--precision", choices=("fp32","bf16","fp16"), default="fp32")
     p.add_argument("--steps", type=int, default=4000)

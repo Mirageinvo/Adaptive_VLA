@@ -10,6 +10,7 @@ import numpy as np
 
 import k21_model
 import k26_model
+from square_tree_variants import configure, contract, frozen_geometry, recorded_variant
 from robomimic_tasks import TASKS, task_paths
 from robomimic_actions import CODEC_SPECS, DEFAULT_ACTION_SPEC, DIM, EXECUTE, HORIZON, action_spec, simulator_actions
 from robomimic_bar_fitcheck import (
@@ -59,6 +60,7 @@ def build_policy(args, base, mode, seed, *, model_builder=k26_model.build, polic
 class TreePolicy(ChunkPolicy):
     def rollout_metadata(self):
         meta = dict(policy_mode=self.model.mode, action_output="continuous_actions", plan_horizon=HORIZON)
+        meta.update(getattr(self.model, "tree_variant", {}))
         if self.spec.action_dim != DIM:
             meta["action_spec"] = self.spec.as_dict()
         return meta
@@ -193,6 +195,11 @@ def train(args):
     torch.manual_seed(args.seed)
     policy, parent = build_policy(args, args.base_run, args.mode, args.seed)
     task = parent["task"]
+    temporal_geometry = getattr(args, "temporal_geometry", None)
+    if temporal_geometry is not None:
+        if task != "square":
+            raise ValueError("The first-stage geometry control is defined for Square")
+        configure(policy.model, contract("own", temporal_geometry))
     base_manifest = args.base_run / "train.json"
     windows, counts = matched_windows(parent, args.dataset)
     reference_name = "replay_bc32.json" if task == "can" else "replay_dev32.json"
@@ -220,11 +227,17 @@ def train(args):
 
     model = policy.model.train()
     model.bar.vlm.vision_model.eval()
+    cost = None
+    if getattr(args, "record_cost", False):
+        from tree_training_cost import TrainingCost
+        cost = TrainingCost(args.out, policy.device, policy.dtype)
     step, retries = 0, 0
     best = None
     while step < args.steps:
         if retries == 0:
             batch = rng.integers(counts["train"], size=args.accumulate)
+            if cost:
+                cost.begin("k26", step + 1)
         optimizer.zero_grad(set_to_none=True)
         losses = []
         for i in batch:
@@ -243,6 +256,10 @@ def train(args):
         scaler.step(optimizer)
         scaler.update()
         step += 1
+        if cost:
+            cost.finish(step)
+            if step % 500 == 0 or step == args.steps:
+                cost.save()
         retries = 0
         if step <= 4 or step % 20 == 0 or step == args.steps:
             print(f"train {step}/{args.steps}: loss={torch.stack(losses).mean():.5f}, grad={norm:.4f}", flush=True)
@@ -255,7 +272,7 @@ def train(args):
         checkpoint = args.out / "checkpoints" / f"step_{step:06d}"
         checkpoint.mkdir(parents=True)
         weights = checkpoint / report["weights"]
-        save_trainable(model, weights)
+        save_trainable(model, weights, include_frozen=frozen_geometry(model))
         snapshot = dict(report, status="completed", step=step, valid_loss=valid_loss, weights_sha256=sha256(weights))
         checkpoint_manifest = checkpoint / "train.json"
         write_json(checkpoint_manifest, snapshot)
@@ -283,6 +300,8 @@ def checked_tree_run(run):
     base = Path(snapshot["base_run"])
     weights = run / snapshot["weights"]
     source_task = json.loads((base / "train.json").read_text(encoding="utf-8")).get("task")
+    if recorded_variant(snapshot) and source_task != "square":
+        raise ValueError("A Square variant cannot reuse a different task")
     hashes = snapshot["model_sha256"]
     compatible = hashes == model_hashes() or (source_task != "transport" and hashes == SINGLE_ARM_MODEL_HASHES)
     if (snapshot["status"] != "completed" or not compatible
@@ -294,7 +313,8 @@ def checked_tree_run(run):
 
 def load_tree_policy(args, snapshot, base, weights):
     policy, parent = build_policy(args, base, snapshot["mode"], snapshot["seed"])
-    restore_trainable(policy.model, weights)
+    configure(policy.model, recorded_variant(snapshot))
+    restore_trainable(policy.model, weights, include_frozen=frozen_geometry(policy.model))
     policy.model.eval()
     return policy, parent
 
@@ -319,6 +339,8 @@ def main():
     fit.add_argument("--base-run", type=Path, required=True)
     fit.add_argument("--dataset", type=Path, help="Defaults to the full image dataset of the parent BAR task")
     fit.add_argument("--mode", choices=k26_model.MODES, default="parents_attn24")
+    fit.add_argument("--temporal-geometry", choices=("learned", "uniform"))
+    fit.add_argument("--record-cost", action="store_true")
     fit.add_argument("--reference", type=Path, help="Defaults to the parent checkpoint's dev32 replay")
     fit.add_argument("--seed", type=int, default=101)
     fit.add_argument("--steps", type=int, default=2000)
