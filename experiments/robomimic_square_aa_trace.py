@@ -1,6 +1,8 @@
 """Locate the first divergence on the 16 frozen Square A/A starts."""
 import argparse
 from pathlib import Path
+import subprocess
+import sys
 from types import SimpleNamespace
 from unittest.mock import patch
 
@@ -24,7 +26,7 @@ def trace(env, obs, horizon, cameras, proprio, *, policy=None, fixed=None, plan_
         for key in frames:
             frames[key].append(np.array(obs[key], copy=True))
 
-    success, done = False, False
+    successes, done = [], False
     scheduled = set(plan_steps)
     for t in range(horizon):
         if policy is not None:
@@ -47,12 +49,15 @@ def trace(env, obs, horizon, cameras, proprio, *, policy=None, fixed=None, plan_
         commands.append(np.array(action, copy=True))
         obs, _, done, _ = env.step(action)
         states.append(state())
-        success = bool(env.is_success()["task"])
-        if done or (success and policy is not None):
+        successes.append(bool(env.is_success()["task"]))
+        if done or (successes[-1] and policy is not None):
             break
+    first_success = next((step for step, success in enumerate(successes, 1) if success), None)
     data = dict(states=np.stack(states), commands=np.stack(commands), plans=np.asarray(plans),
-                plan_steps=np.asarray(clock, dtype=np.int64), **{key: np.asarray(frames[key]) for key in frames})
-    return data, dict(steps=len(commands), success=success, done=bool(done))
+                success_by_step=np.asarray(successes, dtype=bool), plan_steps=np.asarray(clock, dtype=np.int64),
+                **{key: np.asarray(frames[key]) for key in frames})
+    return data, dict(steps=len(commands), first_success_step=first_success, ever_success=first_success is not None,
+                      final_success=bool(successes and successes[-1]), done=bool(done))
 
 
 def first_difference(left, right, cameras, proprio):
@@ -63,6 +68,9 @@ def first_difference(left, right, cameras, proprio):
         state_a, state_b = left["states"][step], right["states"][step]
         if not np.array_equal(state_a, state_b):
             return dict(event="physics", commands_applied=step, max_abs=float(np.abs(state_a - state_b).max()))
+        if step and left["success_by_step"][step - 1] != right["success_by_step"][step - 1]:
+            return dict(event="success_signal", commands_applied=step,
+                        left=bool(left["success_by_step"][step - 1]), right=bool(right["success_by_step"][step - 1]))
         if step == n:
             break
         i, j = left_steps.get(step), right_steps.get(step)
@@ -80,6 +88,45 @@ def first_difference(left, right, cameras, proprio):
             return dict(event="executed_command", commands_applied=step)
     return (dict(event="termination", commands_applied=n)
             if len(left["commands"]) != len(right["commands"]) else None)
+
+
+def save_trace(path, payload):
+    temp = path.with_suffix(".tmp")
+    with temp.open("wb") as stream:
+        np.savez_compressed(stream, **payload)
+    temp.replace(path)
+
+
+def independent_replay(args, dest, expected):
+    records = []
+    for repeat in (1, 2):
+        out = args.out / f"independent_{repeat}"
+        source = out / "summary.json"
+        subprocess.run([sys.executable, str(Path(__file__).resolve()), "--single-process-trace", "--bank", str(args.bank),
+                        "--run", str(args.run), "--out", str(out), "--device", args.device], check=True)
+        report = read(source)
+        for key in ("bank_sha256", "policy", "simulator_versions", "device", "observations"):
+            if report[key] != expected[key]:
+                raise ValueError(f"Independent Square trace has a different {key}")
+        if report["status"] != "completed" or [row["seed"] for row in report["rows"]] != [row["seed"] for row in expected["rows"]]:
+            raise ValueError("Independent Square trace did not finish every frozen start")
+        records.append((source, report))
+    cameras = expected["observations"]["rgb"]
+    proprio = expected["observations"]["proprio"]
+    results = []
+    for left, right in zip(records[0][1]["rows"], records[1][1]["rows"], strict=True):
+        files = [source.parent / row["archive"] for (source, _), row in zip(records, (left, right), strict=True)]
+        if any(sha256(path) != row["archive_sha256"] for path, row in zip(files, (left, right), strict=True)):
+            raise ValueError("Independent Square trace archive changed")
+        with np.load(files[0], allow_pickle=False) as a, np.load(files[1], allow_pickle=False) as b:
+            difference = first_difference(a, b, cameras, proprio)
+        results.append(dict(seed=left["seed"], closed_loop=difference, terminal=[left["terminal"], right["terminal"]]))
+    write_json(dest, dict(status="completed", sources=[dict(path=str(path), sha256=sha256(path)) for path, _ in records],
+                          rows=results))
+
+
+def needs_independent_repeat(rows):
+    return all(row["closed_loop"] is None and row["terminal"][0] == row["terminal"][1] for row in rows)
 
 
 def run(args):
@@ -130,15 +177,18 @@ def run(args):
                       simulator_versions=versions, device=args.device, status="incomplete", rows=[])
         for row in rows:
             a, a_end = trial(row, policy=policy)
+            output = args.out / f"seed_{row['seed']}.npz"
+            if args.single_process_trace:
+                save_trace(output, a)
+                report["rows"].append(dict(seed=row["seed"], archive=output.name, archive_sha256=sha256(output), terminal=a_end))
+                write_json(dest, report)
+                continue
             b, b_end = trial(row, policy=policy)
             raw, raw_end = trial(row, fixed=a["commands"], plan_steps=a["plan_steps"])
             repeat, repeat_end = trial(row, fixed=a["commands"], plan_steps=a["plan_steps"])
             payload = {f"{label}_{key}": array for label, data in (("closed_a", a), ("closed_b", b),
                        ("fixed_a", raw), ("fixed_b", repeat)) for key, array in data.items()}
-            output = args.out / f"seed_{row['seed']}.npz"
-            with output.with_suffix(".tmp").open("wb") as stream:
-                np.savez_compressed(stream, **payload)
-            output.with_suffix(".tmp").replace(output)
+            save_trace(output, payload)
             line = dict(seed=row["seed"], archive=output.name, archive_sha256=sha256(output),
                         terminal=[a_end, b_end, raw_end, repeat_end],
                         closed_loop=first_difference(a, b, cameras, proprio),
@@ -147,6 +197,13 @@ def run(args):
             report["rows"].append(line)
             write_json(dest, report)
             print(line, flush=True)
+        if not args.single_process_trace and needs_independent_repeat(report["rows"]):
+            del policy
+            import torch
+            torch.cuda.empty_cache()
+            independent = args.out / "independent_comparison.json"
+            independent_replay(args, independent, report)
+            report["independent_comparison"] = dict(path=independent.name, sha256=sha256(independent))
         report["status"] = "completed"
         write_json(dest, report)
 
@@ -156,6 +213,7 @@ def main():
     for key in ("bank", "run", "out"):
         parser.add_argument(f"--{key}", type=Path, required=True)
     parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--single-process-trace", action="store_true", help=argparse.SUPPRESS)
     run(parser.parse_args())
 
 

@@ -13,7 +13,7 @@ from torch import nn
 import k26_model
 import k34_model
 from profile_tree_cost import Operations
-from robomimic_square_aa_trace import first_difference, trace
+from robomimic_square_aa_trace import first_difference, needs_independent_repeat, trace
 from robomimic_measurements import policy_contract
 from smolvla_flat4 import Flat4Joint
 from smolvla_prepare import read, sha, write
@@ -76,6 +76,29 @@ class TreeAblationTests(unittest.TestCase):
         a = dict(left, plans=np.zeros((2, 20, 7)))
         b = dict(left, plans=np.ones((2, 20, 7)))
         self.assertEqual(first_difference(a, b, cameras, proprio)["event"], "model_plan")
+
+    def test_fixed_square_replay_preserves_transient_success(self):
+        class Env:
+            step_number = 0
+
+            def get_state(self):
+                return {"states": np.zeros(1)}
+
+            def step(self, action):
+                self.step_number += 1
+                return {}, 0, False, {}
+
+            def is_success(self):
+                return {"task": self.step_number == 1}
+
+        data, summary = trace(Env(), {}, 3, (), (), fixed=np.ones((3, 1)))
+        self.assertEqual(data["success_by_step"].tolist(), [True, False, False])
+        self.assertEqual(summary, dict(steps=3, first_success_step=1, ever_success=True, final_success=False, done=False))
+        other = dict(data, success_by_step=np.array([False, True, False]))
+        self.assertEqual(first_difference(data, other, (), ()),
+                         dict(event="success_signal", commands_applied=1, left=True, right=False))
+        self.assertTrue(needs_independent_repeat([dict(closed_loop=None, terminal=[summary, summary])]))
+        self.assertFalse(needs_independent_repeat([dict(closed_loop=None, terminal=[summary, dict(summary, done=True)])]))
 
     def test_primary_stages_require_verified_reserve_contrasts(self):
         smol = [dict(suite="smolvla", bank="confirm", depth=6, bank_split="confirm", role="exploratory", contrast=contrast)
