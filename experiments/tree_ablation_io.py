@@ -77,6 +77,7 @@ def analyze(blocks, output, *, profiles=(), timings=()):
         primary = PRIMARY[suite] if depth == main_depth and (suite == "square" or bank["split"] == "reserve") else ()
         b, m, tasks = bootstrap(outcomes, task, CONTRASTS[suite], primary)
         tag = dict(suite=suite, bank=bank_path.stem, depth=depth,
+                   bank_split=bank["split"] if suite == "smolvla" else "square_confirm",
                    role="primary_bank" if primary else "exploratory")
         all_seeds.extend(dict(tag, **row) for row in b)
         all_means.extend(dict(tag, **row) for row in m)
@@ -107,6 +108,9 @@ def analyze(blocks, output, *, profiles=(), timings=()):
 def validate_analysis_stage(stage, means):
     by_grid = {}
     for row in means:
+        if row["suite"] == "smolvla" and stage in ("smolvla-paired", "primary", "final"):
+            if row.get("role") != "primary_bank" or row.get("bank_split") != "reserve":
+                continue
         by_grid.setdefault((row["suite"], row["bank"], row["depth"]), set()).add(row["contrast"])
     square = set(CONTRASTS["square"])
     smol = set(CONTRASTS["smolvla"])
@@ -119,7 +123,8 @@ def validate_analysis_stage(stage, means):
     }
     for suite, depth, names in expected[stage]:
         if not any(s == suite and d == depth and names <= contrasts for (s, _, d), contrasts in by_grid.items()):
-            raise ValueError(f"{stage}: missing complete two-seed contrasts on one {suite} bank at L{depth}")
+            bank = "independent reserve" if suite == "smolvla" and depth == 6 else f"{suite} bank"
+            raise ValueError(f"{stage}: missing complete two-seed contrasts on one {bank} at L{depth}")
 
 
 def reuse_reference(args, conf):
