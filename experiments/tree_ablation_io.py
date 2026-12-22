@@ -237,6 +237,12 @@ def run(args, conf):
                 raise ValueError("Supply the input bank and a separate output for its new RGB fingerprints")
             out = args.out
             rebind_renderer(args.bank_path, out)
+        elif args.stage == "pilot-bank":
+            if args.out is None or args.bank_path is None:
+                raise ValueError("Supply the confirmation bank and a separate D03 pilot output")
+            out = args.out
+            bar = Path(read(args.bank_path)["bar"]["manifest"]).parent
+            freeze_bank(bar, [], out, count=64, seed_start=71000, pilot_against=args.bank_path)
         else:
             arms = entries(conf["square_arms"])
             selected = {"CL", "CU"} if args.stage == "cold" else {"S00", "S10", "S01", "S11"}

@@ -10,6 +10,7 @@ from scipy.spatial.transform import Rotation
 import torch
 
 from k28_control import KAPPA_FRAC
+from k28_square_feedback_fit import learned_action, load_shared
 from robomimic_actions import simulator_actions
 from robomimic_can_bar_eval import observation_fingerprint, seeded_bank
 from robomimic_can_bc_eval import rollout, seeded_scene
@@ -86,23 +87,67 @@ def paired_results(episodes, seeds):
     return pairs
 
 
+def sr_interaction(episodes, seeds):
+    """Positive when the Nested advantage over Direct increases under the impulse."""
+    targets = {(e["condition"], e["arm"], e["seed"]): int(e["success"]) for e in episodes}
+    if not seeds or len(targets) != len(episodes) or len(set(seeds)) != len(seeds):
+        raise ValueError("Invalid D03 pairs for the interaction")
+    effect = {}
+    for name in ("nested", "direct"):
+        effect[name] = np.asarray([targets["perturbed", name, seed] - targets["normal", name, seed]
+                                   for seed in seeds])
+    diff = effect["nested"] - effect["direct"]
+    idx = np.random.default_rng(28).integers(len(seeds), size=(10000, len(seeds)))
+    return dict(contrast="(nested perturbed - normal) - (direct perturbed - normal)",
+                starts=len(seeds), delta_pp=float(100 * diff.mean()),
+                ci95_pp=np.percentile(100 * diff[idx].mean(1), [2.5, 97.5]).tolist(),
+                change_pp={k: float(100 * a.mean()) for k, a in effect.items()})
+
+
 def paired_recovery(normal, perturbed):
-    baseline = {row["offset"]: row for row in normal}
-    compared = []
-    grasp_lost = []
-    for row in perturbed:
-        control = baseline.get(row["offset"])
-        if control is None:
-            continue
-        if row["offset"] in RECOVERY_STEPS:
+    """Offset 0 is pre-pulse. Offset 1 is immediately after the disturbed command."""
+    def indexed(rows):
+        idx = {row["offset"]: row for row in rows}
+        if len(idx) != len(rows) or any(i < 0 or i > max(RECOVERY_STEPS) for i in idx):
+            raise ValueError("Invalid D03 recovery offsets")
+        return idx
+
+    baseline, changed = indexed(normal), indexed(perturbed)
+    observed = sorted((baseline.keys() & changed.keys()) - {0})
+    compared, losses, differences, at_risk = [], [], [], []
+    for i in observed:
+        control, row = baseline[i], changed[i]
+        if i in RECOVERY_STEPS:
             distance = np.linalg.norm(np.subtract(row["position"], control["position"], dtype=np.float64))
             rotation = Rotation.from_matrix(row["rotation"]) * Rotation.from_matrix(control["rotation"]).inv()
-            compared.append(dict(offset=row["offset"], position_mm=float(1000 * distance),
+            compared.append(dict(offset=i, position_mm=float(1000 * distance),
                                  orientation_deg=float(np.rad2deg(rotation.magnitude()))))
         if control["grasp"] and not row["grasp"]:
-            grasp_lost.append(row["offset"])
-    return dict(trajectory=compared, grasp_loss_offsets=grasp_lost,
-                observed_offsets=[row["offset"] for row in perturbed if row["offset"] in baseline])
+            differences.append(i)
+        # Only a held -> released transition while the normal branch retains the object counts.
+        if (i - 1 in baseline and i - 1 in changed and baseline[i - 1]["grasp"]
+                and changed[i - 1]["grasp"] and control["grasp"]):
+            at_risk.append(i)
+            if not row["grasp"]:
+                losses.append(i)
+    return dict(trajectory=compared, grasp_loss_offsets=losses, normal_only_grasp_offsets=differences,
+                at_risk_offsets=at_risk, observed_offsets=observed)
+
+
+def recovery_summary(episodes):
+    result = {}
+    for arm in ARMS:
+        rows = [e for e in episodes if e["arm"] == arm and e["condition"] == "perturbed"]
+        exposed = [e for e in rows if e["reached_disturbance"] and e["perturbation"] != 0]
+        rec = [e["paired_recovery"] for e in exposed]
+        result[arm] = dict(total=len(rows), reached=sum(e["reached_disturbance"] for e in rows),
+                           nonzero=len(exposed), full_amplitude=sum(abs(abs(e["perturbation"]) - DISTURBANCE)
+                                                                   <= 1e-6 for e in exposed),
+                           observed_pairs={str(i): sum(i in r["observed_offsets"] for r in rec)
+                                           for i in RECOVERY_STEPS},
+                           episodes_at_risk=sum(bool(r["at_risk_offsets"]) for r in rec),
+                           episodes_with_loss=sum(bool(r["grasp_loss_offsets"]) for r in rec))
+    return result
 
 
 def pose(observation):
@@ -125,7 +170,8 @@ def corrected_action(action, reference, measured, scale, *, with_limits=False):
 
 
 class FeedbackPolicy:
-    def __init__(self, policy, arm, models, scale, disturbance):
+    def __init__(self, policy, arm, models, scale, disturbance, shared=None):
+        self.shared = shared
         self.policy, self.arm, self.models = policy, arm, models
         self.scale, self.disturbance = scale, disturbance
         self.policy.execute = 4 if arm == "replan4" else 8
@@ -180,7 +226,10 @@ class FeedbackPolicy:
                 reference = (self.ref_positions[j], self.ref_rotations[j])
                 measured = self.stale if self.arm == "stale" else self.current
                 started = perf_counter_ns()
-                action, limited = corrected_action(base, reference, measured, self.scale, with_limits=True)
+                if self.shared is None:
+                    action, limited = corrected_action(base, reference, measured, self.scale, with_limits=True)
+                else:
+                    action, limited = learned_action(self.shared, base, reference, measured, self.stale, j, self.scale)
                 self.correction_ns.append(perf_counter_ns() - started)
                 self.limited_channels += limited
                 self.correction_channels += 6
@@ -226,10 +275,14 @@ def main():
     for name in ("plan", "run", "pilot-bank", "aa-bank", "aa-left", "aa-right", "out"):
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--device", required=True)
+    parser.add_argument("--shared-feedback", type=Path,
+                        help="Use a verified shared D03-B feedback_fit.json. Omit for proportional D03-A.")
     args = parser.parse_args()
     aa_bank, pilot_bank = read(args.aa_bank), read(args.pilot_bank)
     if require_renderer(aa_bank) != require_renderer(pilot_bank):
         raise ValueError("D03 pilot and A/A must use the same renderer")
+    if pilot_bank.get("pilot_against_sha256") != sha256(args.aa_bank):
+        raise ValueError("D03 requires the pilot bank frozen against this confirmation bank")
     rows = pilot_rows(aa_bank, pilot_bank)
     from robomimic.utils import env_utils, obs_utils
     from robomimic_square_routing_phases import square_entities
@@ -248,6 +301,9 @@ def main():
         raise ValueError("D03 environment differs from the frozen banks")
     policy.model.exit_depth = 24
     scales = osc_scale(parent)
+    shared = None
+    if args.shared_feedback:
+        shared = load_shared(args.shared_feedback, args.plan, entry, probe_hash, scales)
     cameras, proprio = camera_keys("square"), proprio_keys("square")
     obs_utils.initialize_obs_modality_mapping_from_dict(dict(rgb=list(cameras), low_dim=list(proprio)))
 
@@ -264,8 +320,10 @@ def main():
                     disturbance=dict(zero_based_step=DISTURBANCE_STEP, action_number=DISTURBANCE_STEP + 1,
                                      normalized_x=DISTURBANCE, sign="positive on even seeds"),
                     recovery_offsets=list(RECOVERY_STEPS),
-                    correction=dict(kind="bounded_proportional", normalization=scales.tolist(),
-                                    clip=KAPPA_FRAC, grip="base"))
+                    correction=dict(kind="bounded_proportional" if shared is None else "learned_shared_cpu",
+                                    fit_sha256=sha256(args.shared_feedback) if shared is not None else None,
+                                    normalization=scales.tolist(), clip=KAPPA_FRAC, grip="base",
+                                    time_scope="correction only, excluding pose extraction and planning"))
     output = args.out / "pilot.json"
     with lock_output(output):
         result = read(output) if output.is_file() else dict(status="incomplete", contract=contract, episodes=[])
@@ -304,7 +362,8 @@ def main():
         for condition, arm, row in ordered[len(existing):]:
             seed = row["seed"]
             sign = 1 if seed % 2 == 0 else -1
-            wrapper = FeedbackPolicy(policy, arm, models, scales, sign * DISTURBANCE if condition == "perturbed" else 0)
+            wrapper = FeedbackPolicy(policy, arm, models, scales,
+                                     sign * DISTURBANCE if condition == "perturbed" else 0, shared=shared)
             with seeded_scene(environment, seed) as (env, obs, state):
                 check_runtime_osc(env, scales)
                 actual = dict(seed=seed, state_sha256=state, **observation_fingerprint(obs, cameras, proprio))
@@ -321,7 +380,7 @@ def main():
                     if completed == DISTURBANCE_STEP:
                         before["state"] = array_hash(env.base_env.sim.get_state().flatten())
                     offset = completed - DISTURBANCE_STEP
-                    if 1 <= offset <= max(RECOVERY_STEPS):
+                    if 0 <= offset <= max(RECOVERY_STEPS):
                         pos, rot = pose(result[0])
                         held = task._check_grasp(gripper=gripper, object_geoms=nut.contact_geoms)
                         recovery.append(dict(offset=offset, position=pos.tolist(), rotation=rot.tolist(), grasp=bool(held)))
@@ -339,6 +398,7 @@ def main():
                            limited_channels=wrapper.limited_channels, correction_channels=wrapper.correction_channels,
                            correction_ms=((np.percentile(wrapper.correction_ns, [50, 95]) / 1e6).tolist()
                                           if wrapper.correction_ns else None),
+                           correction_call_ns=wrapper.correction_ns, chunk_ms=list(policy.chunk_ms),
                            recovery=recovery,
                            max_correction=wrapper.max_correction, replans=len(policy.chunk_ms))
             if condition == "perturbed":
@@ -348,6 +408,8 @@ def main():
             write_json(output, result)
         result["status"] = "completed"
         result["paired"] = paired_results(result["episodes"], list(starts))
+        result["exposure"] = recovery_summary(result["episodes"])
+        result["sr_interaction"] = sr_interaction(result["episodes"], list(starts))
         result["sr"] = {
             condition: {arm: float(np.mean([e["success"] for e in result["episodes"]
                                             if (e["arm"], e["condition"]) == (arm, condition)])) for arm in ARMS}

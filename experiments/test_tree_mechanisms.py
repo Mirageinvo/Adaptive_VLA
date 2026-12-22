@@ -609,3 +609,82 @@ class D03Review(unittest.TestCase):
                 check_flat_budget(dict(joint, **update), parent, ref)
         with self.assertRaisesRegex(ValueError, "joint Flat"):
             check_flat_budget(joint, dict(parent, include_tail_windows=True), ref)
+
+
+class D03MechanismReview(unittest.TestCase):
+    def test_loss_is_a_transition_not_a_delay_or_duration(self):
+        from robomimic_square_pose_feedback import paired_recovery
+
+        def trace(states):
+            return [dict(offset=i, position=[0, 0, 0], rotation=np.eye(3).tolist(), grasp=bool(g))
+                    for i, g in enumerate(states)]
+
+        delayed = paired_recovery(trace([0, 1, 1, 1]), trace([0, 0, 0, 1]))
+        self.assertEqual(delayed["grasp_loss_offsets"], [])
+        self.assertEqual(delayed["normal_only_grasp_offsets"], [1, 2])
+        loss = paired_recovery(trace([1, 1, 1, 1]), trace([1, 0, 0, 0]))
+        self.assertEqual(loss["grasp_loss_offsets"], [1])
+        self.assertEqual(loss["observed_offsets"], [1, 2, 3])
+        self.assertEqual(loss["at_risk_offsets"], [1])
+        self.assertEqual(paired_recovery(trace([1, 0]), trace([1, 0]))["grasp_loss_offsets"], [])
+
+    def test_exposure_reports_denominators(self):
+        from robomimic_square_pose_feedback import recovery_summary
+
+        rows = [dict(condition="perturbed", arm="nested", reached_disturbance=p is not None,
+                     perturbation=p or 0, paired_recovery=dict(observed_offsets=[1, 2, 3, 4], at_risk_offsets=[1],
+                                                              grasp_loss_offsets=[1]))
+                for p in (None, 0, .05, -.2)]
+        metrics = recovery_summary(rows)["nested"]
+        self.assertEqual([metrics[k] for k in ("total", "reached", "nonzero", "full_amplitude")], [4, 3, 2, 1])
+        self.assertEqual(metrics["episodes_with_loss"], 2)
+        self.assertEqual(metrics["observed_pairs"], {"1": 2, "4": 2, "8": 0})
+
+    def test_online_residual_reproduces_offline_context_and_commands(self):
+        from k28_square_feedback_fit import combine, fit, learned_action, training_examples, SO3
+
+        torch.manual_seed(28)
+        data = fake_cache()
+        data["rotation"] = SO3["exp_so3"](torch.randn(2, 21, 3) * .15)
+        data["position"] = torch.randn(2, 21, 3) * .02
+        data["valid"] = torch.ones(2, 20, dtype=torch.bool)
+        data["actions"] = torch.rand(2, 20, 7) * 2 - 1
+        cache = {k: v.numpy() for k, v in data.items()}
+        scale = torch.tensor([.05] * 3 + [.5] * 3)
+        probe = PoseProbe([8] * 3).eval()
+        x = [training_examples(probe, cache, scale, "cpu", nested) for nested in [False, True]]
+        paired = combine(*x)
+        net, metrics = fit(paired, paired, seed=101, updates=4, paired=True)
+        self.assertGreater(metrics["mean_abs_correction"], 0.)
+        for nested, (ctx, error, base, target) in zip([False, True], x, strict=True):
+            with torch.no_grad():
+                predicted = probe(data, nested=nested)
+                expected = (base + net(ctx, error)).clamp(-1, 1).numpy()
+            initial = tuple(cache[key][0, 0] for key in ("position", "rotation"))
+            for j in range(1, 8):
+                desired = tuple(value[0, j - 1].numpy() for value in predicted)
+                measured = tuple(cache[key][0, j] for key in ("position", "rotation"))
+                action = np.append(base[j - 1].numpy(), np.float32(-1))
+                out, _ = learned_action(net, action, desired, measured, initial, j, scale.numpy())
+                self.assertEqual(out[-1], -1.)
+                np.testing.assert_allclose(out[:6], expected[j - 1], rtol=0, atol=1e-6)
+                zero, _ = learned_action(net, action, desired, desired, initial, j, scale.numpy())
+                np.testing.assert_array_equal(zero, action)
+            torch.testing.assert_close(target, data["actions"][:, 1:8, :6].reshape(-1, 6))
+        with self.assertRaisesRegex(ValueError, "same uncorrected"):
+            combine(x[0], (*x[1][:3], x[1][3] + 1))
+
+    def test_pulse_interaction_subtracts_existing_advantage(self):
+        from robomimic_square_pose_feedback import sr_interaction
+
+        outcomes = {"nested": ([1, 1, 1, 0], [1, 1, 0, 0]), "direct": ([1, 1, 0, 0], [1, 0, 0, 0])}
+        rows = [dict(condition=name, arm=arm, seed=i, success=ok)
+                for arm, pair in outcomes.items() for name, scores in zip(("normal", "perturbed"), pair)
+                for i, ok in enumerate(scores)]
+        result = sr_interaction(rows[::-1], [1, 3, 0, 2])
+        self.assertEqual(result["change_pp"], dict(nested=-25., direct=-25.))
+        self.assertEqual(result["delta_pp"], 0.)
+        for row in rows:
+            if row["arm"] == "direct" and row["condition"] == "perturbed":
+                row["success"] = 0
+        self.assertEqual(sr_interaction(rows, [0, 1, 2, 3])["delta_pp"], 25.)

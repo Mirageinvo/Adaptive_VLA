@@ -153,7 +153,7 @@ def recipe_matches(left, right, fields):
                == right.get(key, False if key == "include_tail_windows" else None) for key in fields)
 
 
-def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
+def freeze_bank(bar, historical, output, *, count=256, seed_start=70000, pilot_against=None):
     from robomimic.utils import env_utils, obs_utils
 
     from robomimic_can_bar_eval import observation_fingerprint, seeded_bank
@@ -162,11 +162,28 @@ def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
 
     parent = read(bar / "train.json")
     entry = checkpoint(bar / "train.json", parent)
-    if entry["task"] != "square" or count != 256:
-        raise ValueError("Square confirmation requires a Square checkpoint and 256 starts")
-    used_seeds, used_states, exclusions = archive_starts(historical)
+    if entry["task"] != "square" or count != (64 if pilot_against is not None else 256):
+        raise ValueError("Square requires a Square checkpoint and the registered pilot or confirmation bank size")
     env_meta = parent["env_metadata"]
     _, horizon, versions = seeded_bank(seed_start, 1, env_meta)
+    pilot_hash = None
+    if pilot_against is None:
+        used_seeds, used_states, exclusions = archive_starts(historical)
+    else:
+        reference = read(pilot_against)
+        renderer = require_renderer(reference)
+        if (renderer is None or reference["suite"] != "square" or reference["bar"] != entry
+                or (reference["horizon"], reference["simulator_versions"], reference["environment_sha256"])
+                != (horizon, versions, digest(env_meta))):
+            raise ValueError("The D03 pilot must share the confirmation bank's Square environment and renderer")
+        used_seeds, used_states, _ = archive_starts([Path(item["path"]) for item in reference["exclusions"]])
+        for item in reference["exclusions"]:
+            if sha256(Path(item["path"])) != item["sha256"]:
+                raise ValueError(f"Square historical start manifest changed: {item['path']}")
+        used_seeds.update(row["seed"] for row in reference["rows"])
+        used_states.update(row["state_sha256"] for row in reference["rows"])
+        exclusions = reference["exclusions"]
+        pilot_hash = sha256(pilot_against)
     cameras, proprio = camera_keys("square"), proprio_keys("square")
     obs_utils.initialize_obs_modality_mapping_from_dict({"low_dim": list(proprio), "rgb": list(cameras)})
 
@@ -183,6 +200,7 @@ def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
             require_renderer(saved)
             if (saved["bar"] != entry or saved["exclusions"] != exclusions
                     or saved["seed_start"] != seed_start or len(saved["rows"]) != count
+                    or saved.get("pilot_against_sha256") != pilot_hash
                     or saved["simulator_versions"] != versions):
                 raise ValueError("Existing bank has different sources or settings")
             return saved
@@ -200,6 +218,8 @@ def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
         frozen = dict(suite="square", seed_start=seed_start, horizon=horizon, simulator_versions=versions,
                       environment_sha256=digest(env_meta), bar=entry, rows=rows, rejected=rejected, exclusions=exclusions)
         frozen["renderer"] = renderer_contract()
+        if pilot_hash is not None:
+            frozen["pilot_against_sha256"] = pilot_hash
         freeze_json(output, frozen)
     return frozen
 

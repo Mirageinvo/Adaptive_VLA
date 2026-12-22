@@ -27,9 +27,9 @@ def command_job(args, rows, smol, square, grid):
     elif action in ("audit-reserve", "aa"):
         job = Job("MS_BANK" if action == "audit-reserve" else "SQ_AA")
     elif action == "freeze":
-        if suite == "square" and args.stage == "rebind-renderer":
+        if suite == "square" and args.stage in ("rebind-renderer", "pilot-bank"):
             if args.job_id:
-                raise ValueError("Renderer rebind writes a separate bank and does not update queue receipts")
+                raise ValueError("This operation writes a separate bank and does not update queue receipts")
             return None
         if suite == "smolvla":
             job = Job("MS_FREEZE", None if args.bank == "reserve" else "complete")
