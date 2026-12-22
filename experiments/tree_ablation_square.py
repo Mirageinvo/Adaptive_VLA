@@ -192,7 +192,7 @@ def confirm(run, bank_path, output, device, depth, *, weights=None, label=None, 
         plan = read(weights)
         audit = read(aa)
         if (plan["bank_sha256"] != sha256(bank_path) or audit["bank_sha256"] != sha256(bank_path)
-                or len(set(audit["run_ids"])) != 2
+                or len(set(audit.get("run_ids", []))) != 2
                 or audit["count"] != 16 or audit["rollout_plan"]["simulator_versions"] != bank["simulator_versions"]
                 or plan["arms"][label] != freeze_arm(run / "train.json", 24)):
             raise ValueError("The requested Square policy or bank is outside the frozen study")

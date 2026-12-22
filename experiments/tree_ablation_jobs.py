@@ -7,6 +7,10 @@ from smolvla_prepare import read, sha, write
 from tree_ablation_statistics import write_table
 
 
+ANALYSES = {"smolvla-paired": "MS_PAIRED", "smolvla-curves": "MS_CURVES", "square-paired": "SQ_PAIRED",
+            "primary": "PRIMARY", "final": "FINAL"}
+
+
 @dataclass(frozen=True)
 class Job:
     name: str
@@ -61,6 +65,8 @@ def command_job(args, rows, smol, square, grid):
         job = Job("MS_TIME" if suite == "smolvla" else "SQ_TIME", None)
     elif action == "audit-archive":
         job = Job({"smolvla": "MS_OLD", "root": "LIVE_R102"}[args.stage])
+    elif action == "analyze" and args.stage:
+        job = Job(ANALYSES[args.stage])
     else:
         if args.job_id:
             raise ValueError(f"{action} does not accept a queue job ID")

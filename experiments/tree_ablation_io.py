@@ -101,6 +101,25 @@ def analyze(blocks, output, *, profiles=(), timings=()):
                        f"[{row['ci95_low_pp']:+.2f}, {row['ci95_high_pp']:+.2f}] | {family} |")
     summary.extend(["", "## Pending comparisons", "", *(f"- {issue}" for issue in invalid)])
     (output / "summary.md").write_text("\n".join(summary) + "\n", encoding="utf-8")
+    return all_means
+
+
+def validate_analysis_stage(stage, means):
+    by_grid = {}
+    for row in means:
+        by_grid.setdefault((row["suite"], row["bank"], row["depth"]), set()).add(row["contrast"])
+    square = set(CONTRASTS["square"])
+    smol = set(CONTRASTS["smolvla"])
+    expected = {
+        "smolvla-paired": [("smolvla", 6, smol)],
+        "smolvla-curves": [("smolvla", d, {"T-J4", "T-F16"}) for d in (10, 16)],
+        "square-paired": [("square", 24, square)],
+        "primary": [("square", 24, set(PRIMARY["square"])), ("smolvla", 6, set(PRIMARY["smolvla"]))],
+        "final": [("square", 24, square), ("smolvla", 6, smol)],
+    }
+    for suite, depth, names in expected[stage]:
+        if not any(s == suite and d == depth and names <= contrasts for (s, _, d), contrasts in by_grid.items()):
+            raise ValueError(f"{stage}: missing complete two-seed contrasts on one {suite} bank at L{depth}")
 
 
 def reuse_reference(args, conf):
@@ -180,7 +199,11 @@ def run(args, conf):
         if read(args.results / "protocol.json") != protocol():
             raise ValueError("Freeze the registered study protocol before locking the first confirmation")
     if args.action == "analyze":
-        analyze(conf["analysis"], args.results / "analysis", profiles=conf.get("profiles", []), timings=conf.get("timings", []))
+        out = args.out or args.results / "analysis" / (args.stage or "exploratory")
+        means = analyze(conf["analysis"], out, profiles=conf.get("profiles", []), timings=conf.get("timings", []))
+        if args.stage:
+            validate_analysis_stage(args.stage, means)
+            return [out / "paired_mean.csv", out / "provenance.json"]
         return []
     if args.action == "audit-archive":
         return audit_archive(args, conf)

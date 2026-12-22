@@ -5,7 +5,7 @@ from smolvla_eval import compatible_env, identity
 from smolvla_prepare import digest, read, sha
 from smolvla_train import adaptation_signature, checkpoint, schedule
 from tree_ablation_manifest import freeze_json
-from tree_ablation_reserve import legacy_start_exclusions
+from tree_ablation_reserve import SPACES, legacy_start_exclusions
 
 
 VARIANTS = {"R": ("tree", "root_only"), "J4": ("flat4_joint", "joint"),
@@ -29,6 +29,9 @@ def audit_reserve(bank, historical, *, legacy=None):
         excluded.update((row["task_id"], row["raw_init_sha256"]) for row in rows)
         historical_coverage.update(row["task_id"] for row in rows)
     if legacy:
+        coverage = {(row["space"], row["task_id"]): row["count"] for row in legacy["coverage"]}
+        if coverage != {(space, task): count for space, count in SPACES.items() for task in range(10)}:
+            raise ValueError("The legacy archive does not cover both K-33/K-34 bank spaces")
         excluded.update((row["task_id"], row["raw_init_sha256"]) for row in legacy["matches"])
     available = {task: [] for task in range(10)}
     duplicates = []
@@ -131,7 +134,8 @@ def paired_rows(path, expected, selection, reference):
             or set(archive_identities(report)).intersection(map(tuple, selection["dev_states"]))):
         raise ValueError(f"{path}: SmolVLA outcomes do not match the frozen weights and starts")
     if selection["split"] == "reserve":
-        if (plan["selection"] != digest(selection) or anchor_plan["selection"] != digest(selection)
+        if (not selection["reserve"].get("independence_ready")
+                or plan["selection"] != digest(selection) or anchor_plan["selection"] != digest(selection)
                 or len(rows) != len(selection["bank_rows"])
                 or any(any(row[k] != value for k, value in official.items())
                        for row, official in zip(rows, selection["bank_rows"], strict=True))

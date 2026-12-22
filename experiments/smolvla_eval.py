@@ -239,6 +239,8 @@ def run(a):
     rows = bank[a.split]
     selection = read(a.selection) if a.split in ("confirm", "reserve") else None
     if a.split == "reserve":
+        if not selection.get("reserve", {}).get("independence_ready"):
+            raise ValueError("Audit both historical LIBERO bank spaces before using the independent reserve")
         selected = selection["bank_rows"]
         ordered = [row for row in rows if row in selected]
         if selected != ordered or len({row["task_id"] for row in selected}) != 10:
