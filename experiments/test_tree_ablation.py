@@ -13,6 +13,7 @@ from torch import nn
 import k26_model
 import k34_model
 from profile_tree_cost import Operations
+from robomimic_square_aa_trace import first_difference, trace
 from robomimic_measurements import policy_contract
 from smolvla_flat4 import Flat4Joint
 from smolvla_prepare import read, sha, write
@@ -31,6 +32,51 @@ from tree_ablation_statistics import CONTRASTS, bootstrap
 
 
 class TreeAblationTests(unittest.TestCase):
+    def test_square_smoke_receipt_survives_temporary_manifest_removal(self):
+        with TemporaryDirectory() as directory, TemporaryDirectory() as scratch:
+            r = Path(directory)
+            tmp = Path(scratch) / "train.json"
+            write(tmp, dict(status="completed", step=3))
+            job = Job("SQ_SMOKE_101", "S10", ("S10", "S00"))
+            complete(r, queue(), job, [tmp])
+            original = sha(tmp)
+            tmp.unlink()
+            receipt = read(r / "queue_receipts/SQ_SMOKE_101/S10.json")
+            saved, = receipt["artifacts"]
+            self.assertEqual(sha(Path(saved["path"])), original)
+            self.assertEqual(refresh(r, queue())[job.name]["status"], "partial")
+
+    def test_square_trace_separates_physics_rendering_and_model(self):
+        class Env:
+            def __init__(self, drift=0):
+                self.state = np.zeros(1)
+                self.drift = drift
+
+            def get_state(self):
+                return {"states": self.state}
+
+            def step(self, action):
+                self.state += action + self.drift
+                return {"rgb": self.state.copy(), "proprio": self.state.copy()}, 0, False, {}
+
+            def is_success(self):
+                return {"task": False}
+
+        observations = dict(rgb=np.zeros(1), proprio=np.zeros(1))
+        fixed = np.ones((3, 1))
+        cameras, proprio = ("rgb",), ("proprio",)
+        left, _ = trace(Env(), observations, 3, cameras, proprio, fixed=fixed, plan_steps=(0, 2))
+        right, _ = trace(Env(.001), observations, 3, cameras, proprio, fixed=fixed, plan_steps=(0, 2))
+        diff = first_difference(left, right, cameras, proprio)
+        self.assertEqual((diff["event"], diff["commands_applied"]), ("physics", 1))
+        self.assertEqual(left["states"][:, 0].tolist(), [0, 1, 2, 3])
+        self.assertIsNone(first_difference(left, left, cameras, proprio))
+        drift = dict(left, rgb=np.array([[0.], [1.]]))
+        self.assertEqual(first_difference(left, drift, cameras, proprio)["event"], "rgb")
+        a = dict(left, plans=np.zeros((2, 20, 7)))
+        b = dict(left, plans=np.ones((2, 20, 7)))
+        self.assertEqual(first_difference(a, b, cameras, proprio)["event"], "model_plan")
+
     def test_primary_stages_require_verified_reserve_contrasts(self):
         smol = [dict(suite="smolvla", bank="confirm", depth=6, bank_split="confirm", role="exploratory", contrast=contrast)
                 for contrast in CONTRASTS["smolvla"]]

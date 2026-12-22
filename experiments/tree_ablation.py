@@ -5,6 +5,7 @@ from datetime import datetime, timezone
 import json
 import os
 from pathlib import Path
+import re
 import shutil
 import socket
 import subprocess
@@ -96,6 +97,11 @@ def options(**values):
 def location(args, conf):
     root = args.data / args.suite / args.arm / f"seed_{args.seed}"
     reports = args.results / "runs" / args.suite / args.arm / f"seed_{args.seed}"
+    attempt = getattr(args, "attempt", None)
+    if attempt:
+        if args.action != "smoke" or not re.fullmatch(r"[A-Za-z0-9_-]+", attempt):
+            raise ValueError("Use a simple --attempt name only for smoke")
+        root, reports = root / "attempts" / attempt, reports / "attempts" / attempt
     defaults = {"smolvla": "data/smolvla/libero_10/venv/bin/python", "square": "data/robomimic/can_ph_v15/venv/bin/python"}
     python = conf.get(f"{args.suite}_python", defaults[args.suite])
     return root, reports, python
@@ -323,6 +329,7 @@ def main():
     parser.add_argument("--seed", type=int, choices=SEEDS)
     parser.add_argument("--stage")
     parser.add_argument("--step", type=int)
+    parser.add_argument("--attempt", help="Separate data and reports for a smoke retry")
     parser.add_argument("--depth", type=int)
     parser.add_argument("--device", default=os.environ.get("DEVICE", "cuda:0"))
     parser.add_argument("--gpu-uuid")

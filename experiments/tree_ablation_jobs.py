@@ -1,6 +1,8 @@
 """Map dispatcher commands to their queue units and track completed artifacts."""
 from dataclasses import dataclass
+from hashlib import sha256
 from pathlib import Path
+from tempfile import NamedTemporaryFile
 
 from robomimic_can_replay import lock_output
 from smolvla_prepare import read, sha, write
@@ -126,12 +128,35 @@ def complete(results, rows, job, paths):
     if not paths:
         raise ValueError(f"{job.name}: expected study artifacts")
     artifact = results / "queue_receipts" / job.name / f"{job.unit}.json"
-    evidence = [dict(path=str(p.resolve()), sha256=sha(p)) for p in paths]
     with lock_output(artifact.parent / "stage"):
+        if job.name.startswith("SQ_SMOKE_"):
+            paths = persist_square_smoke(artifact.parent / job.unit, paths)
+        evidence = [dict(path=str(p.resolve()), sha256=sha(p)) for p in paths]
         if job.name == "MS_SMOKE":
             verify_smol_smoke(dict(receipts(results, job.name), **{job.unit: {"artifacts": evidence}}))
         write(artifact, dict(expected=list(job.expected), artifacts=evidence))
     refresh(results, rows)
+
+
+def persist_square_smoke(folder, paths):
+    """Keep the verified training manifests with the persistent smoke receipts."""
+    stored = []
+    for index, path in enumerate(paths):
+        if path.name != "train.json":
+            stored.append(path)
+            continue
+        payload = path.read_bytes()
+        target = folder / f"{index}_{path.parent.name}_{sha256(payload).hexdigest()}_train.json"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        if target.is_file():
+            if target.read_bytes() != payload:
+                raise ValueError(f"{target}: existing smoke manifest differs")
+        else:
+            with NamedTemporaryFile(dir=target.parent, delete=False) as stream:
+                stream.write(payload)
+            Path(stream.name).replace(target)
+        stored.append(target)
+    return stored
 
 
 def verify_smol_smoke(entries):
