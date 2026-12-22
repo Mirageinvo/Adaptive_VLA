@@ -1,0 +1,48 @@
+# Follow-up tree mechanism experiments
+
+This study uses `reports/tree_mechanisms/<series>/<run_id>` and the 46-stage `tree_mechanisms_queue.csv`. The existing Tree/Flat-4 and Square geometry ablation runners use a separate namespace. The dispatcher never executes the CSV's description or budget fields as shell commands.
+
+## Archive findings
+
+| Archive | Result | Status |
+|---|---|---|
+| K‑35 on ccmplanner | Held-out oracle gap 13.30%. Arm error over the first eight actions improved by 5.49%. Fixed-route loss was 0.08368 against 0.06353 for dense L24, a ratio of 1.317 against the prespecified limit of 1.25. | `stopped_low_oracle`. Pilot and latency have no result. `reports/k35` is present. `data/k35` was absent at the default path. |
+| K‑32 on cds2 | Independently trained T−P was +10.0 pp, 95% CI [−1.11, +22.22] pp. | Reports and `data/k32/runs/T_s0/final.pt` exist. |
+| K‑36 on cds2 | T32−P32 +2.5 pp [−1.33, +6.33], T32−parent +1.0 pp [−3.0, +5.0]. | `stopped_A_no_signal`. This compares different trained policies. |
+| K‑44 on cds2 | 96 starts, 86 active. T32 82/96, tuned level selection 79/96, fixed 80/96, oracle 91/96. | T shards exist. Default `descendants_ablation` directory had no P reports. The existing diagnostic selects rescued T scenes and cannot estimate the full-bank T−P difference. |
+| K‑46 and K‑53 on cds2 | K‑46 adapter checkpoint and analyses exist. K‑53 retained the gates checkpoint and an admitted four-row g=0/1 replay report. | Read and inventoried. The historical GPU smoke was not rerun for this study. |
+| K‑52 on ccmplanner | Probe report and 8,024-byte adapter checkpoint exist. | Verified by SHA-256. |
+
+## Local runners
+
+The existing Square A/A trace on aicenter1 completed on all 16 starts. RGB was the first observed discrepancy on every closed-loop pair. Under identical recorded commands, both physical trajectories and every success signal matched on all 16 starts, while RGB differed in 15. Two closed-loop pairs changed episode success. Confirmation remains blocked pending a reproducible rendering path.
+
+- `X01`, `X02`, `X03`, `B00`, `C00` freeze the protocol, inventory archived bytes, verify the exact Square BASE lineage, index the archived K‑44 outcomes and recover the recorded K‑53 checks.
+- `A01` tests the 36 routes. `A02` checks source parity, route counters, first-stage invariance and weight conservation on 16 real observations. `A03` trains from the exact K‑34 source with a common balanced cut schedule and checkpointed optimizer, scaler and RNG. `A04` builds the train/validation oracle panels on the same 36 routes and applies the registered held-out loss gate. `A05` reuses the existing five-fold selector trainer and stops if the oracle gate fails.
+- `X07` creates a shared signed demonstration cache. It records root, intermediate and leaf features from L8, L16 and L24 respectively, leaf readout activations, dense preactivations, actions and verified end-effector poses at state times 0–20. `B02` and `B03` fit the conditional movement head and verify the T/P intervention contract. `D01` and `D02` fit the nested and direct pose probes on the same cache with identical parameter counts, optimizer budget and initialization.
+
+For the first run put the signed inputs in a JSON configuration. The values below identify the current aicenter1 Square baseline paths.
+
+```json
+{
+  "archive_root": ".",
+  "square_dataset": "data/robomimic/square_ph_v15/full_image.hdf5",
+  "square_bases": {
+    "101": "data/robomimic/square_ph_v15/split_pilot_s101_20261221/none",
+    "102": "data/robomimic/square_ph_v15/split_confirm_20261221/s102_none"
+  }
+}
+```
+
+```bash
+python experiments/tree_mechanisms.py inventory --root .
+python experiments/tree_mechanisms.py plan --series A --seed 101 --config study.json --out reports/tree_mechanisms/A/seed101
+python experiments/tree_mechanisms.py check --plan reports/tree_mechanisms/A/seed101/plan.json
+python experiments/tree_mechanisms.py smoke --plan reports/tree_mechanisms/A/seed101/plan.json --device cuda:0
+python experiments/tree_mechanisms.py run --plan reports/tree_mechanisms/A/seed101/plan.json --stage X07 --device cuda:0
+python experiments/tree_mechanisms.py status --plan reports/tree_mechanisms/A/seed101/plan.json
+```
+
+Run CUDA stages in the existing Square virtual environment and use the corresponding EGL device. Pin the approved checkout for the run. Use `--resume` for an interrupted compact training stage. Outputs and stage receipts pin their inputs by SHA-256. Separate study directories keep results from different runs or seed choices independent.
+
+Closed-loop pilots, confirmation and full end-to-end latency remain pending. Keep the existing strict Square A/A gate. The route count of 192 versus 352 reports action-query layers only. Use clean GPU timings and the full model FLOP profile before making a speed claim. The first pose table reports errors at integer state times and over the first eight executed actions, with uncertainty estimated by resampling whole demonstrations. Phase-stratified analysis and a real feedback pilot remain pending. The current offline B probe fits the correction module and measures T/P command differences. The full shared-prefix replay requires an additional simulator runner and the resolved A/A gate.
