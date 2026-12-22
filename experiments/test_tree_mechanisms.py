@@ -120,6 +120,17 @@ class FollowUp(unittest.TestCase):
             self.assertEqual(result["reports/k35/analysis.json"]["status"], "verified_bytes")
             self.assertEqual(result["data/k32/runs/T_s0/final.pt"]["status"], "missing")
 
+    def test_initial_k35_fixed_cut_is_selected_on_train_only(self):
+        from tree_mechanisms_k35_panel import summarize_panel
+
+        a = dict(loss=1.0, arm8_mae=0.2)
+        b = dict(loss=2.0, arm8_mae=0.1)
+        panel = {"train": [{"routes": [a, b]}],
+                 "valid": [{"routes": [b, a], "dense": {"L16": b, "L24": a}}]}
+        result = summarize_panel(panel)
+        self.assertEqual(result["c_train"], 0)
+        self.assertEqual(result["validation"], dict(fixed=b, oracle=a, L16=b, L24=a))
+
 
 class MechanismReview(unittest.TestCase):
     def test_round_robin_stops_inside_last_round(self):
@@ -210,6 +221,19 @@ class MechanismReview(unittest.TestCase):
 
 
 class SquareTraceReview(unittest.TestCase):
+    def test_render_drift_map_counts_pixels_and_maximum_intensity(self):
+        from robomimic_square_render_probe import image_delta
+
+        a = np.zeros((3, 2, 2, 3), dtype=np.uint8)
+        b = a.copy()
+        b[1, 0, 1, :] = [255, 2, 3]
+        b[2, 0, 1, 1] = 17
+        summary, counts, maximum = image_delta(a, b)
+        self.assertEqual((summary["different_frames"], summary["first_difference"],
+                          summary["max_changed_pixels"], summary["max_abs"]), (2, 1, 1, 255))
+        np.testing.assert_array_equal(counts, [[0, 2], [0, 0]])
+        np.testing.assert_array_equal(maximum, [[0, 255], [0, 0]])
+
     @staticmethod
     def pair():
         values = dict(plan_steps=np.array([0, 8]), states=np.zeros((17, 4)),
