@@ -19,6 +19,7 @@ def square_rows(path, entry, bank, bank_hash):
     plan, rows = episodes(path)
     verify_rollout_contract(path, plan, entry)
     if (plan["study_bank_sha256"] != bank_hash or plan["simulator_versions"] != bank["simulator_versions"]
+            or plan.get("study_renderer") != bank.get("renderer")
             or start_keys(rows, True) != start_keys(bank["rows"], True)):
         raise ValueError(f"{path}: evaluation differs from the locked Square bank")
     return rows
@@ -226,11 +227,16 @@ def run(args, conf):
                historical=[Path(p) for p in conf.get("smolvla_history", [])], use_reserve=reserve,
                legacy_manifest=conf.get("libero_legacy_bank_manifest"))
     elif args.suite == "square":
-        from tree_ablation_square import freeze_bank, freeze_weights
+        from tree_ablation_square import freeze_bank, freeze_weights, rebind_renderer
         if args.stage == "bank":
             out = args.out or args.results / "banks/square_new256.json"
             freeze_bank(Path(conf["square_bar"]), [Path(p) for p in conf["square_history"]],
                         out)
+        elif args.stage == "rebind-renderer":
+            if args.out is None or args.bank_path is None:
+                raise ValueError("Supply the input bank and a separate output for its new RGB fingerprints")
+            out = args.out
+            rebind_renderer(args.bank_path, out)
         else:
             arms = entries(conf["square_arms"])
             selected = {"CL", "CU"} if args.stage == "cold" else {"S00", "S10", "S01", "S11"}

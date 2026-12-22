@@ -1,4 +1,5 @@
 """Freeze Square mechanisms, sensor-matched starts and exact rollout weights."""
+import os
 from pathlib import Path
 from types import SimpleNamespace
 from uuid import UUID, uuid4
@@ -16,6 +17,65 @@ VARIANTS = {"S00": ("own", "learned"), "S10": ("level_mean", "learned"),
             "CL": ("own", "learned"), "CU": ("own", "uniform")}
 TREE_MODE = "parents_attn24"
 TREE_ARCHITECTURE = "k34_parents_attn24_exits"
+
+
+def renderer_contract():
+    keys = ("MUJOCO_GL", "PYOPENGL_PLATFORM", "MUJOCO_EGL_DEVICE_ID", "LIBGL_ALWAYS_SOFTWARE",
+            "GALLIUM_DRIVER", "LP_NUM_THREADS")
+    return {key: os.environ.get(key) for key in keys}
+
+
+def require_renderer(bank):
+    current = renderer_contract()
+    expected = bank.get("renderer")
+    if expected is not None and current != expected:
+        raise ValueError("Square replay must use the renderer settings recorded in the bank")
+    if expected is None and current["MUJOCO_GL"] == "osmesa":
+        raise ValueError("OSMesa requires a bank with freshly recorded renderer settings and RGB fingerprints")
+    return expected
+
+
+def rebind_renderer(bank_path, output):
+    """Refresh only RGB fingerprints for the same frozen physical starts."""
+    from robomimic.utils import env_utils, obs_utils
+
+    from robomimic_can_bar_eval import observation_fingerprint, seeded_bank
+    from robomimic_can_bc_eval import seeded_scene
+    from robomimic_tasks import camera_keys, proprio_keys
+
+    bank = read(bank_path)
+    bar_path = Path(bank["bar"]["manifest"])
+    bar = read(bar_path)
+    env_meta = bar["env_metadata"]
+    _, horizon, versions = seeded_bank(bank["seed_start"], 1, env_meta)
+    if (bank["suite"] != "square" or len(bank["rows"]) != 256 or checkpoint(bar_path, bar) != bank["bar"]
+            or (horizon, versions, digest(env_meta)) != (bank["horizon"], bank["simulator_versions"],
+                                                        bank["environment_sha256"])):
+        raise ValueError("Square renderer rebind requires the original frozen 256-start physical bank")
+    cameras, proprio = camera_keys("square"), proprio_keys("square")
+    obs_utils.initialize_obs_modality_mapping_from_dict(dict(rgb=list(cameras), low_dim=list(proprio)))
+
+    def make_env():
+        env = env_utils.create_env_from_metadata(env_meta=env_meta, render=False, render_offscreen=False,
+                                                use_image_obs=True)
+        env.postprocess_visual_obs = False
+        return env
+
+    with lock_output(output):
+        if output.exists():
+            raise FileExistsError(output)
+        rows = []
+        for index, row in enumerate(bank["rows"], 1):
+            with seeded_scene(make_env, row["seed"]) as (_, obs, state):
+                fingers = observation_fingerprint(obs, cameras, proprio)
+                if state != row["state_sha256"] or fingers["proprio_sha256"] != row["proprio_sha256"]:
+                    raise ValueError(f"Square physical start changed while rebinding RGB at seed {row['seed']}")
+                rows.append({**row, "rgb_sha256": fingers["rgb_sha256"]})
+            if index % 16 == 0:
+                print(f"Rebound RGB for {index}/{len(bank['rows'])} Square starts", flush=True)
+        frozen = dict(bank, rows=rows, renderer=renderer_contract(), source_bank_sha256=sha256(bank_path))
+        freeze_json(output, frozen)
+    return frozen
 
 
 def require_tree(policy, parent_mode):
@@ -120,6 +180,7 @@ def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
     with lock_output(output):
         if output.is_file():
             saved = read(output)
+            require_renderer(saved)
             if (saved["bar"] != entry or saved["exclusions"] != exclusions
                     or saved["seed_start"] != seed_start or len(saved["rows"]) != count
                     or saved["simulator_versions"] != versions):
@@ -138,6 +199,7 @@ def freeze_bank(bar, historical, output, *, count=256, seed_start=70000):
             seed += 1
         frozen = dict(suite="square", seed_start=seed_start, horizon=horizon, simulator_versions=versions,
                       environment_sha256=digest(env_meta), bar=entry, rows=rows, rejected=rejected, exclusions=exclusions)
+        frozen["renderer"] = renderer_contract()
         freeze_json(output, frozen)
     return frozen
 
@@ -212,6 +274,7 @@ def verify_aa(bank_path, first, second, output):
     require_tree(a, a.get("study_k26_mode"))
     if (any(not isinstance(i, str) or UUID(i).version != 4 for i in ids)
             or ids[0] == ids[1] or left_plan != right_plan or len(left) != 16
+            or a.get("study_renderer") != bank.get("renderer")
             or a["study_bank_sha256"] != bank_hash or a["exit_depth"] != 24
             or a.get("parent_feature", "own") != "own" or a.get("temporal_geometry", "learned") != "learned"
             or start_keys(left, True) != expected or start_keys(right, True) != expected
@@ -230,6 +293,7 @@ def confirm(run, bank_path, output, device, depth, *, weights=None, label=None, 
     import numpy as np
 
     bank = read(bank_path)
+    renderer = require_renderer(bank)
     entry = freeze_arm(run / "train.json", depth)
     manifest_path = run / "train.json"
     _, source = linked_parent(manifest_path, read(manifest_path), "source", "source")
@@ -248,6 +312,7 @@ def confirm(run, bank_path, output, device, depth, *, weights=None, label=None, 
         if (plan["bank_sha256"] != sha256(bank_path) or audit["bank_sha256"] != sha256(bank_path)
                 or len(set(audit.get("run_ids", []))) != 2
                 or audit["count"] != 16 or audit["rollout_plan"]["simulator_versions"] != bank["simulator_versions"]
+                or audit["rollout_plan"].get("study_renderer") != renderer
                 or plan["arms"][label] != freeze_arm(run / "train.json", 24)):
             raise ValueError("The requested Square policy or bank is outside the frozen study")
         rows = bank["rows"]
@@ -276,6 +341,8 @@ def confirm(run, bank_path, output, device, depth, *, weights=None, label=None, 
         return commands
 
     policy.start_episode, policy.plan_chunk = start, plan
+    if renderer is not None:
+        aa_metadata["study_renderer"] = renderer
     policy.rollout_metadata = lambda: dict(metadata(), study_bank_sha256=sha256(bank_path), **aa_metadata)
     replay(policy, parent, dict(manifest, manifest=run / "train.json"), (rows, horizon, versions, None), output)
     frozen, evaluated = episodes(output)

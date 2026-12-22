@@ -32,6 +32,19 @@ from tree_ablation_statistics import CONTRASTS, bootstrap
 
 
 class TreeAblationTests(unittest.TestCase):
+    def test_square_renderer_change_requires_a_separate_sensor_bank(self):
+        from tree_ablation_square import renderer_contract, require_renderer
+
+        with patch.dict("os.environ", {"MUJOCO_GL": "osmesa", "PYOPENGL_PLATFORM": "osmesa",
+                                      "GALLIUM_DRIVER": "llvmpipe", "LP_NUM_THREADS": "2"}, clear=True):
+            with self.assertRaisesRegex(ValueError, "freshly recorded"):
+                require_renderer({})
+            bank = {"renderer": renderer_contract()}
+            self.assertEqual(require_renderer(bank), bank["renderer"])
+            with patch.dict("os.environ", {"LP_NUM_THREADS": "4"}):
+                with self.assertRaisesRegex(ValueError, "recorded in the bank"):
+                    require_renderer(bank)
+
     def test_square_smoke_receipt_survives_temporary_manifest_removal(self):
         with TemporaryDirectory() as directory, TemporaryDirectory() as scratch:
             r = Path(directory)

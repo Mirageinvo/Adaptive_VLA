@@ -21,7 +21,7 @@ from smolvla_prepare import array_hash, digest, read
 from tree_mechanisms_cache import capture
 from tree_mechanisms_k35_panel import check_stages
 from tree_mechanisms_probes import PoseProbe
-from tree_ablation_square import verify_aa
+from tree_ablation_square import require_renderer, verify_aa
 
 
 ARMS = ("base", "direct", "nested", "stale", "replan4")
@@ -228,6 +228,8 @@ def main():
     parser.add_argument("--device", required=True)
     args = parser.parse_args()
     aa_bank, pilot_bank = read(args.aa_bank), read(args.pilot_bank)
+    if require_renderer(aa_bank) != require_renderer(pilot_bank):
+        raise ValueError("D03 pilot and A/A must use the same renderer")
     rows = pilot_rows(aa_bank, pilot_bank)
     from robomimic.utils import env_utils, obs_utils
     from robomimic_square_routing_phases import square_entities
@@ -257,6 +259,7 @@ def main():
 
     contract = dict(arms=list(ARMS), policy=entry, probes_sha256=probe_hash, pilot_bank_sha256=sha256(args.pilot_bank),
                     aa_sha256=sha256(args.out / "aa.json"), gpu_uuid=str(torch.cuda.get_device_properties(policy.device).uuid),
+                    renderer=pilot_bank.get("renderer"),
                     runner_sha256=sha256(Path(__file__)),
                     disturbance=dict(zero_based_step=DISTURBANCE_STEP, action_number=DISTURBANCE_STEP + 1,
                                      normalized_x=DISTURBANCE, sign="positive on even seeds"),
