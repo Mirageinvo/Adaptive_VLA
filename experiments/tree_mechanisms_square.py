@@ -90,6 +90,13 @@ def masked_reference(model, batch, offset, state, cut):
         return model(batch, offset, state, cuts=[cut])
 
 
+def require_finite_plan(output, name):
+    # A NaN grip logit and a negative logit both compare False against zero.
+    for key in ("arm", "grip_logit", "y"):
+        if not torch.isfinite(output[key]).all():
+            raise FloatingPointError(f"A02 {name} produced nonfinite {key}")
+
+
 @torch.inference_mode()
 def route_parity(policy, windows, rows=16):
     compact = compact_from_square(policy.model)
@@ -112,6 +119,9 @@ def route_parity(policy, windows, rows=16):
                 raise ValueError(f"Unexpected compact execution: {issues}")
             padded = masked_reference(compact, batch, POSITION_OFFSET, state, row)
             alt = compact(batch, POSITION_OFFSET, state, cuts=[6 * (row // 6) + (row + 1) % 6])
+        for name, output in (("baseline", baseline), ("dense", dense), ("mixed", mixed),
+                             ("masked", padded), ("alternative", alt)):
+            require_finite_plan(output, f"{name} window={index} cut={row}")
         for key in ("roots_n", "iv_root", "mids_n", "iv_mid"):
             torch.testing.assert_close(mixed["snap"][key], alt["snap"][key], rtol=0, atol=0)
 
@@ -129,7 +139,7 @@ def route_parity(policy, windows, rows=16):
             )
             if ordinal % 2:
                 calls = calls[::-1]
-            times = {}
+            times, measured = {}, {}
             with torch.autocast("cuda", dtype=policy.dtype):
                 if ordinal == 0:
                     for _, forward in calls:
@@ -138,9 +148,12 @@ def route_parity(policy, windows, rows=16):
                 for name, forward in calls:
                     torch.cuda.synchronize(policy.device)
                     start = perf_counter()
-                    forward()
+                    measured[name] = forward()
                     torch.cuda.synchronize(policy.device)
                     times[name] = (perf_counter() - start) * 1e3
+            for name in measured:
+                require_finite_plan(measured[name], f"{name} window={index} cut={row}")
+            del measured
             samples.append(dict(window=results[-1]["window"], cut=row, forward_ms=times))
     if not samples:
         return results, None

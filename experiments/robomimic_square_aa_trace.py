@@ -94,10 +94,14 @@ def first_difference(left, right, cameras, proprio):
 def rgb_drift(left, right, shared, indices):
     first = None
     changed = max_pixels = max_channel = squared = channels = 0
+    zero, solid = [0, 0], [0, 0]
     for step in shared:
         a, b = left[indices[0][step]], right[indices[1][step]]
         if a.shape != b.shape or a.ndim != 3 or a.shape[-1] != 3 or a.dtype != np.uint8 or b.dtype != np.uint8:
             raise ValueError("Expected matching uint8 RGB camera frames")
+        for side, frame in enumerate((a, b)):
+            zero[side] += int(not frame.any())
+            solid[side] += int(np.all(frame == frame[0, 0]))
         delta = np.subtract(a, b, dtype=np.int16)
         pixels = int(np.count_nonzero(np.any(delta, axis=-1)))
         max_abs = int(np.abs(delta).max())
@@ -112,6 +116,7 @@ def rgb_drift(left, right, shared, indices):
                 first = dict(commands_applied=step, changed_pixels=pixels, max_abs=max_abs,
                              rmse=float(np.sqrt(sum_squares / delta.size)))
     return dict(frames=len(shared), changed_frames=changed, max_changed_pixels=max_pixels,
+                zero_frames_by_side=zero, solid_color_frames_by_side=solid,
                 max_abs=max_channel, rmse=float(np.sqrt(squared / channels)) if channels else None, first=first)
 
 
@@ -130,20 +135,76 @@ def compare_archived_pair(archive, labels, cameras):
     return dict(rgb=rgb, first_plan_step=plan, first_physics_step=physics)
 
 
+def diagnose_pair(archive, labels, cameras, proprio):
+    """Separate the recorded command timeline from full plans and post-divergence renders."""
+    keys = ("states", "commands", "success_by_step", "plan_steps", "plans", *cameras, *proprio)
+    data = {f"{side}_{k}": archive[f"{side}_{k}"] for side in labels for k in keys}
+    left, right = ({k: data[f"{side}_{k}"] for k in keys} for side in labels)
+    lengths, indices = [], []
+    for side, row in zip(labels, (left, right), strict=True):
+        n, steps = len(row["commands"]), row["plan_steps"]
+        if len(row["states"]) != n + 1 or len(row["success_by_step"]) != n:
+            raise ValueError(f"{side} has incomplete per-command history")
+        if (steps.ndim != 1 or steps.dtype.kind not in "iu" or (np.diff(steps.astype(np.int64)) <= 0).any()
+                or (steps < 0).any() or (steps >= n).any()
+                or any(len(row[k]) != len(steps) for k in (*cameras, *proprio))):
+            raise ValueError(f"{side} has invalid replan history")
+        plans = row["plans"]
+        if len(plans) and (len(plans) != len(steps) or plans.ndim != 3 or plans.shape[1] < 8):
+            raise ValueError(f"{side} has invalid saved plans")
+        for k in ("states", "commands", "plans", *proprio):
+            if not np.isfinite(row[k]).all():
+                raise ValueError(f"{side} has nonfinite {k}")
+        lengths.append(n)
+        indices.append({int(t): i for i, t in enumerate(steps)})
+    if bool(len(left["plans"])) != bool(len(right["plans"])):
+        raise ValueError("Compared live plans against fixed commands")
+    result = compare_archived_pair(data, labels, cameras)
+    common = sorted(indices[0].keys() & indices[1].keys())
+    schedule = min(indices[0].keys() ^ indices[1].keys(), default=None)
+    cmd = next((t for t in range(min(lengths))
+                if not np.array_equal(left["commands"][t], right["commands"][t])), None)
+    signal = next((t + 1 for t in range(min(lengths))
+                   if left["success_by_step"][t] != right["success_by_step"][t]), None)
+    prop = next((t for t in common if any(not np.array_equal(left[k][indices[0][t]],
+                                                            right[k][indices[1][t]]) for k in proprio)), None)
+    prefix_plan = None
+    if len(left["plans"]):
+        prefix_plan = next((t for t in common if not np.array_equal(
+            left["plans"][indices[0][t], :8], right["plans"][indices[1][t], :8])), None)
+    # Input t precedes command t. Include the input that led to a different command,
+    # but stop before the first divergent state, proprioception or replan schedule.
+    stop = min(t for t in (min(lengths), result["first_physics_step"], prop, schedule,
+                           cmd + 1 if cmd is not None else None) if t is not None)
+    matched = [t for t in common if t < stop]
+    result.update(command_counts=lengths, first_termination_step=min(lengths) if lengths[0] != lengths[1] else None,
+                  first_schedule_step=schedule, first_proprio_step=prop, first_success_signal_step=signal,
+                  first_plan_prefix8_step=prefix_plan, first_executed_command_step=cmd,
+                  rgb_same_prefix={k: rgb_drift(left[k], right[k], matched, indices) for k in cameras})
+    return result
+
+
 def analyze_traces(directory):
     source = directory / "summary.json"
     summary = read(source)
     if summary["status"] != "completed" or len(summary["rows"]) != 16:
         raise ValueError("Expected the completed 16-start Square A/A diagnostic")
+    if len({row["seed"] for row in summary["rows"]}) != 16:
+        raise ValueError("Expected 16 distinct A/A seeds")
     cameras = summary["observations"]["rgb"]
+    proprio = summary["observations"]["proprio"]
     rows = []
     for row in summary["rows"]:
         path = directory / row["archive"]
         if sha256(path) != row["archive_sha256"]:
             raise ValueError(f"Square trace archive changed: {path}")
         with np.load(path, allow_pickle=False) as archive:
-            rows.append(dict(seed=row["seed"], closed_loop=compare_archived_pair(archive, ("closed_a", "closed_b"), cameras),
-                             fixed_replay=compare_archived_pair(archive, ("fixed_a", "fixed_b"), cameras)))
+            closed = diagnose_pair(archive, ("closed_a", "closed_b"), cameras, proprio)
+            fixed = diagnose_pair(archive, ("fixed_a", "fixed_b"), cameras, proprio)
+            source_commands = archive["closed_a_commands"]
+            fixed["matches_source_commands"] = all(np.array_equal(archive[f"{label}_commands"], source_commands)
+                                                   for label in ("fixed_a", "fixed_b"))
+            rows.append(dict(seed=row["seed"], closed_loop=closed, fixed_replay=fixed))
     return dict(status="completed", source_summary_sha256=sha256(source), rows=rows)
 
 

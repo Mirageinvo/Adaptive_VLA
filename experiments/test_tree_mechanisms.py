@@ -207,3 +207,135 @@ class MechanismReview(unittest.TestCase):
             with patch.object(sys, "argv", ["runner", "run", "--plan", str(plan), "--stage", "D02"]):
                 with self.assertRaisesRegex(ValueError, "upstream receipt"):
                     tm.main()
+
+
+class SquareTraceReview(unittest.TestCase):
+    @staticmethod
+    def pair():
+        values = dict(plan_steps=np.array([0, 8]), states=np.zeros((17, 4)),
+                      commands=np.zeros((16, 7)), plans=np.zeros((2, 20, 7)),
+                      success_by_step=np.zeros(16, dtype=bool), pose=np.zeros((2, 3)),
+                      rgb=np.zeros((2, 2, 2, 3), dtype=np.uint8))
+        return {f"{side}_{k}": v.copy() for side in ("a", "b") for k, v in values.items()}
+
+    def test_tail_difference_is_not_an_executed_command(self):
+        from robomimic_square_aa_trace import diagnose_pair
+        a = self.pair()
+        a["b_plans"][0, 19, 0] = 1
+        report = diagnose_pair(a, ("a", "b"), ("rgb",), ("pose",))
+        self.assertEqual(report["first_plan_step"], 0)
+        self.assertIsNone(report["first_plan_prefix8_step"])
+        self.assertIsNone(report["first_executed_command_step"])
+        self.assertIsNone(report["first_physics_step"])
+
+    def test_rgb_only_before_state_divergence_includes_trigger_frame(self):
+        from robomimic_square_aa_trace import diagnose_pair
+        a = self.pair()
+        a["b_rgb"][0, 0, 0, 1] = 1
+        a["b_rgb"][1] = 255
+        a["b_plans"][0, 2, 1] = a["b_commands"][2, 1] = 0.1
+        a["b_states"][3:] = 1
+        a["b_success_by_step"][4] = True
+        report = diagnose_pair(a, ("a", "b"), ("rgb",), ("pose",))
+        self.assertEqual(report["first_plan_prefix8_step"], 0)
+        self.assertEqual(report["first_executed_command_step"], 2)
+        self.assertEqual(report["first_physics_step"], 3)
+        self.assertEqual(report["first_success_signal_step"], 5)
+        self.assertEqual(report["rgb"]["rgb"]["max_abs"], 255)
+        stats = report["rgb_same_prefix"]["rgb"]
+        self.assertEqual((stats["frames"], stats["max_abs"], stats["zero_frames_by_side"]), (1, 1, [1, 0]))
+
+    def test_fixed_pair_signals_length_and_proprio_are_independent(self):
+        from robomimic_square_aa_trace import diagnose_pair
+        a = self.pair()
+        a["a_plans"] = a["b_plans"] = np.empty(0)
+        a["b_pose"][1] = 1
+        for key in ("b_commands", "b_states", "b_success_by_step"):
+            a[key] = a[key][:-1]
+        report = diagnose_pair(a, ("a", "b"), ("rgb",), ("pose",))
+        self.assertEqual(report["first_termination_step"], 15)
+        self.assertEqual(report["first_proprio_step"], 8)
+        self.assertEqual(report["rgb_same_prefix"]["rgb"]["frames"], 1)
+        a["a_plan_steps"][1] = 0
+        with self.assertRaisesRegex(ValueError, "replan history"):
+            diagnose_pair(a, ("a", "b"), ("rgb",), ("pose",))
+
+    def test_archived_diagnostic_end_to_end(self):
+        import json
+        from robomimic_square_aa_trace import analyze_traces, sha256
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            payload = {f"{mode}_{k}": v for k, v in self.pair().items() for mode in ("closed", "fixed")}
+            payload["fixed_a_plans"] = payload["fixed_b_plans"] = np.empty(0)
+            payload["fixed_b_commands"][0, 0] = 1
+            rows = []
+            for seed in range(16):
+                path = root / f"seed_{seed}.npz"
+                np.savez_compressed(path, **payload)
+                rows.append(dict(seed=seed, archive=path.name, archive_sha256=sha256(path)))
+            report = dict(status="completed", rows=rows, observations=dict(rgb=["rgb"], proprio=["pose"]))
+            (root / "summary.json").write_text(json.dumps(report))
+            result = analyze_traces(root)
+            json.dumps(result, allow_nan=False)
+            self.assertFalse(result["rows"][0]["fixed_replay"]["matches_source_commands"])
+            self.assertEqual(result["rows"][0]["fixed_replay"]["first_executed_command_step"], 0)
+
+    def test_a02_rejects_nonfinite_grip_even_when_sign_matches(self):
+        from unittest.mock import patch
+        import tree_mechanisms_square as sq
+        policy = SimpleNamespace(model=fake_square(), device=torch.device("cpu"), dtype=torch.float32)
+        windows = SimpleNamespace(splits={"valid": [("square", "demo_0", 0)]})
+        batch = k26_model.fake_batch(torch, B=1, pad=0)
+        reference = sq.masked_reference
+
+        def broken(*args):
+            out = reference(*args)
+            logit = out["grip_logit"]
+            logit[0, 0] = float("inf") if logit[0, 0] > 0 else float("nan")
+            return out
+
+        with patch.object(sq, "window_inputs", return_value=(batch, np.zeros((1, 8), np.float32), None)), \
+             patch.object(sq, "masked_reference", broken), self.assertRaisesRegex(FloatingPointError, "grip_logit"):
+            sq.route_parity(policy, windows, rows=1)
+
+    def test_square_camera_swap_replays_a_matched_prefix(self):
+        from robomimic_square_rgb_probe import compare_observations, select_observations
+
+        class FakePolicy:
+            execute = 8
+
+            def __init__(self):
+                vlm = SimpleNamespace(get_image_features=lambda images: images.float())
+                self.model = SimpleNamespace(bar=SimpleNamespace(vlm=vlm))
+
+            def start_episode(self):
+                pass
+
+            def forward(self, inputs, state):
+                features = self.model.bar.vlm.get_image_features(inputs["pixels"])
+                return dict(arm=features[1].expand(20, 7), grip_logit=features[1].expand(20))
+
+            def plan_chunk(self, inputs, state):
+                return self.forward(inputs, state)["arm"].contiguous().numpy()
+
+            def __call__(self, ob):
+                inputs = dict(pixels=torch.tensor([ob[k][0, 0, 0] for k in ("external", "wrist")]))
+                return self.plan_chunk(inputs, ob["pose"])[0]
+
+        a = self.pair()
+        for side in ("a", "b"):
+            a[f"{side}_external"] = a[f"{side}_rgb"].copy()
+            a[f"{side}_wrist"] = a[f"{side}_rgb"].copy()
+        a["b_external"][1], a["b_wrist"][1] = 2, 3
+        a["b_plans"][1], a["b_commands"][8:] = 3, 3
+        archive = {f"closed_{key}": value for key, value in a.items()}
+        example = select_observations(archive, ("external", "wrist"), ("pose",), 8)
+        self.assertEqual((example["replan_step"], example["command_step"]), (8, 8))
+        replay = compare_observations(FakePolicy(), example)
+        self.assertEqual(replay["matches_archived_prefix"], {"AA": True, "BB": True})
+        self.assertIsNone(replay["prefix_comparisons"]["AA-BA"]["first_different_command"])
+        self.assertEqual(replay["prefix_comparisons"]["AA-AB"]["first_different_command"], 0)
+        self.assertTrue(all(all(report.values()) for report in replay["repeat_stability"].values()))
+        archive["closed_b_pose"][1] = 1
+        with self.assertRaisesRegex(ValueError, "Proprioception"):
+            select_observations(archive, ("external", "wrist"), ("pose",), 8)
