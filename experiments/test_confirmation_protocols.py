@@ -28,6 +28,25 @@ from smolvla_tree_replication import check_budgets, check_report
 
 
 class ConfirmationProtocols(unittest.TestCase):
+    def test_transport_progress_tracks_first_events_on_live_buffer(self):
+        group = SimpleNamespace(payload_pos=np.zeros(3), payload=object(),
+                                trash_in_trash_bin=False, payload_in_target_bin=False)
+        held = [True, False]
+        sim = SimpleNamespace(transport=group, robots=[SimpleNamespace(gripper=arm) for arm in (0, 1)],
+                              _check_grasp=lambda hand, target: held[hand])
+        progress = anchor_replay.TransportProgress(sim)
+        progress.step(1)
+        group.payload_pos[0] = .01
+        group.trash_in_trash_bin = True
+        progress.step(2)
+        held[:] = [False, True]
+        group.payload_pos[0] = .025
+        progress.step(3)
+        group.payload_in_target_bin = True
+        progress.step(4)
+        self.assertEqual(progress.phases, dict(trash=2, payload=4, payload_grasp=1, payload_carry=3,
+                                               payload_grasp_by_arm=[1, 3]))
+
     def test_transport_recorded_state_segments_measure_error_before_the_next_reset(self):
         class TransportEnv:
             def __init__(self, *, remembers_history=False):

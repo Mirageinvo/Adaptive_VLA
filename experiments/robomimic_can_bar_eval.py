@@ -257,6 +257,11 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
         return env
 
     plan = dict(plan, **policy.rollout_metadata(), execute=policy.execute, temporal_ensemble=policy.temporal_ensemble)
+    if task == "transport":
+        from robomimic_transport_anchor_replay import CARRY_DISTANCE_M, TransportProgress
+
+        plan["transport_carry_distance_m"] = CARRY_DISTANCE_M
+        plan["mujoco_gl"] = os.environ.get("MUJOCO_GL")
     frame_root = os.environ.get("ROBOMIMIC_START_RGB_BANK")
     frame_bank = None
     if frame_root:
@@ -295,6 +300,10 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
                 progress = LiftProgress(env)
                 result = rollout(policy, env, obs, plan["horizon"], after_step=progress.step)
                 result["lift_progress"] = progress.summary()
+            elif task == "transport":
+                progress = TransportProgress(env.base_env)
+                result = rollout(policy, env, obs, plan["horizon"], after_step=progress.step)
+                result["transport_progress"] = progress.phases
             else:
                 result = rollout(policy, env, obs, plan["horizon"], record_termination=getattr(policy, "record_mechanism_plans", False))
         signatures.add(signature)
@@ -322,6 +331,11 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
             median_max_cube_rise_m=float(np.median([p["max_cube_rise_m"] for p in phases])),
             max_cube_rise_m=max(p["max_cube_rise_m"] for p in phases),
         )
+    if task == "transport":
+        events = ("payload_grasp", "payload_carry", "trash", "payload")
+        report["transport_progress"] = {
+            event: sum(row["transport_progress"][event] is not None for row in rows) for event in events
+        }
     if task == "tool_hang" and plan["horizon"] == 800:
         by_horizon = {limit: sum(row["success"] and row["steps"] <= limit for row in rows) for limit in (700, 800)}
         report["success_by_horizon"] = {limit: dict(successes=count, success_rate=count / len(bank))

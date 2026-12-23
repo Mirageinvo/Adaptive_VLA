@@ -70,6 +70,40 @@ class FollowUp(unittest.TestCase):
             rebuilt = torch.einsum("btn,bntc->btc", features["w24"], values)
             torch.testing.assert_close(rebuilt, features["dense_y"])
 
+    def test_native_flat_pose_preserves_queries_and_uses_only_current_pose(self):
+        from tree_mechanisms_native_flat_pose import NativeFlatPose
+
+        batch = fake_cache()
+        for depth in (8, 16, 24):
+            batch[f"h{depth}"] = torch.randn(2, 16, 8)
+        for multilayer, parameters in ((False, 400902), (True, 400914)):
+            model = NativeFlatPose((8, 8, 8), multilayer=multilayer)
+            standard = NativeFlatPose((1024, 1024, 1024), multilayer=multilayer)
+            self.assertEqual(sum(p.numel() for p in standard.parameters()), parameters)
+            changed = {**batch, "position": batch["position"].clone(), "rotation": batch["rotation"].clone()}
+            changed["position"][:, 1:] = float("nan")
+            changed["rotation"][:, 1:] = float("nan")
+            for baseline, actual in zip(model(batch), model(changed), strict=True):
+                torch.testing.assert_close(actual, baseline, atol=0, rtol=0)
+
+            changed["h24"] = batch["h24"].clone()
+            changed["h24"][:, 3] += 3
+            times, position, rotation = model.landmarks(batch)
+            _, edited_position, edited_rotation = model.landmarks(changed)
+            untouched = [i for i in range(17) if i != 4]
+            torch.testing.assert_close(edited_position[:, untouched], position[:, untouched], atol=0, rtol=0)
+            torch.testing.assert_close(edited_rotation[:, untouched], rotation[:, untouched], atol=0, rtol=0)
+            self.assertFalse(torch.equal(edited_position[:, 4], position[:, 4]))
+            torch.testing.assert_close(times[0], torch.arange(17) * 1.25)
+            torch.testing.assert_close(rotation.transpose(-1, -2) @ rotation,
+                                       torch.eye(3).expand_as(rotation), atol=1e-6, rtol=0)
+            with torch.no_grad():
+                for parameter in model.parameters():
+                    parameter.zero_()
+            positions, rotations = model(batch)
+            torch.testing.assert_close(positions, batch["position"][:, :1].expand_as(positions))
+            torch.testing.assert_close(rotations, batch["rotation"][:, :1].expand_as(rotations))
+
     def test_conditional_edits_affect_only_the_selected_subtree(self):
         batch = fake_cache()
         model = ParentDelta([8, 8, 8])

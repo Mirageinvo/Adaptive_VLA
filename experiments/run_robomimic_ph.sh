@@ -3,7 +3,7 @@
 set -euo pipefail
 cd "$(dirname "${BASH_SOURCE[0]}")/.."
 task=${1:?tool_hang, lift or transport}
-stage=${2:?mini, prepare, codec, codec20, codec40, bar, bar24, bar-budget, bar-tail, heads, exits or confirm}
+stage=${2:?mini, prepare, codec, codec20, codec40, bar, bar24, bar-budget, bar-tail, bar-transport-pilot, heads, exits or confirm}
 root=${3:?experiment directory}
 arm=${4:-both}
 can=data/robomimic/can_ph_v15
@@ -98,6 +98,84 @@ bar() {
     --action-hidden-size "${BAR_WIDTH:-1024}" --accumulate 4 --val-windows 160 --seed "$seed" --lr "$lr" \
     --eval-every 2000 --checkpoint-every 4000 --checkpoint-sr-count 32 --sr-seed-start "$dev_seeds" \
     --steps "$((target-initial))" --out "$folder" "${extra[@]}" "$@"
+}
+transport_bar_pilot() {
+  if [[ $task != transport ]]; then
+    echo "The exploratory BAR pilot is defined for Transport" >&2
+    return 2
+  fi
+  local codec_run=$root/codec_20000/diagnostic_step_020000
+  local prefix=$root/codec20k_prefix_valid.json out=$root/bar_exploratory_padded_4k
+  local fitcheck=${BAR_FITCHECK:-reports/robomimic/can_ph_v15/bar_fitcheck/fitcheck.json}
+  local vlm=${VLM_SNAPSHOT:-$can/a100_vlm}
+  local reference=${VLM_REFERENCE:-$can/bar_uniform_a100_300k.EF7wAq/preserved/step_008000/train.json}
+  local path
+  for path in "$fitcheck" "$reference" "$vlm/config.json"; do
+    if [[ ! -s $path ]]; then
+      echo "Missing Transport BAR input: $path" >&2
+      return 2
+    fi
+  done
+  mkdir -p "$out"
+  exec 9>"$out/.pilot.lock"
+  flock -n 9
+  "$py" - "$codec_run" "$prefix" "$out/plan.json" "$fitcheck" "$reference" <<'PY'
+import json
+import os
+from pathlib import Path
+import sys
+
+from robomimic_can_bar_train import approved_codec
+from robomimic_can_replay import sha256, write_json
+from robomimic_tasks import TASKS
+
+codec_run, prefix, output, fitcheck, reference = map(Path, sys.argv[1:])
+source = TASKS["transport"].source_sha256
+replay = codec_run / "replay_valid.json"
+fit, _, weights, replay_validation = approved_codec(codec_run, replay, source, min_retained=3)
+audit = json.loads(prefix.read_bytes())
+if (fit["codec"]["step"] != 20000 or audit["status"] != "completed"
+        or audit["diagnostic"] != "transport_prefix_segments" or audit["reference"] != "continuous_raw"
+        or audit["split"] != "valid" or audit["source_sha256"] != source
+        or audit["selection"] != fit["validation"] or [row["demo"] for row in audit["episodes"]] != fit["validation"]
+        or audit["codec"]["train_report_sha256"] != fit["codec"]["train_report_sha256"]
+        or audit["weights_sha256"] != weights):
+    raise SystemExit("The pilot requires the completed prefix validation for the exact Transport 20k codec")
+paired = audit["summary"]["8"]
+raw, decoded = (paired["variants"][mode] for mode in ("raw", "decoded"))
+if (paired["planned_endpoints"] <= 0
+        or raw["exact_state_endpoints"] != paired["planned_endpoints"]
+        or decoded["endpoints"] != paired["planned_endpoints"]
+        or decoded["grasp_lost"] != 0 or decoded["reference_stable_grasps"] <= 0):
+    raise SystemExit("The prefix validation does not establish the audited eight-command replay result")
+plan = dict(role="exploratory_closed_loop", task="transport", codec_step=20000, codec_weights_sha256=weights,
+            full_replay_sha256=sha256(replay), prefix_validation_sha256=sha256(prefix),
+            fitcheck_sha256=sha256(fitcheck), vlm_reference_sha256=sha256(reference),
+            mujoco_gl=os.environ["MUJOCO_GL"],
+            standard_codec_minimum_retained_successes=14, pilot_codec_replay=replay_validation,
+            include_tail_windows=True, seed=101, action_hidden_size=1024, accumulation=4, lr=1e-4,
+            checkpoints=[2000, 4000], dev_seed_start=65000, dev_count=32)
+if output.exists() and json.loads(output.read_bytes()) != plan:
+    raise SystemExit(f"{output}: existing pilot uses a different protocol")
+if not output.exists():
+    write_json(output, plan)
+PY
+  local common=(--task transport --device "$dev" --codec-run "$codec_run"
+    --min-codec-retained-successes 3 --base-fitcheck "$fitcheck" --vlm-snapshot "$vlm"
+    --vlm-reference "$reference" --action-hidden-size 1024 --accumulate 4 --seed 101
+    --lr 1e-4 --include-tail-windows)
+  if ! status "$out/smoke/train.json"; then
+    call robomimic_can_bar_train "${common[@]}" --steps 4 --eval-every 4 --val-windows 4 --out "$out/smoke"
+  fi
+  if ! status "$out/smoke_replay.json"; then
+    call robomimic_can_bar_eval --run "$out/smoke" --device "$dev" --seed-start "$dev_seeds" \
+      --count 1 --max-steps 16 --out "$out/smoke_replay.json"
+  fi
+  if ! status "$out/train.json"; then
+    call robomimic_can_bar_train "${common[@]}" --steps 4000 --val-windows 160 \
+      --eval-every 2000 --checkpoint-every 2000 --checkpoint-sr-count 32 \
+      --sr-seed-start "$dev_seeds" --out "$out"
+  fi
 }
 admitted_bar() {
   "$py" -c 'import hashlib,json,sys
@@ -262,6 +340,7 @@ case "$stage" in
     bar 16000 "$previous" "${BAR_LR_CONTINUE:-3e-5}" "$root/bar_16k" ;;
   bar24)
     bar 24000 "$bar_checkpoint" "${BAR_LR_CONTINUE:-3e-5}" "$root/bar_24k" ;;
+  bar-transport-pilot) transport_bar_pilot ;;
   bar-budget)
     admitted_bar
     target=$(matched_bar_step)

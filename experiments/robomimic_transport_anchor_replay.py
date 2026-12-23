@@ -16,8 +16,44 @@ from robomimic_tasks import TASKS, task_paths
 
 
 PERIODS = (8, 16, 32)
-CARRY_DISTANCE_M = .02
 TASK = TASKS["transport"]
+CARRY_DISTANCE_M = .02
+
+
+class TransportProgress:
+    """Record the first observed Transport milestones without changing the rollout."""
+
+    def __init__(self, sim):
+        self.sim = sim
+        self.phases = dict(trash=None, payload=None, payload_grasp=None, payload_carry=None,
+                           payload_grasp_by_arm=[None, None])
+        self.grasp_position = None
+
+    def step(self, index):
+        group = self.sim.transport
+        self.observe(index, group.payload_pos,
+                     [self.sim._check_grasp(robot.gripper, group.payload) for robot in self.sim.robots],
+                     trash=group.trash_in_trash_bin, payload=group.payload_in_target_bin)
+
+    def observe(self, index, position, grasp, *, trash, payload):
+        for event, reached in (("trash", trash), ("payload", payload)):
+            if reached and self.phases[event] is None:
+                self.phases[event] = index
+        first_grasps = self.phases["payload_grasp_by_arm"]
+        for arm, held in enumerate(grasp):
+            if held and first_grasps[arm] is None:
+                first_grasps[arm] = index
+        if not any(grasp):
+            self.grasp_position = None
+            return False
+        if self.grasp_position is None:
+            self.grasp_position = position.copy()
+            if self.phases["payload_grasp"] is None:
+                self.phases["payload_grasp"] = index
+        carrying = bool(np.linalg.norm(position - self.grasp_position) >= CARRY_DISTANCE_M)
+        if carrying and self.phases["payload_carry"] is None:
+            self.phases["payload_carry"] = index
+        return carrying
 
 
 def segment_plan(state_count):
@@ -66,8 +102,7 @@ def restore_by_prefix(env, initial, initial_state, prefix, expected_start):
 
 
 def rollout(env, commands, start, reference, *, trace_phases=False, capture=None):
-    phases = dict(trash=None, payload=None, payload_grasp=None, payload_carry=None, payload_grasp_by_arm=[None, None])
-    grasp_position = None
+    progress = TransportProgress(env.env) if trace_phases else None
     results = {}
     for step, command in enumerate(commands, start + 1):
         _, _, done, _ = env.step(command.copy())
@@ -75,30 +110,14 @@ def rollout(env, commands, start, reference, *, trace_phases=False, capture=None
             actual = snapshot(env.env)
         if step in reference:
             results[step] = differences(actual, reference[step])
-        if trace_phases:
-            for event in ("trash", "payload"):
-                if phases[event] is None and actual[event]:
-                    phases[event] = step
-            for arm, held in enumerate(actual["grasp"]):
-                if held and phases["payload_grasp_by_arm"][arm] is None:
-                    phases["payload_grasp_by_arm"][arm] = step
-            carrying = False
-            if any(actual["grasp"]):
-                if grasp_position is None:
-                    grasp_position = actual["pos"]
-                    if phases["payload_grasp"] is None:
-                        phases["payload_grasp"] = step
-                carrying = bool(np.linalg.norm(actual["pos"] - grasp_position) >= CARRY_DISTANCE_M)
-                if phases["payload_carry"] is None and carrying:
-                    phases["payload_carry"] = step
-            else:
-                grasp_position = None
-            actual["carrying"] = carrying
+        if progress is not None:
+            actual["carrying"] = progress.observe(step, actual["pos"], actual["grasp"],
+                                                  trash=actual["trash"], payload=actual["payload"])
         if capture is not None:
             capture[step] = actual
         if done:
             break
-    return results, phases
+    return results, progress.phases if progress is not None else None
 
 
 def analyze_demo(meta, initial, states, raw, decoded, seed, *, replay_prefix=False):

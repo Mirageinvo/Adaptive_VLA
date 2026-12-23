@@ -11,6 +11,20 @@ SO3 = k28_geometry.build(torch)
 HORIZON = 20
 
 
+def interpolate_pose_landmarks(grid, positions, rotations):
+    if not torch.isfinite(grid).all() or (grid.diff(dim=1) <= 0).any():
+        raise ValueError("The pose landmarks are not ordered")
+    times = torch.arange(1, HORIZON + 1, device=positions.device, dtype=positions.dtype)
+    times = times[None].expand(len(positions), -1).contiguous()
+    right = torch.searchsorted(grid.contiguous(), times).clamp(1, grid.shape[1] - 1)
+    left = right - 1
+    rows = torch.arange(len(positions), device=positions.device)[:, None]
+    left_time, right_time = grid[rows, left], grid[rows, right]
+    alpha = ((times - left_time) / (right_time - left_time)).clamp(0, 1)
+    return SO3["interp"](positions[rows, left], rotations[rows, left],
+                         positions[rows, right], rotations[rows, right], alpha)
+
+
 def limited_prefix(shift):
     """Batched K-32 limit in normalized pre-tanh units, one scale per example."""
     prefix = shift[:, :N8].float()
@@ -115,14 +129,7 @@ class PoseProbe(nn.Module):
         grid = torch.stack([times[i] for i in ordered], dim=1).contiguous()
         p = torch.stack([positions[i] for i in ordered], dim=1)
         r = torch.stack([rotations[i] for i in ordered], dim=1)
-        if not torch.isfinite(grid).all() or (grid.diff(dim=1) <= 0).any():
-            raise ValueError("The pose landmarks are not ordered")
-        t = torch.arange(1, 21, device=p.device, dtype=p.dtype)[None].expand(len(p), -1).contiguous()
-        right = torch.searchsorted(grid, t).clamp(1, 16)
-        left = right - 1
-        b = torch.arange(len(p), device=p.device)[:, None]
-        alpha = ((t - grid[b, left]) / (grid[b, right] - grid[b, left])).clamp(0, 1)
-        return SO3["interp"](p[b, left], r[b, left], p[b, right], r[b, right], alpha)
+        return interpolate_pose_landmarks(grid, p, r)
 
 
 def pose_errors(prediction, batch):
@@ -177,11 +184,11 @@ def paired_pose_errors(nested, direct, demos, *, draws=2000):
                 grouped_unit="demonstration", results=results)
 
 
-def fit_probe(train, valid, *, steps, device, seed, nested=None):
+def fit_probe(train, valid, *, steps, device, seed, nested=None, pose_model=PoseProbe):
     torch.manual_seed(seed)
     rng = np.random.default_rng(seed)
     widths = [train[f"h{d}"].shape[-1] for d in (8, 16, 24)]
-    model = (ParentDelta(widths) if nested is None else PoseProbe(widths)).to(device)
+    model = (ParentDelta(widths) if nested is None else pose_model(widths)).to(device)
     opt = torch.optim.AdamW(model.parameters(), lr=3e-4)
     initial = probe_scores(model, valid, device, nested=nested)
     history = {"0": initial}
