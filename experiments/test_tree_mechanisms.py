@@ -104,6 +104,84 @@ class FollowUp(unittest.TestCase):
             torch.testing.assert_close(positions, batch["position"][:, :1].expand_as(positions))
             torch.testing.assert_close(rotations, batch["rotation"][:, :1].expand_as(rotations))
 
+    def test_native_flat_binds_cache_and_checkpoint_to_requested_policy_seed(self):
+        from unittest.mock import patch
+        from tree_mechanisms_native_flat_pose import check_cached_seed
+        from tree_mechanisms_pose_controls import load_flat
+
+        check_cached_seed({"source": {"seed": 102}}, 102)
+        check_cached_seed({"source": {"seed": 102}, "expected_policy_seed": 102}, 102)
+        for record, expected in (({"source": {"seed": 101}, "expected_policy_seed": 102}, 102),
+                                 ({"source": {"seed": 102}, "expected_policy_seed": 101}, 102)):
+            with self.assertRaisesRegex(ValueError, "not bound to policy seed"):
+                check_cached_seed(record, expected)
+        with patch("tree_mechanisms_pose_controls.read"), patch("tree_mechanisms_pose_controls.freeze_arm",
+                                                                return_value={"seed": 101}):
+            with self.assertRaisesRegex(ValueError, "Expected Flat policy seed 102"):
+                load_flat(Path("run"), "cpu", Path("data"), {}, expected_policy_seed=102)
+
+    def test_square_local_residual_preserves_inputs_and_matches_global_at_gate_one(self):
+        from k32_operator import CLIP, RMS_CAP
+        from square_selfroll_operator import LocalGate, LocalResidual
+
+        latent = torch.zeros(2, 20, 6)
+        base = torch.cat((latent, torch.ones(2, 20, 1)), dim=-1)
+        hidden = torch.randn(2, 16, 20, 7)
+        weights = torch.randn(2, 20, 16).softmax(dim=-1)
+        valid = torch.arange(8)[None] < torch.tensor([[8], [3]])
+        operator = LocalResidual(7)
+        initial = operator(base, latent, hidden, weights, valid)
+        torch.testing.assert_close(initial, base, atol=0, rtol=0)
+        initial[..., :6].sum().backward()
+        gradient = operator.projection.weight.grad
+        self.assertTrue(torch.isfinite(gradient).all())
+        self.assertGreater(gradient.norm().item(), 0)
+        with torch.no_grad():
+            operator.projection.weight[:, 0] = 1.
+            global_edit = operator(base, latent, hidden, weights, valid)
+            one = torch.ones(2, 1, 16)
+            leaf_edit = operator(base, latent, hidden, weights, valid, gates=one)
+            off = operator(base, latent, hidden, weights, valid, gates=torch.zeros_like(one))
+            torch.testing.assert_close(off, base, atol=0, rtol=0)
+            torch.testing.assert_close(leaf_edit, global_edit, atol=0, rtol=0)
+            torch.testing.assert_close(leaf_edit[..., 6], base[..., 6], atol=0, rtol=0)
+            torch.testing.assert_close(leaf_edit[1, 3:], base[1, 3:], atol=0, rtol=0)
+            for row, mask in zip(leaf_edit[:, :8, :6], valid, strict=True):
+                self.assertLessEqual(row[mask].abs().max().item(), CLIP + 1e-7)
+                self.assertAlmostEqual(row[mask].square().mean().sqrt().item(), RMS_CAP, places=6)
+            gates = [LocalGate(7, mode) for mode in ("scalar", "time", "leaf", "branch")]
+            self.assertEqual(len({sum(p.numel() for p in gate.parameters()) for gate in gates}), 1)
+            branch = gates[-1](hidden, weights, valid).unflatten(-1, (4, 4))
+            torch.testing.assert_close(branch, branch[..., :1].expand_as(branch))
+
+    def test_square_selfroll_parity_checks_the_real_readout_path(self):
+        from robomimic_actions import simulator_actions
+        from robomimic_bar_fitcheck import POSITION_OFFSET
+        from square_selfroll_parity import ParityPlans, checked_readout
+
+        model = fake_square()
+        inputs = k26_model.fake_batch(torch, B=1, pad=0)
+        state = np.zeros((1, 8), dtype=np.float32)
+
+        @torch.inference_mode()
+        def plan(batch, observation):
+            output = model(batch, POSITION_OFFSET, k21_model.state11(observation), exit_depth=24)
+            grip = torch.where(output["grip_logit"].gt(0), 1., -1.)
+            actions = torch.cat((output["arm"], grip[..., None]), dim=-1)
+            return simulator_actions(actions[0].numpy())
+
+        baseline = plan(inputs, state)
+        policy = SimpleNamespace(model=model, device=torch.device("cpu"), dtype=torch.float32,
+                                 plan_chunk=plan, start_episode=lambda: None)
+        parity = ParityPlans(policy)
+        policy.start_episode()
+        self.assertEqual(policy.plan_chunk(inputs, state).tobytes(), baseline.tobytes())
+        self.assertIsNotNone(policy.first_plan_sha256)
+        changed = baseline.copy()
+        changed[0, 6] *= -1
+        with self.assertRaisesRegex(ValueError, "captured readout differs"):
+            checked_readout(parity.policy, inputs, state, changed)
+
     def test_conditional_edits_affect_only_the_selected_subtree(self):
         batch = fake_cache()
         model = ParentDelta([8, 8, 8])

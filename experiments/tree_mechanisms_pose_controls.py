@@ -89,10 +89,12 @@ def check_flat_budget(manifest, parent, reference):
         raise ValueError("Expected joint Flat exits with the registered Square training budget and windows")
 
 
-def load_flat(run, device, dataset, reference):
+def load_flat(run, device, dataset, reference, *, expected_policy_seed=None):
     path = run / "train.json"
     manifest = read(path)
     entry = freeze_arm(path, 24)
+    if expected_policy_seed is not None and entry["seed"] != expected_policy_seed:
+        raise ValueError(f"Expected Flat policy seed {expected_policy_seed}, got {entry['seed']}")
     parent_path, parent = linked_parent(path, manifest, "source", "source")
     bar_path, _ = linked_parent(parent_path, parent, "base_run", "base")
     check_flat_budget(manifest, parent, reference)

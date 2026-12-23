@@ -58,13 +58,15 @@ class NativeFlatPose(nn.Module):
 
 def extract(args, plan, reference_cache, reference_hash):
     reference = read(reference_cache)["contract"]["source"]
-    policy, windows, source = load_flat(args.run, args.device, Path(plan["dataset"]), reference)
+    policy, windows, source = load_flat(args.run, args.device, Path(plan["dataset"]), reference,
+                                        expected_policy_seed=args.expected_policy_seed)
     manifest = args.out / "cache_manifest.json"
     with lock_output(manifest):
         if manifest.is_file():
             prior = read(manifest)
             if prior["source"] != source or prior["reference_cache_sha256"] != reference_hash:
                 raise ValueError("The existing Native Flat cache uses different inputs")
+            check_cached_seed(prior, args.expected_policy_seed)
             for split in ("train", "valid"):
                 load_cache(manifest, split)
             return
@@ -79,21 +81,29 @@ def extract(args, plan, reference_cache, reference_hash):
             save_trace(shard, {key: features[key] for key in keys})
             shards[split] = dict(path=shard.name, sha256=sha256(shard), count=count)
         freeze_json(manifest, dict(status="completed", source=source, reference_cache_sha256=reference_hash,
+                                   expected_policy_seed=args.expected_policy_seed,
                                    runner_sha256=sha256(Path(__file__)), shards=shards))
+
+
+def check_cached_seed(cache, expected):
+    actual = cache["source"]["seed"]
+    if actual != expected or cache.get("expected_policy_seed", actual) != expected:
+        raise ValueError(f"Native Flat cache is not bound to policy seed {expected} (checkpoint seed {actual})")
 
 
 def fit(args, plan, reference_hash):
     cache = read(args.cache)
     if cache["status"] != "completed" or cache["reference_cache_sha256"] != reference_hash:
         raise ValueError("Native Flat extraction does not match the reference window cache")
+    check_cached_seed(cache, args.expected_policy_seed)
     train, valid = (load_cache(args.cache, split) for split in ("train", "valid"))
     if (len(train["demo"]), len(valid["demo"])) != (512, 160):
         raise ValueError("Expected the registered 512+160-window Square pose bank")
 
     result = args.out / "native_flat_pose.json"
     contract = dict(source=cache["source"], cache_sha256=sha256(args.cache), plan_sha256=sha256(args.plan),
-                    seed=plan["seed"], updates=plan["probe_updates"], runner_sha256=sha256(Path(__file__)),
-                    device=args.device)
+                    expected_policy_seed=args.expected_policy_seed, seed=plan["seed"],
+                    updates=plan["probe_updates"], runner_sha256=sha256(Path(__file__)), device=args.device)
     with lock_output(result):
         if result.exists():
             previous = read(result)
@@ -131,6 +141,8 @@ def main():
     parser.add_argument("--plan", required=True, type=Path)
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--device", required=True)
+    parser.add_argument("--expected-policy-seed", type=int, required=True,
+                        help="Flat checkpoint seed, separate from the pose-probe training seed")
     parser.add_argument("--run", type=Path)
     parser.add_argument("--cache", type=Path)
     args = parser.parse_args()
