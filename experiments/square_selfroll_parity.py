@@ -21,7 +21,7 @@ from tree_mechanisms_cache import capture
 
 
 def checked_readout(policy, inputs, state, commands):
-    captured = capture(policy, inputs, state)
+    captured = capture(policy, inputs, state[None])
     arm = captured["dense_arm"]
     grip = captured["dense_y"][..., 6:].gt(0)
     packed = torch.cat((arm, torch.where(grip, 1., -1.)), dim=-1)

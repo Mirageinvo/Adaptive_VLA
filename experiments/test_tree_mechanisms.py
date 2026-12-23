@@ -225,11 +225,11 @@ class FollowUp(unittest.TestCase):
 
         model = fake_square()
         inputs = k26_model.fake_batch(torch, B=1, pad=0)
-        state = np.zeros((1, 8), dtype=np.float32)
+        state = np.zeros(8, dtype=np.float32)
 
         @torch.inference_mode()
         def plan(batch, observation):
-            output = model(batch, POSITION_OFFSET, k21_model.state11(observation), exit_depth=24)
+            output = model(batch, POSITION_OFFSET, k21_model.state11(observation[None]), exit_depth=24)
             grip = torch.where(output["grip_logit"].gt(0), 1., -1.)
             actions = torch.cat((output["arm"], grip[..., None]), dim=-1)
             return simulator_actions(actions[0].numpy())
