@@ -154,6 +154,36 @@ class FollowUp(unittest.TestCase):
             self.assertEqual(result[scope]["mean_delta"], [1., 1.])
             self.assertEqual(result[scope]["ci95"], [[1., 1.], [1., 1.]])
 
+    def test_tree_multilayer_rejects_flat_cache_from_different_training_windows(self):
+        from robomimic_can_replay import sha256, write_json
+        from tree_mechanisms_tree_multilayer_pose import check_flat_cache
+
+        training = dict(demo=np.array(["demo_1", "demo_2"]), start=np.array([4, 7]),
+                        position=np.zeros((2, 21, 3)), rotation=np.zeros((2, 21, 3, 3)))
+        windows = {"train": training, "valid": {**training, "demo": np.array(["demo_3", "demo_4"])}}
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            cache = root / "cache_manifest.json"
+            shards = {}
+            source = dict(seed=101)
+            for split, data in windows.items():
+                path = root / f"{split}.npz"
+                np.savez(path, **data)
+                shards[split] = dict(path=path.name, sha256=sha256(path))
+            manifest = dict(status="completed", source=source, reference_cache_sha256="reference", shards=shards)
+            write_json(cache, manifest)
+            contract = dict(source=source, expected_policy_seed=101, cache_sha256=sha256(cache))
+            check_flat_cache(cache, contract, "reference", windows)
+            with self.assertRaisesRegex(ValueError, "registered pose bank"):
+                check_flat_cache(cache, contract, "different-reference", windows)
+            path = root / "train.npz"
+            np.savez(path, **{**training, "start": np.array([5, 7])})
+            shards["train"]["sha256"] = sha256(path)
+            write_json(cache, manifest)
+            contract["cache_sha256"] = sha256(cache)
+            with self.assertRaisesRegex(ValueError, "train: start differs from the frozen pose bank"):
+                check_flat_cache(cache, contract, "reference", windows)
+
     def test_square_local_residual_preserves_inputs_and_matches_global_at_gate_one(self):
         from k32_operator import CLIP, RMS_CAP
         from square_selfroll_operator import LocalGate, LocalResidual

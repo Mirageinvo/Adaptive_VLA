@@ -41,6 +41,12 @@ def check_source(source, reference, seed):
         raise ValueError("Tree checkpoint seed, BAR or Square training bank differs from the registered source")
 
 
+def check_window_identity(actual, reference, label):
+    for key in POSE_DATA:
+        if actual[key].dtype != reference[key].dtype or not np.array_equal(actual[key], reference[key]):
+            raise ValueError(f"{label}: {key} differs from the frozen pose bank")
+
+
 def extract(args, plan, cache, cache_sha):
     dataset = Path(plan["dataset"])
     reference = read(cache)["contract"]["source"]
@@ -98,10 +104,13 @@ def fit(args, plan, reference_cache, reference_sha):
                     or previous["model"]["sha256"] != sha256(weights) or previous["forecasts_sha256"] != sha256(forecasts)):
                 raise ValueError("Existing Tree Multilayer result differs from its contract")
             return
-        freeze_json(args.out / "fit_plan.json", contract)
         train, valid = (load_cache(cache, split) for split in ("train", "valid"))
         if (len(train["demo"]), len(valid["demo"])) != (512, 160) or any(not data["valid"].all() for data in (train, valid)):
             raise ValueError("Expected the full, unpadded Square pose bank")
+        if cache_sha != reference_sha:
+            for split, data in (("train", train), ("valid", valid)):
+                check_window_identity(data, load_cache(reference_cache, split), f"{cache} {split}")
+        freeze_json(args.out / "fit_plan.json", contract)
         model, history = fit_probe(train, valid, steps=plan["probe_updates"], device=args.device,
                                    seed=plan["seed"], nested=False, pose_model=TreeMultilayerPose)
         torch.save({name: value.detach().cpu() for name, value in model.state_dict().items()}, weights)
@@ -116,25 +125,41 @@ def fit(args, plan, reference_cache, reference_sha):
         freeze_json(report, dict(status="completed", contract=contract, model=details, forecasts_sha256=sha256(forecasts)))
 
 
-def forecast_bank(reports, plan_sha, reference_sha, *, tree):
+def check_flat_cache(path, contract, reference_sha, reference_windows):
+    if sha256(path) != contract["cache_sha256"]:
+        raise ValueError(f"{path}: feature cache differs from the Native Flat fit")
+    cache = read(path)
+    if (cache["status"] != "completed" or cache["source"] != contract["source"]
+            or cache["reference_cache_sha256"] != reference_sha
+            or cache.get("expected_policy_seed", cache["source"]["seed"]) != contract["expected_policy_seed"]):
+        raise ValueError(f"{path}: Native Flat was not fit on the registered pose bank and policy seed")
+    for split, reference in reference_windows.items():
+        check_window_identity(load_cache(path, split), reference, f"{path} {split}")
+
+
+def forecast_bank(reports, plan_sha, reference_sha, reference_windows, *, flat_caches=None):
     result = {}
-    for path in reports:
+    tree = flat_caches is None
+    architecture = "k34_parents_attn24_exits" if tree else "k34_flat_attn24_exits"
+    for i, path in enumerate(reports):
         report = read(path)
         contract = report["contract"]
         seed = contract["expected_policy_seed"]
         forecast = path.parent / "forecasts.npz"
         if (report["status"] != "completed" or contract["plan_sha256"] != plan_sha
-                or contract["source"]["seed"] != seed or seed in result
+                or contract["source"]["seed"] != seed or contract["source"]["mode"] != architecture or seed in result
                 or report["forecasts_sha256"] != sha256(forecast)):
             raise ValueError(f"Invalid pose fit or duplicate policy seed: {path}")
         if tree and (contract["bank_sha256"] != reference_sha or contract["time_grid"] != "uniform_leaf_endpoints"):
             raise ValueError(f"Unmatched Tree time grid or reference bank: {path}")
+        if not tree:
+            check_flat_cache(flat_caches[i], contract, reference_sha, reference_windows)
         model = report["model"] if tree else report["models"]["multilayer"]
         with np.load(forecast, allow_pickle=False) as data:
-            identity = {key: data[key] for key in POSE_DATA}
+            check_window_identity(data, reference_windows["valid"], str(forecast))
             errors = data["multilayer_errors"]
         budget = (model["parameters"], model["linear_macs_per_plan"], contract["updates"], contract["seed"])
-        result[seed] = (identity, errors, budget, sha256(path))
+        result[seed] = (errors, budget, sha256(path))
     if set(result) != {101, 102}:
         raise ValueError("The paired comparison requires seeds 101 and 102")
     return result
@@ -163,26 +188,28 @@ def paired_multilayer(tree, flat, demos, *, draws=20_000):
     return result
 
 
-def compare(args, reference_sha):
+def compare(args, reference_cache, reference_sha):
     plan_sha = sha256(args.plan)
-    tree = forecast_bank(args.tree_fit, plan_sha, reference_sha, tree=True)
-    flat = forecast_bank(args.flat_fit, plan_sha, reference_sha, tree=False)
-    identity = tree[101][0]
+    reference_windows = {}
+    for split in ("train", "valid"):
+        data = load_cache(reference_cache, split)
+        reference_windows[split] = {key: data[key] for key in POSE_DATA}
+    flat_caches = args.flat_cache or [path.parent.parent / "features" / "cache_manifest.json" for path in args.flat_fit]
+    tree = forecast_bank(args.tree_fit, plan_sha, reference_sha, reference_windows)
+    flat = forecast_bank(args.flat_fit, plan_sha, reference_sha, reference_windows, flat_caches=flat_caches)
     for seed in (101, 102):
-        if tree[seed][2] != flat[seed][2]:
+        if tree[seed][1] != flat[seed][1]:
             raise ValueError(f"Seed {seed} uses different readout or training budgets")
-        for bank in (tree, flat):
-            for key in POSE_DATA:
-                np.testing.assert_array_equal(identity[key], bank[seed][0][key])
-    if len(identity["demo"]) != 160:
+    demos = reference_windows["valid"]["demo"]
+    if len(demos) != 160:
         raise ValueError("Expected 160 matched validation windows")
-    a, b = (np.stack([bank[seed][1] for seed in (101, 102)]) for bank in (tree, flat))
-    results = paired_multilayer(a, b, identity["demo"])
+    a, b = (np.stack([bank[seed][0] for seed in (101, 102)]) for bank in (tree, flat))
+    results = paired_multilayer(a, b, demos)
     with lock_output(args.out):
-        freeze_json(args.out, dict(status="completed", plan_sha256=plan_sha, seeds=[101, 102],
+        freeze_json(args.out, dict(status="completed", plan_sha256=plan_sha, bank_sha256=reference_sha, seeds=[101, 102],
                                    contrast="Tree Multilayer minus Native Flat Multilayer", units=["mm", "degrees"],
                                    bootstrap=dict(draws=20_000, seed=42, paired_unit="demonstration", shared_across_seeds=True),
-                                   fits_sha256={str(seed): {"tree": tree[seed][3], "flat": flat[seed][3]}
+                                   fits_sha256={str(seed): {"tree": tree[seed][2], "flat": flat[seed][2]}
                                                 for seed in (101, 102)}, results=results))
 
 
@@ -196,6 +223,8 @@ def main():
     parser.add_argument("--cache", type=Path)
     parser.add_argument("--tree-fit", type=Path, nargs=2)
     parser.add_argument("--flat-fit", type=Path, nargs=2)
+    parser.add_argument("--flat-cache", type=Path, nargs=2,
+                        help="Feature manifests in --flat-fit order (defaults to the sibling features directories)")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
     if args.stage in ("extract", "fit") and args.expected_policy_seed is None:
@@ -216,7 +245,7 @@ def main():
     elif args.stage == "fit":
         fit(args, plan, cache, cache_sha)
     else:
-        compare(args, cache_sha)
+        compare(args, cache, cache_sha)
 
 
 if __name__ == "__main__":
