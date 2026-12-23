@@ -120,6 +120,40 @@ class FollowUp(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "Expected Flat policy seed 102"):
                 load_flat(Path("run"), "cpu", Path("data"), {}, expected_policy_seed=102)
 
+    def test_tree_multilayer_uses_leaf_ancestors_on_the_native_flat_grid(self):
+        from tree_mechanisms_native_flat_pose import NativeFlatPose
+        from tree_mechanisms_tree_multilayer_pose import TreeMultilayerPose
+
+        tree = TreeMultilayerPose((8, 8, 8))
+        flat = NativeFlatPose((8, 8, 8), multilayer=True)
+        flat.load_state_dict(tree.state_dict(), strict=True)
+        batch = fake_cache()
+        expanded = dict(batch, h8=batch["h8"][:, [0, 0, 0, 0, 1, 1, 1, 1, 2, 2, 2, 2, 3, 3, 3, 3]],
+                        h16=batch["h16"][:, [0, 0, 1, 1, 2, 2, 3, 3, 4, 4, 5, 5, 6, 6, 7, 7]])
+        for observed, expected in zip(tree.landmarks(batch), flat.landmarks(expanded), strict=True):
+            torch.testing.assert_close(observed, expected, rtol=0, atol=0)
+        times, position, _ = tree.landmarks(batch)
+        torch.testing.assert_close(times[0], torch.arange(17) * 1.25)
+        edited = dict(batch, h16=batch["h16"].clone())
+        edited["h16"][:, 2] += 2
+        _, changed, _ = tree.landmarks(edited)
+        unchanged = [i for i in range(17) if i not in (5, 6)]
+        torch.testing.assert_close(position[:, unchanged], changed[:, unchanged], rtol=0, atol=0)
+        self.assertFalse(torch.equal(position[:, 5:7], changed[:, 5:7]))
+        with self.assertRaisesRegex(ValueError, "8 Tree nodes"):
+            tree.landmarks(dict(batch, h16=expanded["h16"]))
+
+    def test_tree_multilayer_comparison_averages_paired_seed_effects(self):
+        from tree_mechanisms_tree_multilayer_pose import paired_multilayer
+
+        flat = np.broadcast_to(np.arange(20)[None, :, None, None], (2, 20, 20, 2)).copy()
+        tree = flat + np.array([3, -1])[:, None, None, None]
+        result = paired_multilayer(tree, flat, np.arange(20), draws=32)
+        for scope in ("first8", "full"):
+            self.assertEqual(result[scope]["delta_by_seed"], [[3., 3.], [-1., -1.]])
+            self.assertEqual(result[scope]["mean_delta"], [1., 1.])
+            self.assertEqual(result[scope]["ci95"], [[1., 1.], [1., 1.]])
+
     def test_square_local_residual_preserves_inputs_and_matches_global_at_gate_one(self):
         from k32_operator import CLIP, RMS_CAP
         from square_selfroll_operator import LocalGate, LocalResidual
