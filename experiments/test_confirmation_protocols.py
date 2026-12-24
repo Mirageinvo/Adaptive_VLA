@@ -204,6 +204,7 @@ class ConfirmationProtocols(unittest.TestCase):
         self.assertEqual(timing_result_path(root, 1, False), root / "latency_seed1.json")
         self.assertEqual(timing_result_path(root, 0, True), root / "latency_seed0_exclusive.json")
         self.assertEqual(timing_result_path(root, 1, True), root / "latency_seed1_exclusive.json")
+        self.assertEqual(timing_result_path(root, 0, False, shared_gpu=True), root / "latency_seed0_shared.json")
 
     def test_square_resumes_partial_rollout_with_original_geometry_bytes(self):
         with TemporaryDirectory() as folder:

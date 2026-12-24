@@ -4,7 +4,7 @@ from pathlib import Path
 from robomimic_can_replay import sha256, write_json
 from robomimic_measurements import episodes, start_keys, verify_rollout_contract
 from smolvla_prepare import read
-from tree_ablation_statistics import CONTRASTS, PRIMARY, bootstrap, write_table
+from tree_ablation_statistics import CONTRASTS, PRIMARY, SQUARE_MAIN_EFFECTS, bootstrap, write_table
 
 
 def entries(mapping):
@@ -76,7 +76,10 @@ def analyze(blocks, output, *, profiles=(), timings=()):
             continue
         main_depth = 6 if suite == "smolvla" else 24
         primary = PRIMARY[suite] if depth == main_depth and (suite == "square" or bank["split"] == "reserve") else ()
-        b, m, tasks = bootstrap(outcomes, task, CONTRASTS[suite], primary)
+        contrasts = CONTRASTS[suite]
+        if suite == "square":
+            contrasts = {**contrasts, **SQUARE_MAIN_EFFECTS}
+        b, m, tasks = bootstrap(outcomes, task, contrasts, primary)
         tag = dict(suite=suite, bank=bank_path.stem, depth=depth,
                    bank_split=bank["split"] if suite == "smolvla" else "square_confirm",
                    role="primary_bank" if primary else "exploratory")
@@ -90,6 +93,8 @@ def analyze(blocks, output, *, profiles=(), timings=()):
     write_table(output / "paired_mean.csv", all_means)
     write_table(output / "task_breakdown.csv", all_tasks)
     write_table(output / "square_interaction.csv", [row for row in all_means if row["contrast"] == "interaction"])
+    write_table(output / "square_factorial.csv", [row for row in all_means if row["suite"] == "square"
+                and row["contrast"] in ("parent_main", "interval_main", "interaction")])
     write_table(output / "policy_sr.csv", policies)
     costs = resources(profiles, timings, output)
     figures(policies, all_means, costs, output / "figures")

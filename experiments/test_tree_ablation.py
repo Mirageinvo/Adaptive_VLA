@@ -26,12 +26,60 @@ from tree_ablation_jobs import Job, command_artifacts, command_job, complete, re
 from tree_ablation_manifest import freeze_json
 from tree_ablation_measurements import import_measurements
 from tree_ablation_reserve import qpos_matches
-from tree_ablation_smolvla import audit_reserve
+from tree_ablation_smolvla import audit_reserve, paired_rows
 from tree_ablation_square import freeze_weights, recipe_matches, verify_aa
-from tree_ablation_statistics import CONTRASTS, bootstrap
+from tree_ablation_statistics import CONTRASTS, SQUARE_MAIN_EFFECTS, bootstrap
 
 
 class TreeAblationTests(unittest.TestCase):
+    def test_smolvla_pairing_supports_json_camera_hash_lists(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            policy = {"weights": "test"}
+            rows = [dict(task_id=i, init_id=0, raw_init_sha256=str(i), env_seed=i, state_sha256=str(i),
+                         proprio_sha256="p", rgb_sha256=["camera-a", "camera-b"], success=True)
+                    for i in range(10)]
+            plan = dict(policy=policy, split="confirm", smoke=False, environment={})
+            anchor, output = root / "reference.json", root / "result.json"
+            write(anchor, dict(status="completed", plan=plan, episodes=rows))
+            plan = dict(plan, reference_report_sha256=sha(anchor))
+            selection = dict(split="confirm", anchor=policy, dev_states=[],
+                             confirm_states=[(row["task_id"], row["state_sha256"]) for row in rows])
+            write(output, dict(status="completed", plan=plan, episodes=rows))
+            self.assertEqual(paired_rows(output, policy, selection, anchor), rows)
+            rows[0]["rgb_sha256"].reverse()
+            write(output, dict(status="completed", plan=plan, episodes=rows))
+            with self.assertRaisesRegex(ValueError, "weights and starts"):
+                paired_rows(output, policy, selection, anchor)
+
+    def test_cu_requires_its_own_smoke_on_the_training_host(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            artifact = root / "report.json"
+            write(artifact, dict(status="completed"))
+            rows = queue()
+            expected = tuple(SQUARE)
+            complete(root, rows, Job("SQ_SMOKE_101", "S00", expected), [artifact])
+            with self.assertRaisesRegex(ValueError, "SQ_SMOKE_101/CU"):
+                require_dependencies(root, rows, Job("CU_101_K26"))
+            complete(root, rows, Job("SQ_SMOKE_101", "CU", expected), [artifact])
+            require_dependencies(root, rows, Job("CU_101_K26"))
+            with self.assertRaisesRegex(ValueError, "SQ_SMOKE_101"):
+                require_dependencies(root, rows, Job("S10_101_K34"))
+            artifact.unlink()
+            with self.assertRaisesRegex(ValueError, "SQ_SMOKE_101/CU"):
+                require_dependencies(root, rows, Job("CU_101_K26"))
+
+    def test_factorial_effects_average_seeds_within_start(self):
+        arms = {"S00": [1, 1], "S10": [0, 1], "S01": [1, 0], "S11": [0, 0]}
+        outcomes = {(arm, seed): (v if seed == 101 else v[::-1])
+                    for seed in (101, 102) for arm, v in arms.items()}
+        contrasts = {**SQUARE_MAIN_EFFECTS, "interaction": CONTRASTS["square"]["interaction"]}
+        _, means, _ = bootstrap(outcomes, [0, 0], contrasts, samples=128)
+        self.assertEqual({row["contrast"]: row["delta_pp"] for row in means},
+                         {"parent_main": 50., "interval_main": 50., "interaction": 0.})
+        self.assertTrue(all(row["degenerate_bootstrap"] for row in means))
+
     def test_square_renderer_change_requires_a_separate_sensor_bank(self):
         from tree_ablation_square import renderer_contract, require_renderer
 

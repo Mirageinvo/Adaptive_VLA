@@ -19,6 +19,10 @@ if [[ ${EXCLUSIVE_TIMING_REPEAT:-0} == 1 && -n $idle_pid ]]; then
     echo 'An exclusive repeat requires a GPU with no other CUDA contexts' >&2
     exit 2
 fi
+if [[ ${SHARED_TIMING:-0} == 1 && ( ${EXCLUSIVE_TIMING_REPEAT:-0} == 1 || -n $idle_pid ) ]]; then
+    echo 'Shared timing cannot use exclusive or idle-PID admission' >&2
+    exit 2
+fi
 test -s "$out/plan.json"
 test -s "$out/summary.json"
 
@@ -36,6 +40,9 @@ if [[ -n $idle_pid ]]; then
 fi
 if [[ ${EXCLUSIVE_TIMING_REPEAT:-0} == 1 ]]; then
     args+=(--exclusive-repeat)
+fi
+if [[ ${SHARED_TIMING:-0} == 1 ]]; then
+    args+=(--shared-gpu)
 fi
 
 docker exec -w "$archive" -e PYTHONDONTWRITEBYTECODE=1 \

@@ -17,6 +17,7 @@ def main():
     p.add_argument("--device", default="cuda:1")
     p.add_argument("--timing-seed", type=int, choices=(0, 1), default=0)
     p.add_argument("--exclusive-repeat", action="store_true")
+    p.add_argument("--shared-gpu", action="store_true")
     p.add_argument("--allow-idle-pid", type=int)
     p.add_argument("--idle-profiler-log", type=Path)
     args = p.parse_args()
@@ -33,6 +34,8 @@ def main():
     argv.extend(["--timing-seed", str(args.timing_seed)])
     if args.exclusive_repeat:
         argv.append("--exclusive-repeat")
+    if args.shared_gpu:
+        argv.append("--shared-gpu")
     if args.allow_idle_pid is not None:
         argv.extend(["--allow-idle-pid", str(args.allow_idle_pid)])
     if args.idle_profiler_log is not None:

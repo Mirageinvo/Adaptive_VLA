@@ -5,6 +5,7 @@ import hashlib
 import json
 import subprocess
 import sys
+from datetime import datetime, timezone
 from functools import lru_cache
 from itertools import combinations
 from pathlib import Path
@@ -51,7 +52,9 @@ def require(check, message):
         raise ValueError(message)
 
 
-def timing_result_path(root, seed, exclusive_repeat):
+def timing_result_path(root, seed, exclusive_repeat, *, shared_gpu=False):
+    if shared_gpu:
+        return root / f"latency_seed{seed}_shared.json"
     if exclusive_repeat:
         return root / f"latency_seed{seed}_exclusive.json"
     return root / ("latency.json" if seed == SEEDS[0] else f"latency_seed{seed}.json")
@@ -244,7 +247,7 @@ def analyze(plan, plan_path, root):
     print(json.dumps(result, indent=2))
 
 
-def latency(plan, plan_path, result_path, device, seed, idle_context=None):
+def latency(plan, plan_path, result_path, device, seed, idle_context=None, *, shared_gpu=False):
     import torch
 
     import k15h_protocol
@@ -264,13 +267,18 @@ def latency(plan, plan_path, result_path, device, seed, idle_context=None):
     def processes(expected):
         active = subprocess.check_output(["nvidia-smi", "-i", uuid, "--query-compute-apps=pid,process_name",
                                           "--format=csv,noheader"], text=True).strip().splitlines()
+        if shared_gpu:
+            utilization = subprocess.check_output(["nvidia-smi", "-i", uuid, "--query-gpu=utilization.gpu,memory.used",
+                                                    "--format=csv,noheader,nounits"], text=True).strip().split(",")
+            return dict(timestamp_utc=datetime.now(timezone.utc).isoformat(), processes=active,
+                        gpu_utilization_pct=utilization[0].strip(), gpu_memory_used_mib=utilization[1].strip())
         if idle_context:
             idle_context.check_processes(active, expected)
         else:
             check_process_list(active, expected)
         return active
 
-    processes(0)
+    initial_audit = processes(0)
     torch.cuda.set_device(dev)
     gpu = torch.cuda.get_device_properties(dev)
     cuda_uuid = getattr(gpu, "uuid", None)
@@ -286,6 +294,8 @@ def latency(plan, plan_path, result_path, device, seed, idle_context=None):
     bar = k21_data.load_bar(dev, data["prep_report"]["bar_pin"])
     scale = np.asarray(k15h_protocol.harness_scale(), dtype=np.float32)
     audits = [processes(1)]
+    if shared_gpu:
+        audits.insert(0, initial_audit)
 
     @torch.no_grad()
     def sample(depth, indices):
@@ -337,6 +347,8 @@ def latency(plan, plan_path, result_path, device, seed, idle_context=None):
               for k, v in raw.items()}
     audits.append(processes(1))
     condition = dict(idle_context=idle_context.report()) if idle_context else {}
+    if shared_gpu:
+        condition["gpu_access"] = "shared"
     write_json(result_path, dict(plan_sha1=digest(plan_path), timing_runner_sha1=digest(__file__),
                                  gpu=gpu.name, uuid=uuid, torch=torch.__version__,
                                  source_weight_sha1=spec["ckpt_sha1"], seed=seed, rows=rows.ravel().tolist(),
@@ -353,6 +365,7 @@ def main():
     p.add_argument("--device", default="cuda:1")
     p.add_argument("--timing-seed", type=int, choices=SEEDS, help="Training seed to benchmark, default 0")
     p.add_argument("--exclusive-repeat", action="store_true", help="Save a separate timing on a GPU with no other CUDA contexts")
+    p.add_argument("--shared-gpu", action="store_true", help="Record workload snapshots and use a separate timing report")
     p.add_argument("--allow-idle-pid", type=int, help="Audit and allow this idle resident CUDA context for timing")
     p.add_argument("--idle-profiler-log", type=Path, help="Live nvidia-smi pmon log collected on the GPU host")
     p.add_argument("--label")
@@ -367,6 +380,8 @@ def main():
         p.error("--timing-seed is only available for latency")
     if args.exclusive_repeat and (args.stage != "latency" or args.allow_idle_pid is not None):
         p.error("--exclusive-repeat requires latency with an exclusive GPU")
+    if args.shared_gpu and (args.stage != "latency" or args.exclusive_repeat or args.allow_idle_pid is not None):
+        p.error("--shared-gpu requires latency without exclusive or idle-PID admission")
     root = args.out.resolve()
     plan_path = root / "plan.json"
     if args.stage == "freeze":
@@ -386,9 +401,9 @@ def main():
     elif args.stage == "latency":
         index = int(args.device.removeprefix("cuda:"))
         seed = SEEDS[0] if args.timing_seed is None else args.timing_seed
-        result_path = timing_result_path(root, seed, args.exclusive_repeat)
+        result_path = timing_result_path(root, seed, args.exclusive_repeat, shared_gpu=args.shared_gpu)
         with lock_output(result_path), monitor_idle_context(index, args.allow_idle_pid, args.idle_profiler_log) as idle:
-            latency(plan, plan_path, result_path, args.device, seed, idle)
+            latency(plan, plan_path, result_path, args.device, seed, idle, shared_gpu=args.shared_gpu)
     else:
         run(plan, plan_path, root, args.device, args.stage == "smoke")
 

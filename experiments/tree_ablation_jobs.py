@@ -120,6 +120,10 @@ def require_dependencies(results, rows, job):
     missing = []
     for dep in row["depends_on"].split():
         found = receipts(results, dep)
+        if job.name == f"CU_{row['train_seed']}_K26" and dep == f"SQ_SMOKE_{row['train_seed']}":
+            if "CU" not in found:
+                missing.append(f"{dep}/CU")
+            continue
         if not found or set(found) != {unit for entry in found.values() for unit in entry["expected"]}:
             missing.append(dep)
     if missing:

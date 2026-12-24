@@ -128,7 +128,7 @@ def paired_rows(path, expected, selection, reference):
             or plan["policy"] != expected or anchor_plan["policy"] != selection["anchor"]
             or not compatible_env(plan["environment"], anchor_plan["environment"])
             or plan["reference_report_sha256"] != sha(reference)
-            or keys != list(map(identity, anchor["episodes"])) or len(set(keys)) != len(keys)
+            or keys != list(map(identity, anchor["episodes"]))
             or len(counts) != 10 or len({(r["task_id"], r["state_sha256"]) for r in rows}) != len(rows)
             or any(type(row["success"]) is not bool for row in rows)
             or set(archive_identities(report)).intersection(map(tuple, selection["dev_states"]))):

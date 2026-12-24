@@ -20,7 +20,7 @@ from tree_ablation_square import require_renderer, verify_aa
 from tree_mechanisms_cache import capture
 
 
-def checked_readout(policy, inputs, state, commands):
+def checked_readout(policy, inputs, state, commands, *, all_levels=False):
     captured = capture(policy, inputs, state[None])
     arm = captured["dense_arm"]
     grip = captured["dense_y"][..., 6:].gt(0)
@@ -28,8 +28,11 @@ def checked_readout(policy, inputs, state, commands):
     observed = simulator_actions(packed[0].cpu().numpy())
     if observed.shape != commands.shape or observed.dtype != commands.dtype or observed.tobytes() != commands.tobytes():
         raise ValueError("K-53 captured readout differs from the executed K-34 plan")
-    return dict(base=torch.as_tensor(commands, device=arm.device)[None], latent=captured["dense_y"][..., :6],
-                hidden=captured["leaf_hidden"], weights=captured["w24"], intervals=captured["iv24"])
+    result = dict(base=torch.as_tensor(commands, device=arm.device)[None], latent=captured["dense_y"][..., :6],
+                  hidden=captured["leaf_hidden"], weights=captured["w24"], intervals=captured["iv24"])
+    if all_levels:
+        result.update({f"w{depth}": captured[f"w{depth}"] for depth in (8, 16, 24)})
+    return result
 
 
 class ParityPlans:

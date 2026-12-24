@@ -15,6 +15,10 @@ CONTRASTS = {
                "interaction": {"S00": 1, "S10": -1, "S01": -1, "S11": 1}},
 }
 PRIMARY = {"smolvla": ("T-R", "T-J4"), "square": ("S00-S10", "CL-CU")}
+SQUARE_MAIN_EFFECTS = {
+    "parent_main": {"S00": .5, "S10": -.5, "S01": .5, "S11": -.5},
+    "interval_main": {"S00": .5, "S10": .5, "S01": -.5, "S11": -.5},
+}
 
 
 def bootstrap(outcomes, tasks, contrasts, primary=(), *, samples=20_000):

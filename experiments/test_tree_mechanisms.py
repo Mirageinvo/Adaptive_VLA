@@ -362,6 +362,53 @@ class FollowUp(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "episode archive is invalid"):
                 validate_prefix(report, contract, [row], out, 256)
 
+    def test_square_ppo_pilot_resumes_and_honors_physical_budget(self):
+        from types import SimpleNamespace
+        from unittest.mock import patch
+
+        import run_square_residual_ppo as runner
+        import torch
+        from smolvla_prepare import read
+
+        args = SimpleNamespace(mode="hierarchical", seed=101, budget=34)
+        policy = SimpleNamespace(device=torch.device("cpu"), center=[0., 0.])
+        train = [{"seed": n} for n in range(8)]
+        evaluation = [{"seed": 80}, {"seed": 81}]
+        baseline = {"evaluation": [dict(seed=80, success=False), dict(seed=81, success=True)]}
+
+        def play(_policy, _factory, row, limit, actor, mode, generator, *, train=False):
+            steps, success = limit, row["seed"] % 2 == (1 if train else 0)
+            episode = dict(seed=row["seed"], success=success, steps=steps, done=False)
+            context = torch.zeros((1, 2 + 8 * 7))
+            profile = torch.ones((1, 8, 3)) / 3
+            with torch.no_grad():
+                dist, value = actor(context, profile)
+                sample = dist.mean + torch.randn(dist.mean.shape, generator=generator)
+                trajectory = [(context[0], profile[0], sample[0], dist.log_prob(sample)[0], value[0])]
+            return episode, trajectory
+
+        def interrupted(*args, **kwargs):
+            if args[2]["seed"] == 4:
+                raise RuntimeError("interrupted between updates")
+            return play(*args, **kwargs)
+
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            out, resume = root / "pilot.json", root / "resume.pt"
+            common = (args, policy, None, train, evaluation, 8, {"test": 1}, baseline, out, resume)
+            with patch.object(runner, "play", side_effect=interrupted):
+                with self.assertRaisesRegex(RuntimeError, "interrupted"):
+                    runner.train_and_evaluate(*common)
+            self.assertEqual(read(out)["physical_steps"], 32)
+            with patch.object(runner, "play", side_effect=play) as replay:
+                runner.train_and_evaluate(*common)
+            self.assertEqual([call.args[2]["seed"] for call in replay.call_args_list], [4, 80, 81])
+            final = read(out)
+            self.assertEqual(final["status"], "completed")
+            self.assertEqual(final["physical_steps"], 34)
+            self.assertTrue(final["episodes"][-1]["budget_truncated"])
+            self.assertEqual(final["paired"], {"wins": 1, "losses": 1, "baseline_successes": 1})
+
     def test_square_ppo_controls_share_capacity_and_action_limits(self):
         from k32_operator import CLIP, RMS_CAP
         from square_residual_ppo import ResidualActorCritic, clipped_loss, correction_profiles, edited_plan
