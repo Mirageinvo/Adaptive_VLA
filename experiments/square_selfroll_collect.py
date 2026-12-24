@@ -1,0 +1,198 @@
+"""Collect matched Square KEEP, placebo and four edited continuations for K-53."""
+import argparse
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+from robomimic_can_bar_eval import observation_fingerprint, seeded_bank
+from robomimic_can_bc_eval import seeded_scene
+from robomimic_can_replay import lock_output, sha256, write_json
+from robomimic_measurements import freeze_arm, start_keys
+from robomimic_square_aa_trace import save_trace
+from robomimic_square_tree_exits import load_trained
+from robomimic_tasks import camera_keys, proprio_keys
+from smolvla_prepare import array_hash, digest, read
+from square_selfroll_operator import CLIP, N8, bounded_prefix
+from square_selfroll_parity import checked_readout
+from tree_ablation_square import require_renderer
+
+
+BRANCHES = ("placebo", "edit0", "edit1", "edit2", "edit3")
+CAMERAS, PROPRIO = camera_keys("square"), proprio_keys("square")
+
+
+def edit_plan(features, seed, fork, branch):
+    base, weights = features["base"], features["weights"][:, :N8]
+    valid = torch.ones_like(weights[:, :, 0], dtype=torch.bool)
+    shift = torch.zeros_like(base[:, :N8, :6])
+    if branch != "placebo":
+        index = BRANCHES.index(branch) - 1
+        rng = np.random.default_rng([seed, fork, index // 2])
+        direction = rng.normal(size=6)
+        direction *= (1 if index % 2 == 0 else -1) / np.linalg.norm(direction)
+        leaf = int(weights[0].sum(dim=0).argmax())
+        shift = CLIP * weights[:, :, leaf, None] * base.new_tensor(direction)
+    return bounded_prefix(base, shift, valid)[0].cpu().numpy()
+
+
+def bank_prefix(bank, exclusions, count):
+    rows = bank["rows"]
+    if len(rows) != 256:
+        raise ValueError("K-53 requires a frozen pool of 256 physical starts")
+    for key in ("seed", "state_sha256"):
+        values = {row[key] for row in rows}
+        if len(values) != len(rows) or any(values & {row[key] for row in old["rows"]} for old in exclusions):
+            raise ValueError(f"K-53 pool repeats {key} within or across banks")
+    return rows[:count]
+
+
+def state_identity(env, obs):
+    physics = np.ascontiguousarray(env.get_state()["states"], dtype="<f8")
+    return dict(physics=array_hash(physics), **observation_fingerprint(obs, CAMERAS, PROPRIO))
+
+
+@torch.inference_mode()
+def rollout(policy, make_env, row, horizon, fork, *, anchor=None, branch=None):
+    actions, identity, evidence = [], None, None
+    with seeded_scene(make_env, row["seed"]) as (env, obs, initial):
+        if initial != row["state_sha256"] or any(
+            value != row[key] for key, value in observation_fingerprint(obs, CAMERAS, PROPRIO).items()
+        ):
+            raise ValueError(f"{row['seed']}: physical or sensor start differs from the frozen bank")
+        policy.start_episode()
+        if anchor is not None:
+            for action in anchor["actions"][:fork]:
+                obs, _, done, _ = env.step(action)
+                if done or env.is_success()["task"]:
+                    raise ValueError(f"{row['seed']}: common prefix ended before the fork")
+                actions.append(action.copy())
+            policy.step = fork
+        for step in range(len(actions), horizon):
+            if step == fork:
+                identity = state_identity(env, obs)
+                if anchor is not None and identity != anchor["fork_identity"]:
+                    raise ValueError(f"{row['seed']}: reconstructed prefix differs at the fork")
+                plan_chunk = policy.plan_chunk
+
+                def forked_plan(inputs, state):
+                    nonlocal evidence
+                    command = plan_chunk(inputs, state)
+                    features = checked_readout(policy, inputs, state, command)
+                    evidence = {name: value[0].cpu().numpy() for name, value in features.items()}
+                    evidence.update(state=state.copy())
+                    if anchor is None:
+                        return command
+                    if array_hash(command) != array_hash(anchor["evidence"]["base"]):
+                        raise ValueError(f"{row['seed']}: common fork produced a different base plan")
+                    return edit_plan(features, row["seed"], fork, branch)
+
+                with patch.object(policy, "plan_chunk", forked_plan):
+                    action = policy(ob=obs)
+            else:
+                action = policy(ob=obs)
+            actions.append(action.copy())
+            obs, _, done, _ = env.step(action)
+            success = bool(env.is_success()["task"])
+            if success or done:
+                break
+    return dict(success=success, actions=np.stack(actions), evidence=evidence, fork_identity=identity)
+
+
+def collect_scene(policy, make_env, row, horizon, fork, path):
+    keep = rollout(policy, make_env, row, horizon, fork)
+    arrays = {"keep_actions": keep["actions"]}
+    result = dict(seed=row["seed"], state_sha256=row["state_sha256"], keep=keep["success"],
+                  eligible=keep["evidence"] is not None, branches={})
+    if result["eligible"]:
+        arrays.update(keep["evidence"])
+        arrays["prefix_actions"] = keep["actions"][:fork]
+        result["fork"] = keep["fork_identity"]
+        for branch in BRANCHES:
+            candidate = rollout(policy, make_env, row, horizon, fork, anchor=keep, branch=branch)
+            actions = candidate["actions"]
+            if branch == "placebo" and (candidate["success"] != keep["success"]
+                                       or array_hash(actions) != array_hash(keep["actions"])):
+                raise ValueError(f"{row['seed']}: placebo changed the reference rollout")
+            arrays[f"{branch}_actions"] = actions
+            result["branches"][branch] = dict(success=candidate["success"], steps=len(actions))
+    save_trace(path, arrays)
+    return dict(result, file=path.name, sha256=sha256(path))
+
+
+def collect(args):
+    from robomimic.utils import env_utils, obs_utils
+
+    bank, aa_bank = read(args.bank), read(args.aa_bank)
+    parity = read(args.parity)
+    audit_path = args.parity.with_name("aa.json")
+    audit = read(audit_path)
+    entry = freeze_arm(args.run / "train.json", 24)
+    if (parity["status"] != "completed" or parity["starts"] != 16 or parity["checked_chunks"] <= 0
+            or parity["aa_sha256"] != sha256(audit_path) or audit["bank_sha256"] != sha256(args.aa_bank)
+            or parity["rollout_sha256"] != sha256(args.parity.with_name("rollouts.json"))
+            or audit["rollout_plan"]["checkpoint_sha256"] != entry["weights_sha256"]
+            or audit["rollout_plan"]["train_sha256"] != entry["train_sha256"]
+            or require_renderer(bank) != require_renderer(aa_bank)):
+        raise ValueError("K-53 requires the verified C01 and the same rollout checkpoint and renderer")
+    exclusions = [aa_bank, *(read(path) for path in args.exclude_bank)]
+    rows = bank_prefix(bank, exclusions, args.count)
+    policy, parent, _ = load_trained(SimpleNamespace(run=args.run, device=args.device, profile="v100"))
+    if (policy.execute != N8 or policy.temporal_ensemble
+            or torch.cuda.get_device_name(policy.device) != audit["rollout_plan"]["gpu"]):
+        raise ValueError("K-53 policy execution or GPU model differs from the C01 contract")
+    _, horizon, versions = seeded_bank(rows[0]["seed"], 1, parent["env_metadata"])
+    if (not 0 < args.fork_step <= horizon - N8 or args.fork_step % N8
+            or (horizon, versions, digest(parent["env_metadata"]))
+            != (bank["horizon"], bank["simulator_versions"], bank["environment_sha256"])):
+        raise ValueError("K-53 requires a full chunk at a registered planning boundary")
+    policy.model.exit_depth = 24
+    obs_utils.initialize_obs_modality_mapping_from_dict({"rgb": list(CAMERAS), "low_dim": list(PROPRIO)})
+
+    def make_env():
+        env = env_utils.create_env_from_metadata(env_meta=parent["env_metadata"], render=False,
+                                                render_offscreen=False, use_image_obs=True)
+        env.postprocess_visual_obs = False
+        return env
+
+    contract = dict(protocol="square_single_chunk_antithetic_v1", policy=entry, bank_sha256=sha256(args.bank),
+                    parity_sha256=sha256(args.parity), excluded_banks=[sha256(path) for path in args.exclude_bank],
+                    runner_sha256=sha256(Path(__file__)), fork_step=args.fork_step, branches=list(BRANCHES),
+                    gpu_uuid=str(torch.cuda.get_device_properties(policy.device).uuid))
+    output = args.out / "rescues.json"
+    with lock_output(output):
+        report = read(output) if output.is_file() else dict(contract=contract, target=args.count, episodes=[])
+        episodes = report["episodes"]
+        if (report["contract"] != contract or report["target"] > args.count
+                or start_keys(episodes, False) != start_keys(rows[:len(episodes)], False)
+                or any(row["sha256"] != sha256(args.out / row["file"]) for row in episodes)):
+            raise ValueError("K-53 collection is not a valid prefix of the requested bank")
+        report.update(status="incomplete", target=args.count)
+        write_json(output, report)
+        for row in rows[len(episodes):]:
+            path = args.out / f"scene_{row['seed']}.npz"
+            episode = collect_scene(policy, make_env, row, horizon, args.fork_step, path)
+            episodes.append(episode)
+            write_json(output, report)
+            print(f"{len(episodes)}/{args.count} seed={row['seed']} KEEP={int(episode['keep'])}", flush=True)
+        report.update(status="completed", eligible=sum(row["eligible"] for row in episodes),
+                      rescued=sum(not row["keep"] and any(row["branches"].get(arm, {}).get("success", False)
+                                                         for arm in BRANCHES[1:]) for row in episodes))
+        write_json(output, report)
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    for name in ("run", "bank", "aa-bank", "parity", "out"):
+        parser.add_argument(f"--{name}", type=Path, required=True)
+    parser.add_argument("--exclude-bank", type=Path, action="append", required=True)
+    parser.add_argument("--device", required=True)
+    parser.add_argument("--count", type=int, choices=(128, 256), default=128)
+    parser.add_argument("--fork-step", type=int, required=True, help="Number of commands before the edited chunk")
+    collect(parser.parse_args())
+
+
+if __name__ == "__main__":
+    main()

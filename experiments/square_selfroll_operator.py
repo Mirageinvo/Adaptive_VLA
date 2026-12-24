@@ -9,6 +9,19 @@ LEAVES = 16
 MOTION = 6
 
 
+def bounded_prefix(base, delta, valid):
+    """Apply a bounded six-axis edit and preserve the gripper and unexecuted tail."""
+    delta = delta.float().clamp(-CLIP, CLIP).masked_fill(~valid[..., None], 0)
+    count = valid.sum(dim=1)[:, None, None].clamp_min(1) * MOTION
+    rms = (delta.square().sum(dim=(1, 2), keepdim=True) / count).clamp_min(RMS_CAP ** 2).sqrt()
+    reference = base[:, :N8, :MOTION]
+    arm = (reference.float() + delta * (RMS_CAP / rms)).clamp(-1., 1.).to(reference.dtype)
+    if not torch.is_grad_enabled():
+        arm = torch.where(delta == 0, reference, arm)
+    grip = base[:, :N8, MOTION:]
+    return torch.cat((torch.cat((arm, grip), dim=-1), base[:, N8:]), dim=1)
+
+
 def prefix_features(hidden, weights, valid):
     """Extract eight executed steps and mask padding before measuring contributions."""
     batch = len(hidden)
@@ -78,13 +91,4 @@ class LocalResidual(nn.Module):
             mixed = torch.einsum("btl,blth->bth", weights, hidden)
             shift = self.projection(torch.cat((mass, mixed), dim=-1))
             z = latent[:, :N8].float()
-            delta = (torch.tanh(z + shift) - torch.tanh(z)).clamp(-CLIP, CLIP)
-            delta = delta.masked_fill(~valid[..., None], 0)
-            count = valid.sum(dim=1)[:, None, None].clamp_min(1) * MOTION
-            rms = (delta.square().sum(dim=(1, 2), keepdim=True) / count).clamp_min(RMS_CAP ** 2).sqrt()
-            reference = base[:, :N8, :MOTION]
-            arm = (reference.float() + delta * (RMS_CAP / rms)).clamp(-1., 1.).to(reference.dtype)
-            if not torch.is_grad_enabled():
-                arm = torch.where(delta == 0, reference, arm)
-            grip = base[:, :N8, MOTION:]
-            return torch.cat((torch.cat((arm, grip), dim=-1), base[:, N8:]), dim=1)
+            return bounded_prefix(base, torch.tanh(z + shift) - torch.tanh(z), valid)

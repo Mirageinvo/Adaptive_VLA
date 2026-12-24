@@ -47,6 +47,15 @@ class IdleContextTests(unittest.TestCase):
             self.assertEqual(audit_timing("test-uuid", None), ["own"])
             exclusive.assert_called_once_with("test-uuid")
 
+    def test_robomimic_shared_gpu_records_multiple_neighbors(self):
+        processes = "2222222, python3, 5240\n1500854, python, 17368\n3333333, python, 432\n"
+        with patch("robomimic_policy_latency.subprocess.check_output", side_effect=[processes, "71, 23040\n"]) as query:
+            result = audit_timing("test-uuid", None, shared_gpu=True)
+        self.assertEqual(result["processes"], processes.splitlines())
+        self.assertEqual(result["gpu_utilization_pct"], "71")
+        self.assertEqual(result["gpu_memory_used_mib"], "23040")
+        self.assertEqual([call.args[0][2] for call in query.call_args_list], ["GPU-test-uuid"] * 2)
+
     def test_profiler_rejects_transient_third_pid_between_process_checks(self):
         with TemporaryDirectory() as folder:
             log = Path(folder) / "pmon.log"

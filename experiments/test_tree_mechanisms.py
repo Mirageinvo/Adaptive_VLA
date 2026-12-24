@@ -246,6 +246,120 @@ class FollowUp(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "captured readout differs"):
             checked_readout(parity.policy, inputs, state, changed)
 
+    def test_square_selfroll_four_edits_share_the_bounded_prefix(self):
+        from square_selfroll_collect import BRANCHES, bank_prefix, edit_plan
+
+        base = torch.zeros(1, 20, 7)
+        base[..., 6] = 1
+        weights = torch.zeros(1, 20, 16)
+        weights[:, :, 3] = 1
+        features = dict(base=base, weights=weights)
+        with torch.inference_mode():
+            plans = [edit_plan(features, 72000, 64, branch) for branch in BRANCHES]
+        self.assertEqual(plans[0].tobytes(), base[0].numpy().tobytes())
+        np.testing.assert_allclose(plans[1][:8, :6], -plans[2][:8, :6], atol=0, rtol=0)
+        np.testing.assert_allclose(plans[3][:8, :6], -plans[4][:8, :6], atol=0, rtol=0)
+        self.assertFalse(np.array_equal(plans[1], plans[3]))
+        for plan in plans:
+            np.testing.assert_array_equal(plan[:, 6], base[0, :, 6].numpy())
+            np.testing.assert_array_equal(plan[8:], base[0, 8:].numpy())
+        rows = [dict(seed=72000 + i, state_sha256=str(i)) for i in range(256)]
+        self.assertEqual(bank_prefix(dict(rows=rows), [], 128), rows[:128])
+        with self.assertRaisesRegex(ValueError, "repeats state_sha256"):
+            bank_prefix(dict(rows=rows), [dict(rows=[dict(seed=70100, state_sha256="0")])], 128)
+
+    def test_square_selfroll_replays_the_fork_and_checks_the_placebo(self):
+        from contextlib import contextmanager
+        from tempfile import TemporaryDirectory
+        from unittest.mock import patch
+
+        from square_selfroll_collect import CAMERAS, PROPRIO, BRANCHES, collect_scene
+        from robomimic_can_bar_eval import observation_fingerprint
+
+        class Environment:
+            def __init__(self):
+                self.position = 0.
+
+            def observation(self):
+                return {key: np.array([self.position]) for key in (*CAMERAS, *PROPRIO)}
+
+            def get_state(self):
+                return {"states": np.array([self.position])}
+
+            def step(self, action):
+                self.position += 1 + float(action[0])
+                return self.observation(), 0., False, {}
+
+            def is_success(self):
+                return {"task": False}
+
+        class Policy:
+            def start_episode(self):
+                self.step = 0
+
+            def plan_chunk(self, _, state):
+                command = np.zeros((20, 7), dtype=np.float32)
+                command[:, 0] = state[0] / 100
+                return command
+
+            def __call__(self, *, ob):
+                if self.step % 8 == 0:
+                    self.plan = self.plan_chunk(None, ob[PROPRIO[0]])
+                action = self.plan[self.step % 8]
+                self.step += 1
+                return action
+
+        @contextmanager
+        def scene(create, seed):
+            env = create()
+            yield env, env.observation(), "original"
+
+        def capture(_, inputs, state, command):
+            weights = torch.zeros(1, 20, 16)
+            weights[:, :, 4] = 1
+            return dict(base=torch.as_tensor(command)[None], weights=weights)
+
+        row = dict(seed=72000, state_sha256="original",
+                   **observation_fingerprint(Environment().observation(), CAMERAS, PROPRIO))
+        with TemporaryDirectory() as tmp, patch("square_selfroll_collect.seeded_scene", side_effect=scene), \
+                patch("square_selfroll_collect.checked_readout", side_effect=capture):
+            path = Path(tmp) / "scene.npz"
+            result = collect_scene(Policy(), Environment, row, 24, 8, path)
+            self.assertEqual(tuple(result["branches"]), BRANCHES)
+            with np.load(path, allow_pickle=False) as data:
+                np.testing.assert_array_equal(data["keep_actions"], data["placebo_actions"])
+                self.assertFalse(np.array_equal(data["keep_actions"][8:16], data["edit0_actions"][8:16]))
+                for branch in BRANCHES:
+                    np.testing.assert_array_equal(data[f"{branch}_actions"][:8], data["prefix_actions"])
+
+    def test_square_ppo_controls_share_capacity_and_action_limits(self):
+        from k32_operator import CLIP, RMS_CAP
+        from square_residual_ppo import ResidualActorCritic, clipped_loss, correction_profiles, edited_plan
+
+        base = torch.zeros(2, 20, 7)
+        base[..., 6] = -1
+        plan = dict(base=base, **{f"w{depth}": torch.rand(2, 20, n) for depth, n in ((8, 4), (16, 8), (24, 16))})
+        valid = torch.arange(8)[None] < torch.tensor([[8], [3]])
+        model = ResidualActorCritic(10)
+        for mode, nodes in (("time", 8), ("leaf", 16), ("hierarchical", 28)):
+            profiles = correction_profiles(plan, mode)
+            self.assertEqual(profiles.shape, (2, 8, nodes))
+            torch.testing.assert_close(profiles.sum(-1), torch.ones(2, 8))
+            distribution, value = model(torch.zeros(2, 10), profiles)
+            sample = 100 * torch.ones(2, nodes, 6)
+            zero = torch.zeros_like(sample)
+            torch.testing.assert_close(edited_plan(base, profiles, zero, valid), base, atol=0, rtol=0)
+            corrected = edited_plan(base, profiles, sample, valid)
+            torch.testing.assert_close(corrected[..., 6], base[..., 6], atol=0, rtol=0)
+            torch.testing.assert_close(corrected[1, 3:], base[1, 3:], atol=0, rtol=0)
+            self.assertLessEqual(corrected[..., :6].abs().max().item(), CLIP + 1e-7)
+            self.assertAlmostEqual(corrected[0, :8, :6].square().mean().sqrt().item(), RMS_CAP, places=6)
+            example = distribution.sample()
+            logp = distribution.log_prob(example).detach()
+            policy, critic = clipped_loss(distribution, value, example, logp, torch.tensor([1., -1.]), torch.ones(2))
+            (policy + critic).backward()
+        self.assertTrue(torch.isfinite(model.actor[-1].weight.grad).all())
+
     def test_conditional_edits_affect_only_the_selected_subtree(self):
         batch = fake_cache()
         model = ParentDelta([8, 8, 8])

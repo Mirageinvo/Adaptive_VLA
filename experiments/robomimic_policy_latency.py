@@ -1,5 +1,7 @@
 """Measure exact BAR, K-26 and K-34 rollout policies on one common observation bank."""
 import argparse
+from datetime import datetime, timezone
+from functools import partial
 from importlib import metadata
 import json
 from pathlib import Path
@@ -19,10 +21,19 @@ from robomimic_tasks import camera_keys, proprio_keys
 from smolvla_latency import audit
 
 
-def audit_timing(uuid, idle_context):
-    if idle_context is None:
+def audit_timing(uuid, idle_context, *, shared_gpu=False):
+    if idle_context is None and not shared_gpu:
         return audit(uuid)
     uuid = "GPU-" + uuid.removeprefix("GPU-")
+    if shared_gpu:
+        processes = subprocess.check_output(
+            ["nvidia-smi", "-i", uuid, "--query-compute-apps=pid,process_name,used_gpu_memory",
+             "--format=csv,noheader,nounits"], text=True).strip().splitlines()
+        utilization, memory = subprocess.check_output(
+            ["nvidia-smi", "-i", uuid, "--query-gpu=utilization.gpu,memory.used",
+             "--format=csv,noheader,nounits"], text=True).strip().split(",")
+        return dict(timestamp_utc=datetime.now(timezone.utc).isoformat(), processes=processes,
+                    gpu_utilization_pct=utilization.strip(), gpu_memory_used_mib=memory.strip())
     rows = subprocess.check_output(["nvidia-smi", "-i", uuid, "--query-compute-apps=pid,process_name",
                                     "--format=csv,noheader"], text=True).strip().splitlines()
     idle_context.check_processes(rows, 1)
@@ -85,6 +96,9 @@ def main(args, idle_context=None):
                              software={key: metadata.version(key) for key in ("torch", "transformers", "peft", "pillow")}),
                   policies={}, samples=[], audits=[], command_probe={},
                   timing_boundary="Preloaded observation to controller command on CPU")
+    if args.shared_gpu:
+        report["gpu_access"] = "shared"
+    timing_audit = partial(audit_timing, str(props.uuid), idle_context, shared_gpu=args.shared_gpu)
     order = np.random.default_rng(args.seed).permutation(list(variants)).tolist()
     rounds = 1 if args.write_reference else args.rounds
     report["setup"]["orders"] = [order[i % len(order):] + order[:i % len(order)] for i in range(rounds)]
@@ -111,7 +125,7 @@ def main(args, idle_context=None):
             if "variant_sha256" in plan:
                 report["policies"][label]["contract"] = policy_contract(plan)
             if not args.write_reference:
-                report["audits"].append(audit_timing(str(props.uuid), idle_context))
+                report["audits"].append(timing_audit())
             with torch.no_grad():
                 if repeat == 1:
                     probe = []
@@ -154,15 +168,15 @@ def main(args, idle_context=None):
                     time_calls(policy, frames[:1])
                     time_calls(policy, frames)
                 for index, (demo, start, frames) in enumerate(bank):
-                    if idle_context is not None and index % 10 == 0:
-                        report["audits"].append(audit_timing(str(props.uuid), idle_context))
+                    if (idle_context is not None or args.shared_gpu) and index % 10 == 0:
+                        report["audits"].append(timing_audit())
                     plan_ms = time_calls(policy, frames[:1])
                     plan_calls = len(policy.chunk_ms)
                     eight_calls_ms = time_calls(policy, frames)
                     report["samples"].append(dict(round=repeat, policy=label, demo=demo, start=start,
                                                    plan_calls=plan_calls, eight_calls=len(policy.chunk_ms),
                                                    plan_ms=plan_ms, eight_calls_ms=eight_calls_ms))
-            report["audits"].append(audit_timing(str(props.uuid), idle_context))
+            report["audits"].append(timing_audit())
             del policy
             torch.cuda.empty_cache()
             write_json(args.out, report)
@@ -191,6 +205,8 @@ if __name__ == "__main__":
     parser.add_argument("--rounds", type=int, default=3)
     parser.add_argument("--warmup", type=int, default=8)
     parser.add_argument("--seed", type=int, default=101)
+    parser.add_argument("--shared-gpu", action="store_true",
+                        help="Time the policy on a shared GPU and record process and utilization snapshots")
     parser.add_argument("--allow-idle-pid", type=int, help="Allow one monitored resident CUDA context during timing")
     parser.add_argument("--idle-profiler-log", type=Path, help="Live host nvidia-smi pmon log for the resident process")
     reference = parser.add_mutually_exclusive_group()
@@ -201,6 +217,8 @@ if __name__ == "__main__":
         parser.error("Expected positive timing parameters")
     if (a.allow_idle_pid is None) != (a.idle_profiler_log is None):
         parser.error("Supply --allow-idle-pid and --idle-profiler-log together")
+    if a.shared_gpu and (a.allow_idle_pid is not None or a.write_reference):
+        parser.error("--shared-gpu is for timing and cannot be combined with idle-PID admission or reference creation")
     index = None
     if a.allow_idle_pid is not None:
         device = torch.device(a.device)
