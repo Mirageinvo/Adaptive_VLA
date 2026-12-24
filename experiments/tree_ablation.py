@@ -265,8 +265,13 @@ def timing_commands(args, conf):
         return [[python, str(CODE / "smolvla_latency.py"), *flags, "--reports", *reports]]
     for label, run, report in series["arms"]:
         flags += ["--arm", label, run, report]
-    if not export and "allow_idle_pid" in series:
-        flags += options(allow_idle_pid=series["allow_idle_pid"], idle_profiler_log=series["idle_profiler_log"])
+    if not export:
+        if series.get("shared_gpu"):
+            if "allow_idle_pid" in series or "idle_profiler_log" in series:
+                raise ValueError("Shared timing and idle-PID admission are separate modes")
+            flags.append("--shared-gpu")
+        elif "allow_idle_pid" in series:
+            flags += options(allow_idle_pid=series["allow_idle_pid"], idle_profiler_log=series["idle_profiler_log"])
     return [[python, str(CODE / "robomimic_policy_latency.py"), *flags]]
 
 

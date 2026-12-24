@@ -1,4 +1,6 @@
 """Square PPO actor, bounded correction spaces and clipped update loss."""
+from math import log1p
+
 import torch
 from torch import nn
 from torch.distributions import Independent, Normal
@@ -23,10 +25,15 @@ class ResidualActorCritic(nn.Module):
         nn.init.zeros_(self.actor[-1].bias)
 
     def forward(self, context, profiles):
+        if context.ndim != 2 or profiles.ndim != 3 or profiles.shape[:2] != (len(context), N8):
+            raise ValueError("Expected one context vector and one executed-step profile per PPO decision")
         hidden = self.encoder(context)
         repeated = hidden[:, None, :].expand(-1, profiles.shape[-1], -1)
         means = self.actor(torch.cat((repeated, profiles.transpose(1, 2)), dim=-1))
-        distribution = Independent(Normal(means, self.log_std.clamp(-5, 1).exp()), 2)
+        active = profiles.ne(0).any(dim=1)[..., None]
+        means = torch.where(active, means, 0.)
+        scale = torch.where(active, self.log_std.clamp(-5, 1).exp(), 1.)
+        distribution = Independent(Normal(means, scale), 2)
         return distribution, self.value(hidden).squeeze(-1)
 
 
@@ -50,22 +57,31 @@ def correction_profiles(plan, mode):
 
 
 def edited_plan(base, profiles, sample, valid):
-    if (profiles.shape[:2] != (len(base), N8)
+    if (base.ndim != 3 or base.shape[1] < N8 or base.shape[-1] != MOTION + 1
+            or profiles.ndim != 3 or profiles.shape[:2] != (len(base), N8)
             or sample.shape != (len(base), profiles.shape[-1], MOTION)
             or valid.shape != (len(base), N8) or valid.dtype != torch.bool):
         raise ValueError("The Square PPO sample does not match the action prefix")
-    shift = CLIP * torch.bmm(profiles, sample.float().tanh())
+    if not all(torch.isfinite(x).all() for x in (base, profiles, sample)):
+        raise ValueError("Nonfinite Square PPO action input")
+    shift = CLIP * torch.bmm(profiles.float(), sample.float().tanh())
     return bounded_prefix(base, shift, valid)
 
 
 def clipped_loss(distribution, value, sample, old_logp, advantage, returns, *, clip=.2):
     """Evaluate the clipped PPO objective on frozen rollout inputs."""
-    logp = distribution.log_prob(sample)
+    if not 0 <= clip < 1 or sample.shape != distribution.batch_shape + distribution.event_shape:
+        raise ValueError("Invalid PPO clipping range or stored sample shape")
+    logp = distribution.log_prob(sample.detach())
     if not value.shape == logp.shape == old_logp.shape == advantage.shape == returns.shape:
         raise ValueError("The PPO batch must contain one log-probability and value per decision")
-    ratio = (logp - old_logp.detach()).exp()
+    log_ratio = logp - old_logp.detach()
     advantage = advantage.detach()
-    policy = -torch.minimum(ratio * advantage, ratio.clamp(1 - clip, 1 + clip) * advantage).mean()
+    if not torch.isfinite(log_ratio).all():
+        raise FloatingPointError("Nonfinite PPO log-ratio")
+    selected = torch.where(advantage >= 0, log_ratio.clamp(max=log1p(clip)),
+                           log_ratio.clamp(min=log1p(-clip)))
+    policy = -(selected.exp() * advantage).mean()
     critic = (value - returns.detach()).square().mean()
     if not torch.isfinite(policy) or not torch.isfinite(critic):
         raise FloatingPointError("Nonfinite PPO loss")

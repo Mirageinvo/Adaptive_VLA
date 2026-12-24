@@ -1,6 +1,7 @@
 """Regression tests for allowing only an explicitly monitored idle GPU context."""
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 import unittest
 from unittest.mock import Mock, patch
 from uuid import UUID
@@ -55,6 +56,21 @@ class IdleContextTests(unittest.TestCase):
         self.assertEqual(result["gpu_utilization_pct"], "71")
         self.assertEqual(result["gpu_memory_used_mib"], "23040")
         self.assertEqual([call.args[0][2] for call in query.call_args_list], ["GPU-test-uuid"] * 2)
+
+    def test_dispatcher_passes_shared_timing_mode_only_for_measurement(self):
+        from tree_ablation import timing_commands
+
+        args = SimpleNamespace(label="lift", stage="measure", out=None, device="cuda:1", suite="square")
+        series = dict(reference="reference.json", out="timing.json", arms=[("bar", "weights", "rollout.json")],
+                      shared_gpu=True)
+        config = dict(square_python="python", timing_series={"lift": series})
+        self.assertIn("--shared-gpu", timing_commands(args, config)[0])
+        args.stage = "export"
+        self.assertNotIn("--shared-gpu", timing_commands(args, config)[0])
+        args.stage = "measure"
+        series["allow_idle_pid"] = 5
+        with self.assertRaisesRegex(ValueError, "separate modes"):
+            timing_commands(args, config)
 
     def test_profiler_rejects_transient_third_pid_between_process_checks(self):
         with TemporaryDirectory() as folder:

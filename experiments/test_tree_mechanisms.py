@@ -288,6 +288,7 @@ class FollowUp(unittest.TestCase):
 
             def step(self, action):
                 self.position += 1 + float(action[0])
+                action[0] = 999
                 return self.observation(), 0., False, {}
 
             def is_success(self):
@@ -332,6 +333,35 @@ class FollowUp(unittest.TestCase):
                 for branch in BRANCHES:
                     np.testing.assert_array_equal(data[f"{branch}_actions"][:8], data["prefix_actions"])
 
+    def test_square_selfroll_rejects_changed_fork_features_and_invalid_resume(self):
+        from robomimic_can_replay import sha256
+        from square_selfroll_collect import check_fork_evidence, validate_prefix
+
+        features = dict(base=np.zeros((20, 7)), weights=np.zeros((20, 16)))
+        check_fork_evidence(features, features)
+        changed = dict(features, weights=features["weights"].copy())
+        changed["weights"][0, 0] = .1
+        with self.assertRaisesRegex(ValueError, "different K-34 readout"):
+            check_fork_evidence(changed, features)
+
+        with TemporaryDirectory() as tmp:
+            out = Path(tmp)
+            archive = out / "scene_72000.npz"
+            archive.write_bytes(b"recorded")
+            row = dict(seed=72000, state_sha256="state")
+            contract = dict(bank="frozen")
+            episode = dict(row, file=archive.name, sha256=sha256(archive), eligible=False, branches={})
+            report = dict(status="incomplete", contract=contract, target=128, episodes=[episode])
+            validate_prefix(report, contract, [row], out, 256)
+            with self.assertRaisesRegex(ValueError, "not a valid prefix"):
+                validate_prefix(dict(report, status="completed"), contract, [row], out, 256)
+            with self.assertRaisesRegex(ValueError, "episode archive is invalid"):
+                validate_prefix(dict(report, episodes=[dict(episode, file="../scene_72000.npz")]),
+                                contract, [row], out, 256)
+            archive.write_bytes(b"modified")
+            with self.assertRaisesRegex(ValueError, "episode archive is invalid"):
+                validate_prefix(report, contract, [row], out, 256)
+
     def test_square_ppo_controls_share_capacity_and_action_limits(self):
         from k32_operator import CLIP, RMS_CAP
         from square_residual_ppo import ResidualActorCritic, clipped_loss, correction_profiles, edited_plan
@@ -359,6 +389,39 @@ class FollowUp(unittest.TestCase):
             policy, critic = clipped_loss(distribution, value, example, logp, torch.tensor([1., -1.]), torch.ones(2))
             (policy + critic).backward()
         self.assertTrue(torch.isfinite(model.actor[-1].weight.grad).all())
+
+    def test_square_ppo_clipping_keeps_saturated_ratio_gradient_finite(self):
+        from torch.distributions import Independent, Normal
+        from square_residual_ppo import clipped_loss
+
+        means = torch.zeros(2, 1, 1, requires_grad=True)
+        distribution = Independent(Normal(means, 1), 2)
+        sample = torch.ones_like(means, requires_grad=True)
+        old = distribution.log_prob(sample).detach() + torch.tensor([-1000., 1000.])
+        policy, critic = clipped_loss(distribution, torch.zeros(2, requires_grad=True), sample, old,
+                                      torch.tensor([1., -1.]), torch.zeros(2))
+        self.assertAlmostEqual(policy.item(), -.2, places=6)
+        (policy + critic).backward()
+        self.assertTrue(torch.isfinite(means.grad).all())
+        self.assertIsNone(sample.grad)
+
+    def test_square_ppo_inactive_nodes_do_not_change_the_policy_ratio(self):
+        from square_residual_ppo import ResidualActorCritic
+
+        model = ResidualActorCritic(2)
+        context = torch.zeros(1, 2)
+        profiles = torch.zeros(1, 8, 2)
+        profiles[:, :, 0] = 1
+        old, _ = model(context, profiles)
+        with torch.no_grad():
+            model.actor[-1].bias.fill_(1)
+            model.log_std.fill_(-1)
+        current, _ = model(context, profiles)
+        sample = torch.ones(1, 2, 6)
+        old_terms = old.base_dist.log_prob(sample)
+        current_terms = current.base_dist.log_prob(sample)
+        torch.testing.assert_close(old_terms[:, 1], current_terms[:, 1], atol=0, rtol=0)
+        self.assertFalse(torch.equal(old_terms[:, 0], current_terms[:, 0]))
 
     def test_conditional_edits_affect_only_the_selected_subtree(self):
         batch = fake_cache()

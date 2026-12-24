@@ -10,7 +10,7 @@ import torch
 from robomimic_can_bar_eval import observation_fingerprint, seeded_bank
 from robomimic_can_bc_eval import seeded_scene
 from robomimic_can_replay import lock_output, sha256, write_json
-from robomimic_measurements import freeze_arm, start_keys
+from robomimic_measurements import episodes, freeze_arm, start_keys, verify_rollout_contract
 from robomimic_square_aa_trace import save_trace
 from robomimic_square_tree_exits import load_trained
 from robomimic_tasks import camera_keys, proprio_keys
@@ -54,6 +54,14 @@ def state_identity(env, obs):
     return dict(physics=array_hash(physics), **observation_fingerprint(obs, CAMERAS, PROPRIO))
 
 
+def check_fork_evidence(actual, expected):
+    if actual.keys() != expected.keys() or any(
+            actual[key].shape != expected[key].shape or actual[key].dtype != expected[key].dtype
+            or array_hash(actual[key]) != array_hash(expected[key]) for key in actual
+    ):
+        raise ValueError("Common fork produced different K-34 readout features")
+
+
 @torch.inference_mode()
 def rollout(policy, make_env, row, horizon, fork, *, anchor=None, branch=None):
     actions, identity, evidence = [], None, None
@@ -65,7 +73,7 @@ def rollout(policy, make_env, row, horizon, fork, *, anchor=None, branch=None):
         policy.start_episode()
         if anchor is not None:
             for action in anchor["actions"][:fork]:
-                obs, _, done, _ = env.step(action)
+                obs, _, done, _ = env.step(action.copy())
                 if done or env.is_success()["task"]:
                     raise ValueError(f"{row['seed']}: common prefix ended before the fork")
                 actions.append(action.copy())
@@ -81,12 +89,11 @@ def rollout(policy, make_env, row, horizon, fork, *, anchor=None, branch=None):
                     nonlocal evidence
                     command = plan_chunk(inputs, state)
                     features = checked_readout(policy, inputs, state, command)
-                    evidence = {name: value[0].cpu().numpy() for name, value in features.items()}
+                    evidence = {name: value[0].cpu().numpy().copy() for name, value in features.items()}
                     evidence.update(state=state.copy())
                     if anchor is None:
                         return command
-                    if array_hash(command) != array_hash(anchor["evidence"]["base"]):
-                        raise ValueError(f"{row['seed']}: common fork produced a different base plan")
+                    check_fork_evidence(evidence, anchor["evidence"])
                     return edit_plan(features, row["seed"], fork, branch)
 
                 with patch.object(policy, "plan_chunk", forked_plan):
@@ -122,26 +129,57 @@ def collect_scene(policy, make_env, row, horizon, fork, path):
     return dict(result, file=path.name, sha256=sha256(path))
 
 
+def verify_c01(parity_path, bank_path, entry, renderer):
+    parity = read(parity_path)
+    audit_path = parity_path.with_name("aa.json")
+    rollout_path = parity_path.with_name("rollouts.json")
+    audit = read(audit_path)
+    aa_bank = read(bank_path)
+    plan, rows = episodes(rollout_path)
+    reference = audit["rollout_plan"]
+    verify_rollout_contract(rollout_path, plan, entry)
+    verify_rollout_contract(audit_path, reference, entry)
+    if (parity["status"] != "completed" or len(rows) != parity["starts"] or len(rows) != audit["count"]
+            or len(rows) != 16 or parity["checked_chunks"] != sum(row["replans"] for row in rows)
+            or parity["checked_chunks"] <= 0 or len(set(audit["run_ids"])) != 2
+            or parity["aa_sha256"] != sha256(audit_path) or plan["aa_sha256"] != parity["aa_sha256"]
+            or audit["bank_sha256"] != sha256(bank_path) or parity["rollout_sha256"] != sha256(rollout_path)
+            or renderer is None or require_renderer(aa_bank) != renderer
+            or any(p.get("study_renderer") != renderer for p in (plan, reference))
+            or any(plan[k] != reference[k] for k in ("gpu", "simulator_versions"))
+            or start_keys(rows, True) != start_keys(aa_bank["rows"][:16], True)):
+        raise ValueError("K-53 requires the verified C01 and the same rollout checkpoint and renderer")
+    return aa_bank, reference
+
+
+def validate_prefix(report, contract, rows, out, count):
+    saved = report["episodes"]
+    target = report["target"]
+    if (report["contract"] != contract or report["status"] not in ("incomplete", "completed")
+            or target not in (128, 256) or target > count or len(saved) > target
+            or (report["status"] == "completed" and len(saved) != target)
+            or start_keys(saved, False) != start_keys(rows[:len(saved)], False)):
+        raise ValueError("K-53 collection is not a valid prefix of the requested bank")
+    for episode in saved:
+        filename = f"scene_{episode['seed']}.npz"
+        expected = set(BRANCHES) if episode["eligible"] else set()
+        path = out / filename
+        if (episode["file"] != filename or set(episode["branches"]) != expected
+                or not path.is_file() or path.is_symlink() or episode["sha256"] != sha256(path)):
+            raise ValueError(f"K-53 episode archive is invalid for seed {episode['seed']}")
+
+
 def collect(args):
     from robomimic.utils import env_utils, obs_utils
 
-    bank, aa_bank = read(args.bank), read(args.aa_bank)
-    parity = read(args.parity)
-    audit_path = args.parity.with_name("aa.json")
-    audit = read(audit_path)
+    bank = read(args.bank)
     entry = freeze_arm(args.run / "train.json", 24)
-    if (parity["status"] != "completed" or parity["starts"] != 16 or parity["checked_chunks"] <= 0
-            or parity["aa_sha256"] != sha256(audit_path) or audit["bank_sha256"] != sha256(args.aa_bank)
-            or parity["rollout_sha256"] != sha256(args.parity.with_name("rollouts.json"))
-            or audit["rollout_plan"]["checkpoint_sha256"] != entry["weights_sha256"]
-            or audit["rollout_plan"]["train_sha256"] != entry["train_sha256"]
-            or require_renderer(bank) != require_renderer(aa_bank)):
-        raise ValueError("K-53 requires the verified C01 and the same rollout checkpoint and renderer")
+    aa_bank, reference = verify_c01(args.parity, args.aa_bank, entry, require_renderer(bank))
     exclusions = [aa_bank, *(read(path) for path in args.exclude_bank)]
     rows = bank_prefix(bank, exclusions, args.count)
     policy, parent, _ = load_trained(SimpleNamespace(run=args.run, device=args.device, profile="v100"))
     if (policy.execute != N8 or policy.temporal_ensemble
-            or torch.cuda.get_device_name(policy.device) != audit["rollout_plan"]["gpu"]):
+            or torch.cuda.get_device_name(policy.device) != reference["gpu"]):
         raise ValueError("K-53 policy execution or GPU model differs from the C01 contract")
     _, horizon, versions = seeded_bank(rows[0]["seed"], 1, parent["env_metadata"])
     if (not 0 < args.fork_step <= horizon - N8 or args.fork_step % N8
@@ -157,18 +195,25 @@ def collect(args):
         env.postprocess_visual_obs = False
         return env
 
+    source = Path(__file__)
+    sources = {name: sha256(source.with_name(name)) for name in (source.name, "square_selfroll_operator.py",
+               "square_selfroll_parity.py", "tree_mechanisms_cache.py", "robomimic_can_bc_eval.py", "k32_operator.py")}
     contract = dict(protocol="square_single_chunk_antithetic_v1", policy=entry, bank_sha256=sha256(args.bank),
                     parity_sha256=sha256(args.parity), excluded_banks=[sha256(path) for path in args.exclude_bank],
-                    runner_sha256=sha256(Path(__file__)), fork_step=args.fork_step, branches=list(BRANCHES),
+                    sources_sha256=sources, fork_step=args.fork_step, branches=list(BRANCHES),
                     gpu_uuid=str(torch.cuda.get_device_properties(policy.device).uuid))
     output = args.out / "rescues.json"
     with lock_output(output):
-        report = read(output) if output.is_file() else dict(contract=contract, target=args.count, episodes=[])
+        if output.is_file():
+            report = read(output)
+            validate_prefix(report, contract, rows, args.out, args.count)
+            if report["status"] == "completed" and report["target"] == args.count:
+                return
+        else:
+            report = dict(contract=contract, target=args.count, episodes=[])
         episodes = report["episodes"]
-        if (report["contract"] != contract or report["target"] > args.count
-                or start_keys(episodes, False) != start_keys(rows[:len(episodes)], False)
-                or any(row["sha256"] != sha256(args.out / row["file"]) for row in episodes)):
-            raise ValueError("K-53 collection is not a valid prefix of the requested bank")
+        report.pop("eligible", None)
+        report.pop("rescued", None)
         report.update(status="incomplete", target=args.count)
         write_json(output, report)
         for row in rows[len(episodes):]:
