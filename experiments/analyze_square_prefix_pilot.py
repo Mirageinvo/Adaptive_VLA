@@ -14,7 +14,7 @@ from tree_ablation_statistics import bootstrap
 def compare(reference, candidate, *, name):
     if len(reference) != len(candidate) or len(reference) not in (1, 2):
         raise ValueError("Use matching inputs for one or two training seeds")
-    outcomes, anchors = {}, None
+    outcomes, anchors, arms = {}, None, {}
     protocol = ("study_bank_sha256", "study_renderer", "gpu", "simulator_versions",
                 "horizon", "execute", "temporal_ensemble", "exit_depth")
     for left, right in zip(reference, candidate, strict=True):
@@ -26,6 +26,23 @@ def compare(reference, candidate, *, name):
         seed = left_plan.get("training_seed")
         if seed not in (101, 102) or seed != right_plan.get("training_seed") or ("reference", seed) in outcomes:
             raise ValueError("Use distinct paired reports for training seeds 101 or 102")
+        schedules = []
+        for label, plan in (("reference", left_plan), ("candidate", right_plan)):
+            trial = plan.get("square_trial")
+            if not isinstance(trial, dict) or not set((
+                "architecture", "policy_mode", "parent_feature", "temporal_geometry", "prefix_pilot",
+                "visual_parent_override", "effective_loss", "training", "batch_schedule_sha256",
+            )).issubset(trial):
+                raise ValueError("Regenerate the rollout with its Square trial contract")
+            schedule = trial["batch_schedule_sha256"]
+            if not isinstance(schedule, str) or len(schedule) != 64 or any(c not in "0123456789abcdef" for c in schedule):
+                raise ValueError("Invalid matchable batch schedule")
+            schedules.append(schedule)
+            variant = {key: value for key, value in trial.items() if key != "batch_schedule_sha256"}
+            if arms.setdefault(label, variant) != variant:
+                raise ValueError(f"Mixed experimental variants in {label}")
+        if schedules[0] != schedules[1] or arms["reference"]["training"] != arms["candidate"]["training"]:
+            raise ValueError("Paired Square variants must share the training budget, dataset and batch schedule")
         left_starts = start_keys(left_rows, True)
         if left_starts != start_keys(right_rows, True) or (anchors is not None and anchors != left_starts):
             raise ValueError("Square comparison requires identical physical and RGB starts")

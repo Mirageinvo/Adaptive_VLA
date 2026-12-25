@@ -120,7 +120,7 @@ def build(torch):
                 raise SystemExit("ранние выходы без attach_exits")
             need = set(EXITS) if all_exits else {d}
             pilot = getattr(self, "prefix_pilot", {})
-            residual24 = pilot.get("residual24", False)
+            residual24 = pilot.get("residual24", False) or pilot.get("gated24", False)
             if residual24 and 24 in need:
                 need.add(16)
             stop = 24 if all_exits else d
@@ -236,7 +236,10 @@ def build(torch):
                     cnt["expand"] += 1
             if hier:
                 out = self._head(24, ha[:, 12:28], iv3, w, cnt)
-                if residual24:
+                if pilot.get("gated24"):
+                    alpha = self.pilot_l24_gate.sigmoid().to(out["arm"].dtype)
+                    out["arm"] = torch.lerp(exits[16]["arm"], out["arm"], alpha)
+                elif residual24:
                     from square_prefix_pilot import residual_arm
                     out["arm"] = residual_arm(exits[16]["arm"], out["y"][..., :6],
                                               self.readout.L, self.readout.U)

@@ -28,32 +28,41 @@ NOISE_BRANCHES = ("placebo", "leaf", "flat_profile", "uniform_time", "permuted_l
 LEGACY_COLLECTOR_SHA256 = "586d3b8492d6e989ff43a14dfc92959e1a8b03d40c6ec03a2cd87e1fb0eedf76"
 
 
-def noise_shifts(features, seed, fork):
-    """Match direction and RMS before actuation on the same frozen policy."""
+def noise_shifts(features, seed, fork, *, candidates=32, diagnostics=None):
+    """Choose a shared feasible direction using command bounds alone."""
     import k21_tree
 
+    if candidates < 1:
+        raise ValueError("Noise controls require at least one direction")
     base = features["base"][:, :N8, :6].float()
     weights = features["weights"][:, :N8].float()
     rng = np.random.default_rng([seed, fork, 53])
-    direction = rng.normal(size=6)
-    direction = base.new_tensor(direction / np.linalg.norm(direction))
+    directions = [rng.normal(size=6)]
     leaf = weights[0, :, weights[0].sum(0).argmax()]
     _, flat_weights = k21_tree.fixed_leaves(torch)
     flat = flat_weights[0, :N8].to(base)
     flat = flat[:, flat.sum(0).argmax()]
-    profiles = dict(leaf=leaf, flat_profile=flat, uniform_time=torch.ones_like(leaf),
-                    permuted_leaf=leaf[rng.permutation(N8).tolist()])
-    unit = {}
-    limit = base.new_tensor(RMS_CAP)
-    for name, profile in profiles.items():
-        shape = profile[None, :, None] * direction
-        shape = shape / shape.square().mean().sqrt().clamp_min(1e-12)
-        absolute = shape.abs()
-        room = torch.where(shape > 0, 1 - base, base + 1).clamp(min=0, max=CLIP)
-        permitted = torch.where(absolute > 0, room / absolute.clamp_min(1e-12), torch.inf)
-        limit = torch.minimum(limit, permitted.min())
-        unit[name] = shape
-    return {name: shape * limit for name, shape in unit.items()}
+    profiles = torch.stack((leaf, flat, torch.ones_like(leaf), leaf[rng.permutation(N8).tolist()]))
+    directions.extend(rng.normal(size=(candidates - 1, 6)))
+    if candidates > 1:
+        # Axis directions also allow movement when some coordinates have no shared headroom.
+        directions.extend(np.eye(6))
+        directions.extend(-np.eye(6))
+    shape = profiles[None, :, :, None] * base.new_tensor(np.asarray(directions))[:, None, None, :]
+    shape = shape / shape.square().mean(dim=(-2, -1), keepdim=True).sqrt().clamp_min(1e-12)
+    absolute = shape.abs()
+    room = torch.where(shape > 0, 1 - base, base + 1).clamp(min=0, max=CLIP)
+    feasible = torch.where(absolute > 0, room / absolute.clamp_min(1e-12), torch.inf)
+    profile_limits = feasible.flatten(2).amin(2)
+    bounds, limiting = profile_limits.min(1)
+    rms = bounds.clamp(max=RMS_CAP)
+    chosen = int(rms.argmax())
+    if diagnostics is not None:
+        diagnostics.update(direction_index=chosen, shared_rms=float(rms[chosen]),
+                           limiting_profile=(NOISE_BRANCHES[1 + int(limiting[chosen])]
+                                             if bounds[chosen] < RMS_CAP else "rms_cap"))
+    return {name: (shape[chosen, index] * rms[chosen])[None]
+            for index, name in enumerate(NOISE_BRANCHES[1:])}
 
 
 def edit_plan(features, seed, fork, branch):
@@ -148,6 +157,12 @@ def collect_scene(policy, make_env, row, horizon, fork, path, *, branches=BRANCH
     result = dict(seed=row["seed"], state_sha256=row["state_sha256"], keep=keep["success"],
                   eligible=keep["evidence"] is not None, branches={})
     if result["eligible"]:
+        if branches == NOISE_BRANCHES:
+            result["noise_dose"] = {}
+            features = {key: torch.as_tensor(keep["evidence"][key])[None] for key in ("base", "weights")}
+            # Log the dose computed on the rollout device to match its tie-breaking.
+            features = {key: value.to(policy.device) for key, value in features.items()}
+            noise_shifts(features, row["seed"], fork, diagnostics=result["noise_dose"])
         arrays.update(keep["evidence"])
         arrays["prefix_actions"] = keep["actions"][:fork]
         result["fork"] = keep["fork_identity"]

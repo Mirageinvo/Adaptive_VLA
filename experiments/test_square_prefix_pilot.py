@@ -101,10 +101,15 @@ class SquarePrefixPilotTests(unittest.TestCase):
         with TemporaryDirectory() as folder:
             left, right = Path(folder) / "base.json", Path(folder) / "pilot.json"
 
-            def report(path, successes, seed=102, rgb="rgb"):
+            def report(path, successes, seed=102, rgb="rgb", weight=None):
                 plan = dict(seeds=[10, 11], study_bank_sha256="bank", study_renderer="osmesa",
                             training_seed=seed, gpu="A100", simulator_versions={}, horizon=400,
                             execute=8, temporal_ensemble=False, exit_depth=24)
+                plan["square_trial"] = dict(
+                    architecture="tree", policy_mode="tree", parent_feature="own", temporal_geometry="uniform",
+                    prefix_pilot=dict(prefix_weight=weight), visual_parent_override=None, effective_loss="base",
+                    training=dict(step=4500), batch_schedule_sha256="a" * 64,
+                )
                 rows = [dict(seed=i, success=x, state_sha256=f"state{i}",
                              rgb_sha256=rgb, proprio_sha256="proprio")
                         for i, x in zip(plan["seeds"], successes)]
@@ -119,3 +124,94 @@ class SquarePrefixPilotTests(unittest.TestCase):
             report(right, [1, 1], rgb="changed")
             with self.assertRaisesRegex(ValueError, "identical physical"):
                 compare([left], [right], name="pilot-base")
+
+            left101, right101 = Path(folder) / "base101.json", Path(folder) / "pilot101.json"
+            report(left101, [0, 1], seed=101)
+            report(right101, [1, 1], seed=101, weight=.7)
+            report(right, [1, 1])
+            with self.assertRaisesRegex(ValueError, "Mixed experimental"):
+                compare([left101, left], [right101, right], name="pilot-base")
+
+    def test_weighted_grip_uses_only_valid_labels(self):
+        target = torch.zeros(1, 20, 7)
+        target[:, 8:, 6] = 1.
+        arm = torch.zeros(1, 20, 6)
+        grip = torch.zeros(1, 20, requires_grad=True)
+        loss, _, bce = pilot.weighted_loss(
+            lambda out, y, mask: k21_model.loss_fn(torch, out, y, mask),
+            dict(arm=arm, grip_logit=grip), target, torch.ones(1, 20, dtype=torch.bool), 8, .7,
+        )
+        torch.testing.assert_close(bce, torch.tensor([np.log(2)], dtype=torch.float32))
+        loss.sum().backward()
+        self.assertEqual(grip.grad[:, :8].abs().sum().item(), 0.)
+        torch.testing.assert_close(grip.grad.sum(), torch.tensor(-.05))
+
+    def test_noise_direction_with_saturated_commands(self):
+        features = dict(base=torch.ones(1, 20, 7), weights=pilot.flat_intervals(k21_tree.build(torch), "cpu")[1])
+        for candidates, positive in ((1, False), (32, True)):
+            log = {}
+            shifts = noise_shifts(features, 88, 120, candidates=candidates, diagnostics=log)
+            self.assertEqual(log["shared_rms"] > 0, positive)
+            for shift in shifts.values():
+                self.assertTrue(torch.all(features["base"][:, :8, :6] + shift <= 1.))
+                self.assertLessEqual(shift.abs().max().item(), .080001)
+
+    def test_prefix_checkpoint_parity_and_leaf_weights(self):
+        from pathlib import Path
+        from tempfile import TemporaryDirectory
+
+        import k26_model
+        import k34_model
+        from robomimic_can_bar_eval import restore_trainable
+        from robomimic_can_bar_train import save_trainable
+        from robomimic_square_tree_exits import geometry_weights
+        from square_tree_variants import configure
+
+        outputs = []
+        with TemporaryDirectory() as folder, torch.no_grad():
+            for mode in ("flat_attn24", "parents_attn24"):
+                def make_model():
+                    torch.manual_seed(2981)  # Recreate identical frozen source weights.
+                    model = k34_model.build(torch)["make"](mode, k26_model.fake_bar(torch),
+                                                            -np.ones(6), np.ones(6), seed=101)
+                    model.attach_exits()
+                    configure(model, {})
+                    pilot.configure(model, pilot.spec(prefix50=True))
+                    return model.eval()
+
+                model = make_model()
+                weights = Path(folder) / f"{mode}.pt"
+                save_trainable(model, weights, include_frozen=geometry_weights(model))
+                other = make_model()
+                restore_trainable(other, weights, include_frozen=geometry_weights(other))
+                batch = k26_model.fake_batch(torch, B=2, pad=2)
+                state = torch.zeros(2, 11)
+                a, b = model(batch, 0, state), other(batch, 0, state)
+                for key in ("arm", "grip_logit", "weights", "leaves"):
+                    torch.testing.assert_close(a[key], b[key], rtol=0, atol=0)
+                outputs.append(a)
+        for key in ("leaves", "weights"):
+            torch.testing.assert_close(outputs[0][key], outputs[1][key], rtol=0, atol=0)
+
+    def test_trainable_mix_updates_and_residual_is_bounded(self):
+        import k26_model
+        import k34_model
+        from robomimic_square_tree_exits import parameter_groups
+        from square_tree_variants import configure
+
+        model = k34_model.build(torch)["make"]("parents_attn24", k26_model.fake_bar(torch),
+                                                -np.ones(6), np.ones(6), seed=101)
+        model.attach_exits()
+        configure(model, {})
+        pilot.configure(model, pilot.spec(parent_mix=(.25, .25), learn_parent_mix=True, gated24=True))
+        group = parameter_groups(model)["new"]
+        self.assertTrue(any(value is model.pilot_parent_logits for value in group))
+        optimizer = torch.optim.SGD(group, .1)
+        old = model.pilot_parent_logits.detach().clone()
+        h = torch.arange(2 * 4 * model.q0.shape[-1], dtype=torch.float32).reshape(2, 4, -1) / 100
+        iv = torch.linspace(0., 20., 9).unfold(0, 2, 1).expand(2, -1, -1)
+        model.exp1(h, iv).square().mean().backward()
+        optimizer.step()
+        self.assertNotEqual(model.pilot_parent_logits[0].detach().item(), float(old[0]))
+        base = torch.tensor([-1., 1.])
+        torch.testing.assert_close(pilot.residual_arm(base, torch.tensor([-100., 100.]), -1., 1.), base)

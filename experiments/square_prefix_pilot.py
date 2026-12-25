@@ -11,7 +11,7 @@ PREFIX50 = (0., 4., 8., 14., 20.)
 
 
 def spec(prefix50=False, prefix_weight=None, visual_parent=None, parent_mix=None,
-         learn_parent_mix=False, residual24=False):
+         learn_parent_mix=False, residual24=False, gated24=False):
     if prefix_weight is not None and not 0 < prefix_weight < 1:
         raise ValueError("Prefix weight must lie strictly between zero and one")
     if visual_parent is not None and not 0 <= visual_parent < 1:
@@ -21,7 +21,9 @@ def spec(prefix50=False, prefix_weight=None, visual_parent=None, parent_mix=None
         raise ValueError("Specify one parent weight in [0, 1] for each expansion")
     if learn_parent_mix and (parent_mix is None or not all(0 < value < 1 for value in parent_mix)):
         raise ValueError("Learned parent weights require two initial values in (0, 1)")
-    return dict(prefix50=prefix50, prefix_weight=prefix_weight, visual_parent=visual_parent,
+    if residual24 and gated24:
+        raise ValueError("Select one L24 refinement")
+    return dict(gated24=gated24, prefix50=prefix50, prefix_weight=prefix_weight, visual_parent=visual_parent,
                 parent_mix=list(parent_mix) if parent_mix is not None else None,
                 learn_parent_mix=learn_parent_mix, residual24=residual24,
                 implementation_sha256=sha256(Path(__file__)))
@@ -56,7 +58,7 @@ def configure(model, pilot, *, initialize=False):
     if getattr(model, "prefix_pilot", None):
         raise ValueError("Configure the Square pilot on a newly loaded model")
     if not model.hierarchical and (pilot["parent_mix"] is not None
-                                   or pilot["visual_parent"] is not None or pilot["residual24"]):
+                                   or pilot["visual_parent"] is not None or pilot["residual24"] or pilot["gated24"]):
         raise ValueError("Parent mixing, visual inheritance and residual L24 require Tree")
     model.prefix_pilot = pilot
     if pilot["prefix50"] and model.hierarchical:
@@ -81,6 +83,9 @@ def configure(model, pilot, *, initialize=False):
 
         for level, expand in enumerate((model.exp1, model.exp2)):
             expand.register_forward_pre_hook(lambda m, a, level=level: before_expand(m, a, level=level))
+    if pilot["gated24"]:
+        gate = torch.logit(model.q0.new_tensor(.95, dtype=torch.float32))
+        model.register_parameter("pilot_l24_gate", torch.nn.Parameter(gate))
     if pilot["residual24"] and initialize:
         with torch.no_grad():
             final = model.readout.mlp[-1]
@@ -106,5 +111,13 @@ def segment_losses(loss_function, prediction, target, valid, execute):
 
 def weighted_loss(loss_function, prediction, target, valid, execute, weight):
     front, back, has_prefix, has_tail = segment_losses(loss_function, prediction, target, valid, execute)
-    return tuple(torch.where(has_prefix & has_tail, weight * p + (1 - weight) * t,
-                             torch.where(has_prefix, p, t)) for p, t in zip(front, back, strict=True))
+    def combine(p, t, has_p, has_t):
+        return torch.where(has_p & has_t, weight * p + (1 - weight) * t,
+                           torch.where(has_p, p, torch.where(has_t, t, 0.)))
+
+    grip_indices = (6,) if target.shape[-1] == 7 else (6, 13)
+    grip_valid = valid & target[..., list(grip_indices)].ne(0).any(-1)
+    prefix = torch.arange(valid.shape[1], device=valid.device) < execute
+    l1 = combine(front[1], back[1], has_prefix, has_tail)
+    bce = combine(front[2], back[2], (grip_valid & prefix).any(1), (grip_valid & ~prefix).any(1))
+    return l1 + .1 * bce, l1, bce

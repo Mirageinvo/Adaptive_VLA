@@ -34,6 +34,7 @@ case "$variant" in
     mix025) options=(--parent-mix 0.25 0.25) ;;
     mix025_learned) options=(--parent-mix 0.25 0.25 --learn-parent-mix) ;;
     mix00_05) options=(--parent-mix 0.0 0.5) ;;
+    gated24) options=(--gated24) ;;
     residual24) options=(--residual24) ;;
     *)
         printf 'Unknown variant %s\n' "$variant" >&2
@@ -53,7 +54,12 @@ mode = "flat_attn24" if variant.startswith("flat_") else "parents_attn24"
 if (source["mode"], source["seed"], source["step"], source["status"]) != (mode, int(seed), 16000, "completed"):
     raise SystemExit("Expected a completed K-26 step 16000 checkpoint of the matching architecture and seed")
 PY
-exec "$runner_python" experiments/robomimic_square_tree_exits.py train \
-    --source "$source_run" --seed "$seed" --out "$output" --device "$device" \
-    --warm-updates 500 --main-updates 4000 --checkpoint-steps 2000 \
-    --val-windows 32 --accumulate 4 --warm-audit 1 --segment-metrics "${options[@]}"
+runner=experiments/robomimic_square_tree_exits.py
+common=(--source "$source_run" --seed "$seed" --out "$output" --device "$device")
+settings=(--warm-updates 500 --main-updates 4000 --checkpoint-steps 2000 --val-windows 32)
+if [[ "${SQUARE_SMOKE:-0}" == 1 ]]; then
+    settings=(--warm-updates 2 --main-updates 2 --eval-every 2 --val-windows 2 --smoke-parity)
+    "$runner_python" "$runner" train "${common[@]}" "${settings[@]}"         --accumulate 4 --warm-audit 1 --segment-metrics "${options[@]}"
+    exec "$runner_python" "$runner" verify-smoke --run "$output"         --device "$device" --out "$output/reload_parity.json"
+fi
+exec "$runner_python" "$runner" train "${common[@]}" "${settings[@]}"     --accumulate 4 --warm-audit 1 --segment-metrics "${options[@]}"

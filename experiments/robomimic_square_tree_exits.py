@@ -59,7 +59,8 @@ class ExitPolicy(TreePolicy):
 
     def counter_problems(self):
         return k34_model.counters_problems(self.model.mode, self.model.counters, self.model.exit_depth,
-                                          residual24=getattr(self.model, "prefix_pilot", {}).get("residual24", False))
+                                          residual24=getattr(self.model, "prefix_pilot", {}).get("residual24", False)
+                                          or getattr(self.model, "prefix_pilot", {}).get("gated24", False))
 
 
 def source_hashes():
@@ -74,6 +75,13 @@ def compatible_sources(recorded):
     if recorded == current:
         return True
     sources = dict(current)
+    previous_pilot_sources = {
+        **sources,
+        Path(__file__).name: "b14137be7bb58390bc86e8f2a8cec3102d08e112815aa96231bb1279c680f8d3",
+        "k34_model.py": "70a19fc4b6a8030c446d9d6f9bbe8bc2a9cbb401303fa53f5b35024373f03a7f",
+    }
+    if recorded == previous_pilot_sources:
+        return True
     sources.update({
         Path(__file__).name: "b4a8f200695bd101c0f5a4e07b9ccaa7feeb906eaa14974c249dd851eaa832fc",
         "k34_model.py": "e2250ac1d36332dbaedd67ad00d2d46177db16c0f2418c9ee2960d5f5a63f944",
@@ -170,7 +178,8 @@ def check_initial_outputs(policy, inputs, states, *, verify_source=True):
         for depth in DEPTHS:
             actual = model(inputs, POSITION_OFFSET, states, exit_depth=depth)
             if (k34_model.counters_problems(model.mode, model.counters, depth,
-                                                 residual24=getattr(model, "prefix_pilot", {}).get("residual24", False))
+                                                 residual24=any(getattr(model, "prefix_pilot", {}).get(key, False)
+                                                                for key in ("residual24", "gated24")))
                     or any(not torch.equal(actual[k], joint[depth][k]) for k in ("arm", "grip_logit"))):
                 raise RuntimeError(f"The depth-{depth} exit differs from the joint pass or ran extra layers")
         if source is not None and any(not torch.equal(source[k], joint[24][k]) for k in ("arm", "grip_logit")):
@@ -178,14 +187,14 @@ def check_initial_outputs(policy, inputs, states, *, verify_source=True):
 
 
 @torch.no_grad()
-def warmup_fingerprint(policy, windows, ids, *, verify_source=False):
+def warmup_fingerprint(policy, windows, ids, *, verify_source=False, depth=24):
     digest = hashlib.sha256()
     for index in ids:
         inputs, states, _ = window_inputs(policy, windows, "valid", index)
         if verify_source:
             check_initial_outputs(policy, inputs, states)
         with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
-            output = policy.model(inputs, POSITION_OFFSET, k21_model.state11(states), exit_depth=24)
+            output = policy.model(inputs, POSITION_OFFSET, k21_model.state11(states), exit_depth=depth)
         for key in ("arm", "grip_logit"):
             digest.update(output[key].detach().float().cpu().numpy().tobytes())
     return digest.hexdigest()
@@ -416,7 +425,7 @@ def train(args, *, stop_requested=None):
     pilot_options = {
         name: getattr(args, name, default) for name, default in (
             ("prefix50", False), ("prefix_weight", None), ("visual_parent", None),
-            ("parent_mix", None), ("learn_parent_mix", False), ("residual24", False),
+            ("parent_mix", None), ("learn_parent_mix", False), ("residual24", False), ("gated24", False),
         )
     }
     pilot = {}
@@ -441,7 +450,7 @@ def train(args, *, stop_requested=None):
     if pilot:
         pilot_ops.configure(policy.model, pilot, initialize=True)
         check_initial_outputs(policy, inputs, states, verify_source=False)
-    parity_required = audit_count and not pilot.get("residual24")
+    parity_required = audit_count and not (pilot.get("residual24") or pilot.get("gated24"))
     before_warmup = (warmup_fingerprint(policy, windows, audit_ids, verify_source=not (variant or pilot))
                      if parity_required else None)
     del inputs, states
@@ -471,7 +480,9 @@ def train(args, *, stop_requested=None):
     if control_of is not None:
         record_control(report, control_of)
     if pilot:
-        report.update(prefix_pilot=pilot, frozen_geometry=list(geometry_weights(model)))
+        report.update(prefix_pilot=pilot, frozen_geometry=list(geometry_weights(model)),
+                      effective_loss=dict(base=k34_train.LOSS, prefix_weight=pilot.get("prefix_weight"),
+                                          separate_component_masks=True))
     if before_warmup is not None:
         report["warmup_parity"] = {"windows": audit_ids.tolist(), "before": before_warmup}
     rng = np.random.default_rng(args.seed)
@@ -574,6 +585,15 @@ def train(args, *, stop_requested=None):
 
     if variant:
         report["applied_batch_schedule_sha256"] = report["batch_schedule_sha256"]
+    if getattr(args, "smoke_parity", False):
+        model.eval()
+        ids = valid[:2]
+        for index in ids:
+            inputs, states, _ = window_inputs(policy, windows, "valid", index)
+            check_initial_outputs(policy, inputs, states, verify_source=False)
+        report["smoke_parity"] = dict(windows=ids.tolist(),
+                                      exit_sha256={str(depth): warmup_fingerprint(policy, windows, ids, depth=depth)
+                                                   for depth in DEPTHS})
     save_checkpoint(model, args.out, report, total)
 
 
@@ -695,6 +715,7 @@ def main():
     fit.add_argument("--parent-mix", type=float, nargs=2, metavar=("L8_L16", "L16_L24"))
     fit.add_argument("--learn-parent-mix", action="store_true")
     fit.add_argument("--residual24", action="store_true")
+    fit.add_argument("--gated24", action="store_true")
     fit.add_argument("--warm-audit", type=int, default=0, help="Verify fixed validation plans before and after warmup")
     fit.add_argument("--split-reg", choices=("none", "asymmetry", "adaptive"), default="none")
     fit.add_argument("--split-lambda", type=float, default=0.)
@@ -705,6 +726,8 @@ def main():
     fit.add_argument("--split-log", action="store_true")
     fit.add_argument("--record-cost", action="store_true")
     fit.add_argument("--segment-metrics", action="store_true")
+    fit.add_argument("--smoke-parity", action="store_true")
+    verify = commands.add_parser("verify-smoke")
     rollout = commands.add_parser("evaluate")
     prior = rollout.add_mutually_exclusive_group()
     prior.add_argument("--prefix", type=Path, help="Completed shorter evaluation on the same reference")
@@ -716,11 +739,11 @@ def main():
     bench.add_argument("--rounds", type=int, default=3)
     bench.add_argument("--warmup", type=int, default=8)
     bench.add_argument("--frames", type=int, default=80)
-    for sub in (rollout, bench):
+    for sub in (rollout, bench, verify):
         sub.add_argument("--run", required=True, type=Path)
-    for sub in (fit, bench):
+    for sub in (fit, bench, verify):
         sub.add_argument("--dataset", type=Path)
-    for sub in (fit, rollout, bench):
+    for sub in (fit, rollout, bench, verify):
         sub.add_argument("--device", default="cuda:0")
         sub.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -750,6 +773,19 @@ def main():
         signal.signal(signal.SIGINT, request_stop)
         with lock_output(args.out / "train.json"):
             train(args, stop_requested=lambda: stopped)
+    elif args.command == "verify-smoke":
+        policy, parent, report = load_trained(args)
+        windows, _ = matched_windows(parent, args.dataset)
+        expected = report["smoke_parity"]
+        for index in expected["windows"]:
+            inputs, states, _ = window_inputs(policy, windows, "valid", index)
+            check_initial_outputs(policy, inputs, states, verify_source=False)
+        actual = {str(depth): warmup_fingerprint(policy, windows, expected["windows"], depth=depth)
+                  for depth in DEPTHS}
+        if actual != expected["exit_sha256"]:
+            raise RuntimeError("K-34 motion or gripper changed after checkpoint reload")
+        write_json(args.out, dict(status="completed", exit_sha256=actual,
+                                  weights_sha256=report["weights_sha256"]))
     elif args.command == "evaluate":
         previous = args.prefix or args.reuse
         if previous and previous.resolve() == args.out.resolve():

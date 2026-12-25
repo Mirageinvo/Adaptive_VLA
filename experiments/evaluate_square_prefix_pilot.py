@@ -12,6 +12,24 @@ import square_prefix_pilot as pilot_ops
 from tree_ablation_square import require_renderer
 
 
+TRAINING_FIELDS = ("step", "warm_updates", "main_updates", "dataset_sha256", "accumulation")
+
+
+def trial_contract(manifest, model, visual_parent):
+    recipe = {key: manifest[key] for key in TRAINING_FIELDS}
+    recipe["include_tail_windows"] = manifest.get("include_tail_windows", False)
+    schedule = manifest["batch_schedule_sha256"]
+    if manifest.get("applied_batch_schedule_sha256", schedule) != schedule:
+        raise ValueError("Applied batch schedule differs from the planned schedule")
+    return dict(architecture=manifest["architecture"], policy_mode=model.mode,
+                parent_feature=manifest.get("parent_feature", "own"),
+                temporal_geometry=manifest.get("temporal_geometry", "learned" if model.hierarchical else "uniform"),
+                prefix_pilot=getattr(model, "prefix_pilot", None),
+                visual_parent_override=visual_parent,
+                effective_loss=manifest.get("effective_loss", dict(base=manifest["loss"], prefix_weight=None)),
+                training=recipe, batch_schedule_sha256=schedule)
+
+
 def evaluate(args):
     import torch
 
@@ -39,10 +57,11 @@ def evaluate(args):
     if (horizon != bank["horizon"] or versions != bank["simulator_versions"]
             or digest(parent["env_metadata"]) != bank["environment_sha256"]):
         raise ValueError("Square simulator differs from the development bank")
+    trial = trial_contract(manifest, policy.model, args.visual_parent)
     metadata = policy.rollout_metadata
     policy.rollout_metadata = lambda: dict(metadata(), study_bank_sha256=sha256(args.bank),
                                           study_renderer=renderer, training_seed=manifest["seed"],
-                                          visual_parent_override=args.visual_parent)
+                                          visual_parent_override=args.visual_parent, square_trial=trial)
     policy.model.exit_depth = args.depth
     snapshot = dict(manifest, manifest=args.run / "train.json")
     replay(policy, parent, snapshot, (rows, horizon, versions, None), args.out)
