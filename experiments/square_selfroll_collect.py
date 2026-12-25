@@ -15,7 +15,7 @@ from robomimic_square_aa_trace import save_trace
 from robomimic_square_tree_exits import load_trained
 from robomimic_tasks import camera_keys, proprio_keys
 from smolvla_prepare import array_hash, digest, read
-from square_selfroll_operator import CLIP, N8, bounded_prefix
+from square_selfroll_operator import CLIP, N8, RMS_CAP, bounded_prefix
 from square_selfroll_parity import checked_readout
 from tree_ablation_square import require_renderer
 
@@ -24,11 +24,45 @@ BRANCHES = ("placebo", "edit0", "edit1", "edit2", "edit3")
 CAMERAS, PROPRIO = camera_keys("square"), proprio_keys("square")
 
 
+NOISE_BRANCHES = ("placebo", "leaf", "flat_profile", "uniform_time", "permuted_leaf")
+LEGACY_COLLECTOR_SHA256 = "586d3b8492d6e989ff43a14dfc92959e1a8b03d40c6ec03a2cd87e1fb0eedf76"
+
+
+def noise_shifts(features, seed, fork):
+    """Match direction and RMS before actuation on the same frozen policy."""
+    import k21_tree
+
+    base = features["base"][:, :N8, :6].float()
+    weights = features["weights"][:, :N8].float()
+    rng = np.random.default_rng([seed, fork, 53])
+    direction = rng.normal(size=6)
+    direction = base.new_tensor(direction / np.linalg.norm(direction))
+    leaf = weights[0, :, weights[0].sum(0).argmax()]
+    _, flat_weights = k21_tree.fixed_leaves(torch)
+    flat = flat_weights[0, :N8].to(base)
+    flat = flat[:, flat.sum(0).argmax()]
+    profiles = dict(leaf=leaf, flat_profile=flat, uniform_time=torch.ones_like(leaf),
+                    permuted_leaf=leaf[rng.permutation(N8).tolist()])
+    unit = {}
+    limit = base.new_tensor(RMS_CAP)
+    for name, profile in profiles.items():
+        shape = profile[None, :, None] * direction
+        shape = shape / shape.square().mean().sqrt().clamp_min(1e-12)
+        absolute = shape.abs()
+        room = torch.where(shape > 0, 1 - base, base + 1).clamp(min=0, max=CLIP)
+        permitted = torch.where(absolute > 0, room / absolute.clamp_min(1e-12), torch.inf)
+        limit = torch.minimum(limit, permitted.min())
+        unit[name] = shape
+    return {name: shape * limit for name, shape in unit.items()}
+
+
 def edit_plan(features, seed, fork, branch):
     base, weights = features["base"], features["weights"][:, :N8]
     valid = torch.ones_like(weights[:, :, 0], dtype=torch.bool)
     shift = torch.zeros_like(base[:, :N8, :6])
-    if branch != "placebo":
+    if branch in NOISE_BRANCHES[1:]:
+        shift = noise_shifts(features, seed, fork)[branch]
+    elif branch != "placebo":
         index = BRANCHES.index(branch) - 1
         rng = np.random.default_rng([seed, fork, index // 2])
         direction = rng.normal(size=6)
@@ -108,7 +142,7 @@ def rollout(policy, make_env, row, horizon, fork, *, anchor=None, branch=None):
     return dict(success=success, actions=np.stack(actions), evidence=evidence, fork_identity=identity)
 
 
-def collect_scene(policy, make_env, row, horizon, fork, path):
+def collect_scene(policy, make_env, row, horizon, fork, path, *, branches=BRANCHES):
     keep = rollout(policy, make_env, row, horizon, fork)
     arrays = {"keep_actions": keep["actions"]}
     result = dict(seed=row["seed"], state_sha256=row["state_sha256"], keep=keep["success"],
@@ -117,7 +151,7 @@ def collect_scene(policy, make_env, row, horizon, fork, path):
         arrays.update(keep["evidence"])
         arrays["prefix_actions"] = keep["actions"][:fork]
         result["fork"] = keep["fork_identity"]
-        for branch in BRANCHES:
+        for branch in branches:
             candidate = rollout(policy, make_env, row, horizon, fork, anchor=keep, branch=branch)
             actions = candidate["actions"]
             if branch == "placebo" and (candidate["success"] != keep["success"]
@@ -125,6 +159,11 @@ def collect_scene(policy, make_env, row, horizon, fork, path):
                 raise ValueError(f"{row['seed']}: placebo changed the reference rollout")
             arrays[f"{branch}_actions"] = actions
             result["branches"][branch] = dict(success=candidate["success"], steps=len(actions))
+            if branches == NOISE_BRANCHES:
+                applied = actions[fork:fork + N8, :6] - keep["evidence"]["base"][:len(actions[fork:fork + N8]), :6]
+                result["branches"][branch].update(commands_edited=len(applied),
+                                                  applied_rms=float(np.sqrt(np.mean(applied ** 2))),
+                                                  applied_peak=float(np.max(np.abs(applied))))
     save_trace(path, arrays)
     return dict(result, file=path.name, sha256=sha256(path))
 
@@ -155,14 +194,15 @@ def verify_c01(parity_path, bank_path, entry, renderer):
 def validate_prefix(report, contract, rows, out, count):
     saved = report["episodes"]
     target = report["target"]
+    branches = set(contract.get("branches", BRANCHES))
     if (report["contract"] != contract or report["status"] not in ("incomplete", "completed")
-            or target not in (128, 256) or target > count or len(saved) > target
+            or target not in (64, 128, 256) or target > count or len(saved) > target
             or (report["status"] == "completed" and len(saved) != target)
             or start_keys(saved, False) != start_keys(rows[:len(saved)], False)):
         raise ValueError("K-53 collection is not a valid prefix of the requested bank")
     for episode in saved:
         filename = f"scene_{episode['seed']}.npz"
-        expected = set(BRANCHES) if episode["eligible"] else set()
+        expected = branches if episode["eligible"] else set()
         path = out / filename
         if (episode["file"] != filename or set(episode["branches"]) != expected
                 or not path.is_file() or path.is_symlink() or episode["sha256"] != sha256(path)):
@@ -198,15 +238,21 @@ def collect(args):
     source = Path(__file__)
     sources = {name: sha256(source.with_name(name)) for name in (source.name, "square_selfroll_operator.py",
                "square_selfroll_parity.py", "tree_mechanisms_cache.py", "robomimic_can_bc_eval.py", "k32_operator.py")}
-    contract = dict(protocol="square_single_chunk_antithetic_v1", policy=entry, bank_sha256=sha256(args.bank),
+    branches = NOISE_BRANCHES if args.noise_controls else BRANCHES
+    protocol = "square_noise_controls_v1" if args.noise_controls else "square_single_chunk_antithetic_v1"
+    contract = dict(protocol=protocol, policy=entry, bank_sha256=sha256(args.bank),
                     parity_sha256=sha256(args.parity), excluded_banks=[sha256(path) for path in args.exclude_bank],
-                    sources_sha256=sources, fork_step=args.fork_step, branches=list(BRANCHES),
+                    sources_sha256=sources, fork_step=args.fork_step, branches=list(branches),
                     gpu_uuid=str(torch.cuda.get_device_properties(policy.device).uuid))
     output = args.out / "rescues.json"
     with lock_output(output):
         if output.is_file():
             report = read(output)
-            validate_prefix(report, contract, rows, args.out, args.count)
+            expected = contract
+            if not args.noise_controls and report["contract"]["sources_sha256"].get(source.name) == LEGACY_COLLECTOR_SHA256:
+                expected = dict(contract, sources_sha256={**sources, source.name: LEGACY_COLLECTOR_SHA256})
+            validate_prefix(report, expected, rows, args.out, args.count)
+            report["contract"] = contract
             if report["status"] == "completed" and report["target"] == args.count:
                 return
         else:
@@ -218,13 +264,13 @@ def collect(args):
         write_json(output, report)
         for row in rows[len(episodes):]:
             path = args.out / f"scene_{row['seed']}.npz"
-            episode = collect_scene(policy, make_env, row, horizon, args.fork_step, path)
+            episode = collect_scene(policy, make_env, row, horizon, args.fork_step, path, branches=branches)
             episodes.append(episode)
             write_json(output, report)
             print(f"{len(episodes)}/{args.count} seed={row['seed']} KEEP={int(episode['keep'])}", flush=True)
         report.update(status="completed", eligible=sum(row["eligible"] for row in episodes),
                       rescued=sum(not row["keep"] and any(row["branches"].get(arm, {}).get("success", False)
-                                                         for arm in BRANCHES[1:]) for row in episodes))
+                                                         for arm in branches[1:]) for row in episodes))
         write_json(output, report)
 
 
@@ -234,7 +280,8 @@ def main():
         parser.add_argument(f"--{name}", type=Path, required=True)
     parser.add_argument("--exclude-bank", type=Path, action="append", required=True)
     parser.add_argument("--device", required=True)
-    parser.add_argument("--count", type=int, choices=(128, 256), default=128)
+    parser.add_argument("--count", type=int, choices=(64, 128, 256), default=128)
+    parser.add_argument("--noise-controls", action="store_true")
     parser.add_argument("--fork-step", type=int, required=True, help="Number of commands before the edited chunk")
     collect(parser.parse_args())
 

@@ -17,6 +17,7 @@ import k26_model
 import k34_model
 import k34_train
 import k34_split_regularization as split_reg
+import square_prefix_pilot as pilot_ops
 from square_tree_variants import configure, contract, feature_diagnostics, frozen_geometry, recorded_variant
 from robomimic_actions import EXECUTE, action_spec
 from robomimic_bar_fitcheck import POSITION_OFFSET
@@ -50,11 +51,15 @@ PRE_MECHANISM_TREE_SHA256 = "5856b6e31538e5968ce732b6ccb1ce99c2cb0b65476d5e836f6
 
 class ExitPolicy(TreePolicy):
     def rollout_metadata(self):
-        return dict(super().rollout_metadata(), architecture=k34_model.ARCH[self.model.mode],
-                    exit_depth=self.model.exit_depth)
+        metadata = dict(super().rollout_metadata(), architecture=k34_model.ARCH[self.model.mode],
+                        exit_depth=self.model.exit_depth)
+        if getattr(self.model, "prefix_pilot", None):
+            metadata["prefix_pilot"] = self.model.prefix_pilot
+        return metadata
 
     def counter_problems(self):
-        return k34_model.counters_problems(self.model.mode, self.model.counters, self.model.exit_depth)
+        return k34_model.counters_problems(self.model.mode, self.model.counters, self.model.exit_depth,
+                                          residual24=getattr(self.model, "prefix_pilot", {}).get("residual24", False))
 
 
 def source_hashes():
@@ -65,7 +70,14 @@ def source_hashes():
 
 
 def compatible_sources(recorded):
-    sources = source_hashes()
+    current = source_hashes()
+    if recorded == current:
+        return True
+    sources = dict(current)
+    sources.update({
+        Path(__file__).name: "b4a8f200695bd101c0f5a4e07b9ccaa7feeb906eaa14974c249dd851eaa832fc",
+        "k34_model.py": "e2250ac1d36332dbaedd67ad00d2d46177db16c0f2418c9ee2960d5f5a63f944",
+    })
     if recorded == sources:
         return True
     if recorded == {**sources, Path(__file__).name: PRE_MECHANISM_EXIT_SHA256,
@@ -86,6 +98,13 @@ def compatible_sources(recorded):
         recorded == {**legacy, Path(__file__).name: exits, "robomimic_square_tree.py": tree}
         for exits, tree in previous_pairs
     )
+
+
+def geometry_weights(model):
+    if model.hierarchical and getattr(model, "prefix_pilot", {}).get("prefix50"):
+        return tuple(name for name, _ in model.named_parameters()
+                     if name.split(".", 1)[0] in pilot_ops.GEOMETRY_HEADS)
+    return frozen_geometry(model)
 
 
 def load_source(args, path):
@@ -131,7 +150,11 @@ def load_trained(args):
     if recorded_variant(snapshot) and not variant:
         raise ValueError("A K-34 checkpoint must record the variant of its K-26 source")
     configure(policy.model, variant)
-    restore_trainable(policy.model, weights, include_frozen=frozen_geometry(policy.model))
+    pilot = report.get("prefix_pilot")
+    if pilot and (report["model_sha256"] != source_hashes() or parent["task"] != "square"):
+        raise ValueError("Square pilot requires its exact sources and task")
+    pilot_ops.configure(policy.model, pilot)
+    restore_trainable(policy.model, weights, include_frozen=geometry_weights(policy.model))
     policy.model.eval()
     return policy, parent, report
 
@@ -146,7 +169,8 @@ def check_initial_outputs(policy, inputs, states, *, verify_source=True):
         joint = model.forward_all(inputs, POSITION_OFFSET, states)["exits"]
         for depth in DEPTHS:
             actual = model(inputs, POSITION_OFFSET, states, exit_depth=depth)
-            if (k34_model.counters_problems(model.mode, model.counters, depth)
+            if (k34_model.counters_problems(model.mode, model.counters, depth,
+                                                 residual24=getattr(model, "prefix_pilot", {}).get("residual24", False))
                     or any(not torch.equal(actual[k], joint[depth][k]) for k in ("arm", "grip_logit"))):
                 raise RuntimeError(f"The depth-{depth} exit differs from the joint pass or ran extra layers")
         if source is not None and any(not torch.equal(source[k], joint[24][k]) for k in ("arm", "grip_logit")):
@@ -167,17 +191,36 @@ def warmup_fingerprint(policy, windows, ids, *, verify_source=False):
     return digest.hexdigest()
 
 
-def exit_losses(policy, windows, split, index, *, with_ratios=False):
+def exit_losses(policy, windows, split, index, *, with_ratios=False, segment_metrics=False):
     inputs, states, target, valid = window_inputs(policy, windows, split, index, include_valid=True)
     with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
         out = policy.model.forward_all(inputs, POSITION_OFFSET, k21_model.state11(states))
-    loss, parts = k34_train.multi_loss(torch, k21_model, out, target, valid)
+    weight = getattr(policy.model, "prefix_pilot", {}).get("prefix_weight")
+    def base_loss(prediction, target, valid):
+        return k21_model.loss_fn(torch, prediction, target, valid)
+
+    if weight is None:
+        loss, parts = k34_train.multi_loss(torch, k21_model, out, target, valid)
+    else:
+        parts = {depth: pilot_ops.weighted_loss(base_loss, out["exits"][depth], target, valid.bool(),
+                                               policy.execute, weight) for depth in DEPTHS}
+        loss = sum(parts[depth][0] for depth in DEPTHS) / len(DEPTHS)
     if getattr(policy, "diversity", 0):
         from robomimic_square_diversity import diversity
         loss = loss + policy.diversity * diversity(policy.model.router.live, out["leaves"], policy.diversity_mode)
     if not torch.isfinite(loss).all():
         raise FloatingPointError("Nonfinite K-34 exit loss")
     result = loss.mean(), torch.stack([parts[d][0].detach().mean() for d in DEPTHS])
+    if segment_metrics:
+        segments = []
+        for depth in DEPTHS:
+            front, back, has_front, has_back = pilot_ops.segment_losses(
+                base_loss, out["exits"][depth], target, valid.bool(), policy.execute,
+            )
+            # Store sums and counts separately so padded tail-only absences cannot bias the mean.
+            segments.append(torch.stack([torch.stack((l1[mask].sum(), bce[mask].sum(), mask.sum()))
+                                         for (_, l1, bce), mask in ((front, has_front), (back, has_back))]))
+        return (*result, torch.stack(segments))
     return (*result, split_reg.ratios(out)) if with_ratios else result
 
 
@@ -317,7 +360,7 @@ def joint_lr(update, base, main_updates):
 def save_checkpoint(model, out, report, step):
     weights = out / WEIGHTS
     out.mkdir(parents=True, exist_ok=True)
-    save_trainable(model, weights, include_frozen=frozen_geometry(model))
+    save_trainable(model, weights, include_frozen=geometry_weights(model))
     snapshot = dict(report, status="completed", step=step, weights=WEIGHTS, weights_sha256=sha256(weights))
     write_json(out / "train.json", snapshot)
     print(f"Saved K-34 weights at step {step} in {out}", flush=True)
@@ -332,7 +375,7 @@ def record_control(report, run):
     differences = [key for key in matched if report[key] != joint.get(key)]
     if report.get("include_tail_windows", False) != joint.get("include_tail_windows", False):
         differences.append("include_tail_windows")
-    if (joint["status"] != "completed" or joint["loss"] != k34_train.LOSS
+    if (joint["status"] != "completed" or joint.get("prefix_pilot") or joint["loss"] != k34_train.LOSS
             or not compatible_sources(joint["model_sha256"]) or differences):
         raise SystemExit(f"{manifest}: expected a matching joint K-34 run. Differing settings {differences}")
     final_step = report["warm_updates"] + report["main_updates"]
@@ -370,6 +413,17 @@ def train(args, *, stop_requested=None):
                            temporal_geometry or variant.get("temporal_geometry", "learned"))
     if variant and (parent["task"] != "square" or split != "none" or args.control_of):
         raise ValueError("Square mechanisms use the unregularized joint training recipe")
+    pilot_options = {
+        name: getattr(args, name, default) for name, default in (
+            ("prefix50", False), ("prefix_weight", None), ("visual_parent", None),
+            ("parent_mix", None), ("learn_parent_mix", False), ("residual24", False),
+        )
+    }
+    pilot = {}
+    if any(value is not None and value is not False for value in pilot_options.values()):
+        if parent["task"] != "square" or split != "none" or args.control_of:
+            raise ValueError("Square pilots require ordinary joint training on Square")
+        pilot = pilot_ops.spec(**pilot_options)
     windows, counts = matched_windows(parent, args.dataset)
     valid = np.linspace(0, counts["valid"] - 1, min(args.val_windows, counts["valid"]), dtype=int)
     inputs, states, _ = window_inputs(policy, windows, "valid", valid[0])
@@ -384,7 +438,12 @@ def train(args, *, stop_requested=None):
         with feature_diagnostics(policy.model) as norms:
             check_initial_outputs(policy, inputs, states, verify_source=False)
         initial_variant = dict(source_l24=source_fingerprint, feature_norms=norms, heads_sha256=head_hash(policy.model))
-    before_warmup = warmup_fingerprint(policy, windows, audit_ids, verify_source=not variant) if audit_count else None
+    if pilot:
+        pilot_ops.configure(policy.model, pilot, initialize=True)
+        check_initial_outputs(policy, inputs, states, verify_source=False)
+    parity_required = audit_count and not pilot.get("residual24")
+    before_warmup = (warmup_fingerprint(policy, windows, audit_ids, verify_source=not (variant or pilot))
+                     if parity_required else None)
     del inputs, states
 
     model = policy.model.train()
@@ -411,6 +470,8 @@ def train(args, *, stop_requested=None):
     control_of = getattr(args, "control_of", None)
     if control_of is not None:
         record_control(report, control_of)
+    if pilot:
+        report.update(prefix_pilot=pilot, frozen_geometry=list(geometry_weights(model)))
     if before_warmup is not None:
         report["warmup_parity"] = {"windows": audit_ids.tolist(), "before": before_warmup}
     rng = np.random.default_rng(args.seed)
@@ -463,7 +524,7 @@ def train(args, *, stop_requested=None):
                                           seconds=time.perf_counter()-started)) + "\n")
         if before_warmup is not None and step == args.warm_updates:
             model.eval()
-            after_warmup = warmup_fingerprint(policy, windows, audit_ids, verify_source=not variant)
+            after_warmup = warmup_fingerprint(policy, windows, audit_ids, verify_source=not (variant or pilot))
             report["warmup_parity"]["after"] = after_warmup
             report["warmup_parity"]["head_weights_sha256"] = head_hash(model)
             write_json(manifest, report)
@@ -481,9 +542,19 @@ def train(args, *, stop_requested=None):
             cost.save()
         if not halted and (step % args.eval_every == 0 or step in (args.warm_updates, total) or checkpoint_due):
             model.eval()
+            metrics = getattr(args, "segment_metrics", False)
             with torch.no_grad():
-                losses = torch.stack([exit_losses(policy, windows, "valid", i)[1] for i in valid]).mean(0).tolist()
+                observations = [exit_losses(policy, windows, "valid", i, segment_metrics=metrics) for i in valid]
+                losses = torch.stack([observation[1] for observation in observations]).mean(0).tolist()
             row = dict(step=step, phase=phase, valid_loss=dict(zip(DEPTHS, losses)))
+            if metrics:
+                segments = torch.stack([observation[2] for observation in observations]).sum(0).tolist()
+                row["valid_segments"] = {
+                    depth: {
+                        name: dict(n=int(n), l1=l1 / n if n else None, grip_bce=bce / n if n else None)
+                        for name, (l1, bce, n) in zip(("prefix", "tail"), segment, strict=True)
+                    } for depth, segment in zip(DEPTHS, segments, strict=True)
+                }
             report["evaluations"].append(row)
             write_json(manifest, report)
             print(f"valid {step}: {row['valid_loss']}", flush=True)
@@ -618,6 +689,12 @@ def main():
     fit.add_argument("--control-of", type=Path, help="Match this completed joint run and train only L24 after warmup")
     fit.add_argument("--parent-feature", choices=("own", "level_mean"))
     fit.add_argument("--temporal-geometry", choices=("learned", "uniform"))
+    fit.add_argument("--prefix50", action="store_true")
+    fit.add_argument("--prefix-weight", type=float)
+    fit.add_argument("--visual-parent", type=float)
+    fit.add_argument("--parent-mix", type=float, nargs=2, metavar=("L8_L16", "L16_L24"))
+    fit.add_argument("--learn-parent-mix", action="store_true")
+    fit.add_argument("--residual24", action="store_true")
     fit.add_argument("--warm-audit", type=int, default=0, help="Verify fixed validation plans before and after warmup")
     fit.add_argument("--split-reg", choices=("none", "asymmetry", "adaptive"), default="none")
     fit.add_argument("--split-lambda", type=float, default=0.)
@@ -627,6 +704,7 @@ def main():
     fit.add_argument("--split-calibrate", type=int, default=0)
     fit.add_argument("--split-log", action="store_true")
     fit.add_argument("--record-cost", action="store_true")
+    fit.add_argument("--segment-metrics", action="store_true")
     rollout = commands.add_parser("evaluate")
     prior = rollout.add_mutually_exclusive_group()
     prior.add_argument("--prefix", type=Path, help="Completed shorter evaluation on the same reference")

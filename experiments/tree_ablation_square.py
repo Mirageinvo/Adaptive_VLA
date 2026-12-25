@@ -235,6 +235,8 @@ def freeze_weights(paths, bank_path, output):
     for (arm, seed), run in paths.items():
         manifest = run / "train.json"
         m = read(manifest)
+        if m.get("prefix_pilot"):
+            raise ValueError("Square prefix pilot weights are outside the registered factorial study")
         entry = freeze_arm(manifest, 24)
         source_manifest, source = linked_parent(manifest, m, "source", "source")
         require_tree(entry["policy"], source.get("mode"))

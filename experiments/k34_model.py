@@ -56,7 +56,7 @@ def n_new_params(H):
     return 2 * head_params(H)
 
 
-def expected_counters(mode, d, all_exits=False):
+def expected_counters(mode, d, all_exits=False, *, residual24=False):
     """Ожидаемые счётчики выбранной глубины (или полного прохода)."""
     stop = 24 if all_exits else d
     act = k26m.ACTIVE[mode]
@@ -68,14 +68,14 @@ def expected_counters(mode, d, all_exits=False):
         router=k26m.ROUTER_ACTIVE[mode][:n_router], kv=1,
         expand=(0 if mode == "flat_attn24" else
                 {8: 0, 16: 1, 24: 2}[stop]),
-        heads=list(EXITS) if all_exits else [d],
+        heads=list(EXITS) if all_exits else ([16, 24] if residual24 and d == 24 else [d]),
         exit_depth="all" if all_exits else d)
 
 
-def counters_problems(mode, c, d, all_exits=False):
+def counters_problems(mode, c, d, all_exits=False, *, residual24=False):
     if c is None:
         return ["счётчики не записаны"]
-    want = expected_counters(mode, d, all_exits)
+    want = expected_counters(mode, d, all_exits, residual24=residual24)
     return [f"счётчик {k}: {c.get(k)} ≠ {v}" for k, v in want.items()
             if c.get(k) != v]
 
@@ -119,6 +119,10 @@ def build(torch):
                     not getattr(self, "exits_attached", False):
                 raise SystemExit("ранние выходы без attach_exits")
             need = set(EXITS) if all_exits else {d}
+            pilot = getattr(self, "prefix_pilot", {})
+            residual24 = pilot.get("residual24", False)
+            if residual24 and 24 in need:
+                need.add(16)
             stop = 24 if all_exits else d
             bar = self.bar
             dev = batch["input_ids"].device
@@ -146,8 +150,12 @@ def build(torch):
             stages = k22.STAGES if hier else km.STAGES_FLAT
             aux, infos, exits = {}, [], {}
             flat_iw = None
-            if not hier and need & {8, 16}:
-                iv_f, w_f = kt.fixed_leaves(torch)
+            if not hier:
+                if pilot.get("prefix50"):
+                    from square_prefix_pilot import flat_intervals
+                    iv_f, w_f = flat_intervals(kt.build(torch), dev)
+                else:
+                    iv_f, w_f = kt.fixed_leaves(torch)
                 flat_iw = (iv_f.to(dev).expand(B, -1, -1),
                            w_f.to(dev).expand(B, -1, -1))
 
@@ -228,11 +236,13 @@ def build(torch):
                     cnt["expand"] += 1
             if hier:
                 out = self._head(24, ha[:, 12:28], iv3, w, cnt)
+                if residual24:
+                    from square_prefix_pilot import residual_arm
+                    out["arm"] = residual_arm(exits[16]["arm"], out["y"][..., :6],
+                                              self.readout.L, self.readout.U)
                 out.update(leaves=iv3, weights=w, hv_last=hv, **aux)
             else:
-                iv_cur, w = kt.fixed_leaves(torch)
-                iv_cur = iv_cur.to(dev).expand(B, -1, -1)
-                w = w.to(dev).expand(B, -1, -1)
+                iv_cur, w = flat_iw
                 out = self._head(24, ha, iv_cur, w, cnt)
                 out.update(leaves=iv_cur, weights=w, hv_last=hv)
             if all_exits:
