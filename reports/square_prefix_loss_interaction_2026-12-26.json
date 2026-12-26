@@ -1,0 +1,303 @@
+{
+  "physical_starts": 64,
+  "training_seeds": [
+    101,
+    102
+  ],
+  "resamples": 20000,
+  "sr_percent": {
+    "16": {
+      "T": 49.21875,
+      "TW": 58.59375,
+      "F": 56.25,
+      "FW": 57.03125
+    },
+    "24": {
+      "T": 78.125,
+      "TW": 82.03125,
+      "F": 77.34375,
+      "FW": 82.03125
+    }
+  },
+  "contrasts": {
+    "L16 TW-FW": {
+      "delta_pp": 1.5625,
+      "by_seed_pp": [
+        -4.6875,
+        7.8125
+      ],
+      "ci95_pp": [
+        -8.59375,
+        12.5
+      ],
+      "degenerate": false,
+      "wins_losses_by_seed": [
+        [
+          13,
+          16
+        ],
+        [
+          10,
+          5
+        ]
+      ]
+    },
+    "L16 T-F": {
+      "delta_pp": -7.03125,
+      "by_seed_pp": [
+        -12.5,
+        -1.5625
+      ],
+      "ci95_pp": [
+        -17.1875,
+        3.125
+      ],
+      "degenerate": false,
+      "wins_losses_by_seed": [
+        [
+          10,
+          18
+        ],
+        [
+          10,
+          11
+        ]
+      ]
+    },
+    "L16 TW-T": {
+      "delta_pp": 9.375,
+      "by_seed_pp": [
+        3.125,
+        15.625
+      ],
+      "ci95_pp": [
+        -0.78125,
+        19.53125
+      ],
+      "degenerate": false,
+      "wins_losses_by_seed": [
+        [
+          9,
+          7
+        ],
+        [
+          17,
+          7
+        ]
+      ]
+    },
+    "L16 FW-F": {
+      "delta_pp": 0.78125,
+      "by_seed_pp": [
+        -4.6875,
+        6.25
+      ],
+      "ci95_pp": [
+        -8.59375,
+        10.15625
+      ],
+      "degenerate": false,
+      "wins_losses_by_seed": [
+        [
+          8,
+          11
+        ],
+        [
+          11,
+          7
+        ]
+      ]
+    },
+    "L16 (TW-T)-(FW-F)": {
+      "delta_pp": 8.59375,
+      "by_seed_pp": [
+        7.8125,
+        9.375
+      ],
+      "ci95_pp": [
+        -4.6875,
+        22.65625
+      ],
+      "degenerate": false
+    },
+    "L24 TW-FW": {
+      "delta_pp": 0.0,
+      "by_seed_pp": [
+        -4.6875,
+        4.6875
+      ],
+      "ci95_pp": [
+        -7.03125,
+        7.8125
+      ],
+      "degenerate": false,
+      "wins_losses_by_seed": [
+        [
+          3,
+          6
+        ],
+        [
+          10,
+          7
+        ]
+      ]
+    },
+    "L24 T-F": {
+      "delta_pp": 0.78125,
+      "by_seed_pp": [
+        -3.125,
+        4.6875
+      ],
+      "ci95_pp": [
+        -8.59375,
+        10.15625
+      ],
+      "degenerate": false,
+      "wins_losses_by_seed": [
+        [
+          7,
+          9
+        ],
+        [
+          10,
+          7
+        ]
+      ]
+    },
+    "L24 TW-T": {
+      "delta_pp": 3.90625,
+      "by_seed_pp": [
+        4.6875,
+        3.125
+      ],
+      "ci95_pp": [
+        -3.90625,
+        11.71875
+      ],
+      "degenerate": false,
+      "wins_losses_by_seed": [
+        [
+          8,
+          5
+        ],
+        [
+          7,
+          5
+        ]
+      ]
+    },
+    "L24 FW-F": {
+      "delta_pp": 4.6875,
+      "by_seed_pp": [
+        6.25,
+        3.125
+      ],
+      "ci95_pp": [
+        -1.5625,
+        11.71875
+      ],
+      "degenerate": false,
+      "wins_losses_by_seed": [
+        [
+          8,
+          4
+        ],
+        [
+          9,
+          7
+        ]
+      ]
+    },
+    "L24 (TW-T)-(FW-F)": {
+      "delta_pp": -0.78125,
+      "by_seed_pp": [
+        -1.5625,
+        0.0
+      ],
+      "ci95_pp": [
+        -12.5,
+        10.15625
+      ],
+      "degenerate": false
+    },
+    "interaction L16 minus L24": {
+      "delta_pp": 9.375,
+      "by_seed_pp": [
+        9.375,
+        9.375
+      ],
+      "ci95_pp": [
+        -7.050781249999982,
+        26.5625
+      ],
+      "degenerate": false
+    }
+  },
+  "inference": "exploratory, pointwise, fixed seeds",
+  "inputs": {
+    "L16_T_101": {
+      "file": "/tmp/avla_weighted_dev64_20261226/mean_prefix50_101_L16.json",
+      "sha256": "f588fc46ff43b2d0795e6be2cf68a40a3b11980823168ef6074b2880bc857edb"
+    },
+    "L24_T_101": {
+      "file": "/tmp/avla_weighted_dev64_20261226/mean_prefix50_101_L24.json",
+      "sha256": "2ea09693995180aee357f670ea324fbba8316b18dafe53bce52ae573d1f0f6d6"
+    },
+    "L16_T_102": {
+      "file": "/tmp/avla_weighted_dev64_20261226/mean_prefix50_102_L16.json",
+      "sha256": "7adee19637104b3fdfdc54b16c08d7968a79a95cc19eb2d7c9c70073eb01fce5"
+    },
+    "L24_T_102": {
+      "file": "/tmp/avla_weighted_dev64_20261226/mean_prefix50_102_L24.json",
+      "sha256": "ebd33d5c80a0276c60de13dc25dab58a6c24037f18d18c0a18d44d90256a3ede"
+    },
+    "L16_TW_101": {
+      "file": "/tmp/avla_weighted_dev64_20261226/mean_prefix50_weighted_101_L16.json",
+      "sha256": "6d455b4473b7a3105c83de391650768c1ba5a00bbce9443c2248fb1d3cdf7a66"
+    },
+    "L24_TW_101": {
+      "file": "/tmp/avla_weighted_dev64_20261226/mean_prefix50_weighted_101_L24.json",
+      "sha256": "6cec3b975b844b0c09eab0d0ccaa6a6f10d38cf17583b4d141c96703d8ca8956"
+    },
+    "L16_TW_102": {
+      "file": "/tmp/avla_weighted_dev64_20261226/mean_prefix50_weighted_102_L16.json",
+      "sha256": "014aad3e8ec9e54a51ce6f6c1749bc60de858d87afe356bf82f57dab0cd89eff"
+    },
+    "L24_TW_102": {
+      "file": "/tmp/avla_weighted_dev64_20261226/mean_prefix50_weighted_102_L24.json",
+      "sha256": "7ea854bb1b514063c7d4e1756acaed0929e1e529aa29938da9250712d04581e2"
+    },
+    "L16_F_101": {
+      "file": "/tmp/avla_weighted_dev64_20261226/flat_prefix50_101_L16.json",
+      "sha256": "f47ef82bbf1c038bf3af27a77513cf4ebae9adb1fcc2cdcdbb4c9449715d2694"
+    },
+    "L24_F_101": {
+      "file": "/tmp/avla_weighted_dev64_20261226/flat_prefix50_101_L24.json",
+      "sha256": "478a6d87a123a2d3743d6b0a5e76c9876d6b823f68e7d9e71c91c24c63e19c47"
+    },
+    "L16_F_102": {
+      "file": "/tmp/avla_weighted_dev64_20261226/flat_prefix50_102_L16.json",
+      "sha256": "6c4a6deb03ad4455b32c5a81d99aa7a8a6d6ac18be6ab6c72693f9a6e9526587"
+    },
+    "L24_F_102": {
+      "file": "/tmp/avla_weighted_dev64_20261226/flat_prefix50_102_L24.json",
+      "sha256": "6a15d3d1d5cdf920b2145c5a654c784a8faec62cb9b41cff8b7ca43880550675"
+    },
+    "L16_FW_101": {
+      "file": "/tmp/avla_weighted_dev64_20261226/flat_prefix50_weighted_101_L16.json",
+      "sha256": "91bc420f6a1cb4a73685c83be3294ed426a5d070b43694b974bb64e4dd9ea5c1"
+    },
+    "L24_FW_101": {
+      "file": "/tmp/avla_weighted_dev64_20261226/flat_prefix50_weighted_101_L24.json",
+      "sha256": "0122959b5cf7e9eecf54e58e8893c10c73c75176e0dcbbad6002eca7cacf0b96"
+    },
+    "L16_FW_102": {
+      "file": "/tmp/avla_weighted_dev64_20261226/flat_prefix50_weighted_102_L16.json",
+      "sha256": "ae9fb7f8a7bf3a00ccd8752e76c214c9078d8070ebd0b640e03ea0a9983d380b"
+    },
+    "L24_FW_102": {
+      "file": "/tmp/avla_weighted_dev64_20261226/flat_prefix50_weighted_102_L24.json",
+      "sha256": "5c8ac431e657bf506fcfa44b35c349f9a213831935b6c5a161d3584842c36491"
+    }
+  }
+}

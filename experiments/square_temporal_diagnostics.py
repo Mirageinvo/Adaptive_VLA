@@ -24,18 +24,25 @@ def influence_metrics(influence, intervals):
     region = interval_overlap(intervals, influence.shape[-1])
     total = influence.sum(axis=-1)
     inside = (influence * region).sum(axis=-1)
-    fraction = np.divide(inside, total, out=np.zeros_like(inside), where=total > 0)
+    defined = total > 0
+    fraction = np.divide(inside, total, out=np.zeros_like(inside), where=defined)
     expected = region.mean(axis=1)
-    return dict(inside_fraction=fraction.tolist(), uniform_fraction=expected.tolist(),
-                excess_fraction=(fraction - expected).tolist(), total=total.tolist())
+    return dict(inside_fraction=[float(x) if ok else None for x, ok in zip(fraction, defined, strict=True)],
+                uniform_fraction=expected.tolist(),
+                excess_fraction=[float(x) if ok else None for x, ok in zip(fraction - expected, defined, strict=True)],
+                total=total.tolist(), defined=defined.tolist(), zero_response_count=int((~defined).sum()))
+
+
+def temporal_density(intervals, horizon):
+    overlap = interval_overlap(intervals, horizon)
+    return (overlap / (intervals[:, 1] - intervals[:, 0])[:, None]).sum(axis=0)
 
 
 def observable_geometry(features, actions, positions, rotations):
     from scipy.spatial.transform import Rotation
 
     intervals = features["iv24"][0].cpu().numpy()
-    overlap = interval_overlap(intervals, len(actions))
-    density = (overlap / (intervals[:, 1] - intervals[:, 0])[:, None]).sum(axis=0)
+    density = temporal_density(intervals, len(actions))
     delta_position = np.diff(positions, axis=0)
     rotation = Rotation.from_matrix(rotations[:-1].transpose(0, 2, 1) @ rotations[1:]).magnitude()
     grip = np.sign(actions[:, 6])
@@ -48,21 +55,32 @@ def observable_geometry(features, actions, positions, rotations):
                 intervals=intervals.tolist())
 
 
-def summarize_geometry(rows):
+def geometry_correlations(rows, density_key):
     from scipy.stats import rankdata
 
     fields = ("translation", "rotation_rad", "translation_change", "grip_switch")
     output = {}
     for metric in fields:
-        by_demo = {}
+        correlations = {}
         for row in rows:
-            a = np.asarray(row["density"], dtype=float)
+            a = np.asarray(row[density_key], dtype=float)
             b = np.asarray(row[metric], dtype=float)
             keep = np.isfinite(a) & np.isfinite(b)
             if keep.sum() <= 2 or np.ptp(a[keep]) < 1e-6 or np.ptp(b[keep]) < 1e-8:
                 continue
             rho = np.corrcoef(rankdata(a[keep]), rankdata(b[keep]))[0, 1]
-            by_demo.setdefault(row["demo"], []).append(rho)
+            correlations[row["index"]] = float(rho)
+        output[metric] = correlations
+    return output
+
+
+def summarize_correlations(rows, correlations):
+    output = {}
+    for metric, by_window in correlations.items():
+        by_demo = {}
+        for row in rows:
+            if row["index"] in by_window:
+                by_demo.setdefault(row["demo"], []).append(by_window[row["index"]])
         values = np.array([np.mean(v) for v in by_demo.values()])
         if len(values):
             rng = np.random.default_rng(442)
@@ -73,6 +91,47 @@ def summarize_geometry(rows):
         else:
             output[metric] = dict(mean_demo_spearman=None, windows=0, demos=0)
     return output
+
+
+def geometry_controls(rows, seed):
+    """Compare alignment with an average grid and a cross-demonstration grid."""
+    groups = {}
+    for i, row in enumerate(rows):
+        groups.setdefault(row["demo"], []).append(i)
+    rng = np.random.default_rng([443, seed])
+    order = np.concatenate([rng.permutation(groups[demo]) for demo in rng.permutation(sorted(groups))])
+    largest = max(map(len, groups.values()))
+    if largest > len(order) // 2:
+        raise ValueError("Cross-demonstration permutation needs no majority demonstration")
+    donors = np.roll(order, largest)
+    mean_intervals = np.mean([row["intervals"] for row in rows], axis=0)
+    for i, donor in zip(order, donors, strict=True):
+        row = rows[i]
+        if row["demo"] == rows[donor]["demo"]:
+            raise RuntimeError("The permuted geometry came from the target demonstration")
+        row["density_mean"] = temporal_density(mean_intervals, len(row["density"])).tolist()
+        row["density_permuted"] = rows[donor]["density"]
+        row["geometry_donor_index"] = rows[donor]["index"]
+    return mean_intervals.tolist()
+
+
+def geometry_analysis(rows, seed):
+    own = geometry_correlations(rows, "density")
+    summary = summarize_correlations(rows, own)
+    if len(rows) < 2:
+        return summary, None
+    mean_intervals = geometry_controls(rows, seed)
+    controls = {"mean_intervals": mean_intervals, "permutation_seed": seed}
+    for mode in ("mean", "permuted"):
+        reference = geometry_correlations(rows, f"density_{mode}")
+        paired = {
+            metric: {index: value - reference[metric][index] for index, value in windows.items()
+                     if index in reference[metric]}
+            for metric, windows in own.items()
+        }
+        controls[mode] = summarize_correlations(rows, reference)
+        controls[f"own_minus_{mode}"] = summarize_correlations(rows, paired)
+    return summary, controls
 
 
 @contextmanager
@@ -181,7 +240,7 @@ def main():
             write_json(args.out, output)
             print(f"{len(output['rows'])}/{args.count} {demo} {start}", flush=True)
     if args.stage == "geometry":
-        output["summary"] = summarize_geometry(output["rows"])
+        output["summary"], output["geometry_controls"] = geometry_analysis(output["rows"], args.sample_seed)
     output["status"] = "completed"
     write_json(args.out, output)
 
