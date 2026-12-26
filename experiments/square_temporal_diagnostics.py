@@ -1,0 +1,190 @@
+"""Offline temporal geometry and feature intervention probes for Square K-34."""
+import argparse
+from contextlib import contextmanager
+from pathlib import Path
+from unittest.mock import patch
+
+import numpy as np
+import torch
+
+import k21_model
+from robomimic_can_replay import sha256, write_json
+from robomimic_square_tree import DATASETS, matched_windows, window_inputs
+from robomimic_square_tree_exits import POSITION_OFFSET, load_trained
+from tree_mechanisms_cache import capture, demonstration_poses, sampled_rows
+
+
+def interval_overlap(intervals, horizon):
+    ticks = np.arange(horizon)
+    return np.maximum(0., np.minimum(intervals[:, 1, None], ticks + 1)
+                      - np.maximum(intervals[:, 0, None], ticks))
+
+
+def influence_metrics(influence, intervals):
+    region = interval_overlap(intervals, influence.shape[-1])
+    total = influence.sum(axis=-1)
+    inside = (influence * region).sum(axis=-1)
+    fraction = np.divide(inside, total, out=np.zeros_like(inside), where=total > 0)
+    expected = region.mean(axis=1)
+    return dict(inside_fraction=fraction.tolist(), uniform_fraction=expected.tolist(),
+                excess_fraction=(fraction - expected).tolist(), total=total.tolist())
+
+
+def observable_geometry(features, actions, positions, rotations):
+    from scipy.spatial.transform import Rotation
+
+    intervals = features["iv24"][0].cpu().numpy()
+    overlap = interval_overlap(intervals, len(actions))
+    density = (overlap / (intervals[:, 1] - intervals[:, 0])[:, None]).sum(axis=0)
+    delta_position = np.diff(positions, axis=0)
+    rotation = Rotation.from_matrix(rotations[:-1].transpose(0, 2, 1) @ rotations[1:]).magnitude()
+    grip = np.sign(actions[:, 6])
+    switch = np.zeros(len(grip), dtype=bool)
+    switch[1:] = (grip[1:] != grip[:-1]) & (grip[1:] != 0) & (grip[:-1] != 0)
+    return dict(density=density.tolist(), translation=np.linalg.norm(delta_position, axis=1).tolist(),
+                rotation_rad=rotation.tolist(),
+                translation_change=[None, *np.linalg.norm(np.diff(delta_position, axis=0), axis=1).tolist()],
+                grip_switch=[None, *switch[1:].tolist()],
+                intervals=intervals.tolist())
+
+
+def summarize_geometry(rows):
+    from scipy.stats import rankdata
+
+    fields = ("translation", "rotation_rad", "translation_change", "grip_switch")
+    output = {}
+    for metric in fields:
+        by_demo = {}
+        for row in rows:
+            a = np.asarray(row["density"], dtype=float)
+            b = np.asarray(row[metric], dtype=float)
+            keep = np.isfinite(a) & np.isfinite(b)
+            if keep.sum() <= 2 or np.ptp(a[keep]) < 1e-6 or np.ptp(b[keep]) < 1e-8:
+                continue
+            rho = np.corrcoef(rankdata(a[keep]), rankdata(b[keep]))[0, 1]
+            by_demo.setdefault(row["demo"], []).append(rho)
+        values = np.array([np.mean(v) for v in by_demo.values()])
+        if len(values):
+            rng = np.random.default_rng(442)
+            draws = rng.choice(values, (10_000, len(values))).mean(axis=1)
+            output[metric] = dict(mean_demo_spearman=float(values.mean()),
+                                  ci95=np.quantile(draws, [.025, .975]).tolist(),
+                                  windows=sum(map(len, by_demo.values())), demos=len(values))
+        else:
+            output[metric] = dict(mean_demo_spearman=None, windows=0, demos=0)
+    return output
+
+
+@contextmanager
+def perturb(policy, site, stage, node, offsets):
+    model = policy.model
+    if site == "backbone":
+        original = model._layer
+
+        def layer(index, h_text, h_action, *args):
+            if index == stage:
+                h_action = h_action.clone()
+                h_action[:, node] += offsets.to(h_action.dtype)
+            return original(index, h_text, h_action, *args)
+
+        with patch.object(model, "_layer", layer):
+            yield
+    else:
+        original = model._head
+
+        def head(depth, h, iv, w, counts):
+            if depth == stage:
+                h = h.clone()
+                h[:, node] += offsets.to(h.dtype)
+            return original(depth, h, iv, w, counts)
+
+        with patch.object(model, "_head", head):
+            yield
+
+
+def signed_response(policy, inputs, state, depth, site, stage, node, offsets):
+    output = []
+    for sign in (1, -1):
+        with perturb(policy, site, stage, node, sign * offsets):
+            with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
+                prediction = policy.model(inputs, POSITION_OFFSET, k21_model.state11(state), exit_depth=depth)
+        output.append(torch.cat((prediction["arm"].float(), prediction["grip_logit"].float()[..., None]), dim=-1))
+    change = ((output[0] - output[1]) * .5)[0]
+    return change[:, :6].norm(dim=-1).cpu().numpy(), change[:, 6].abs().cpu().numpy()
+
+
+def locality(policy, inputs, state, features, radius, index):
+    model = policy.model
+    observations = []
+    # Compare newly introduced Tree nodes against all active Flat queries.
+    starts = (0, 4, 12) if model.hierarchical else (0, 0, 0)
+    width = features["h8"].shape[-1]
+    for depth, stage, start in zip((8, 16, 24), (0, 8, 16), starts, strict=True):
+        intervals = features[f"iv{depth}"][0].cpu().numpy()
+        for site in ("backbone", "readout"):
+            motion, grip = [], []
+            for slot in range(len(intervals)):
+                # The orthant/direction and absolute L2 scale are matched across architectures.
+                rng = np.random.default_rng([601, index, depth, slot])
+                direction = torch.as_tensor(rng.normal(size=width), device=policy.device, dtype=torch.float32)
+                offsets = direction * (radius / direction.norm())
+                target = 24 if site == "backbone" else depth
+                point, node = (stage, start + slot) if site == "backbone" else (depth, slot)
+                move, gripper = signed_response(policy, inputs, state, target, site, point, node, offsets)
+                motion.append(move)
+                grip.append(gripper)
+            m = np.stack(motion)
+            observations.append(dict(level=depth, site=site, output_depth=target,
+                                     intervals=intervals.tolist(), motion=m.tolist(),
+                                     grip_logit=np.stack(grip).tolist(), localization=influence_metrics(m, intervals)))
+    return observations
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("stage", choices=("geometry", "locality"))
+    for key in ("run", "out"):
+        p.add_argument(f"--{key}", type=Path, required=True)
+    p.add_argument("--dataset", type=Path)
+    p.add_argument("--device", default="cuda:0")
+    p.add_argument("--count", type=int, default=16)
+    p.add_argument("--sample-seed", type=int, default=101)
+    p.add_argument("--radius", type=float, default=.1)
+    args = p.parse_args()
+    args.profile = "v100"
+    if args.count < 1 or not np.isfinite(args.radius) or args.radius <= 0 or args.out.exists():
+        p.error("Use a fresh report, a positive count and a finite positive intervention radius")
+
+    policy, parent, report = load_trained(args)
+    if parent["task"] != "square":
+        p.error("Expected a Square K-34 checkpoint")
+    dataset = args.dataset or DATASETS["square"]
+    windows, _ = matched_windows(parent, dataset)
+    samples = sampled_rows(windows, dataset, "valid", args.count, args.sample_seed)
+    output = dict(status="incomplete", stage=args.stage, mode=policy.model.mode, count=args.count,
+                  seed=args.sample_seed, radius_l2=args.radius, dataset_sha256=report["dataset_sha256"],
+                  weights_sha256=report["weights_sha256"], train_sha256=sha256(args.run / "train.json"),
+                  implementation_sha256=sha256(Path(__file__)), rows=[])
+    with torch.inference_mode():
+        for index in samples:
+            _, demo, start = windows.splits["valid"][index]
+            inputs, state, target, valid = window_inputs(policy, windows, "valid", index, include_valid=True)
+            if not valid.all():
+                raise ValueError("Temporal probes require 20 real actions")
+            features = capture(policy, inputs, state)
+            if args.stage == "geometry":
+                positions, rotations = demonstration_poses(dataset, demo, start)
+                result = observable_geometry(features, target[0].float().cpu().numpy(), positions, rotations)
+            else:
+                result = dict(influence=locality(policy, inputs, state, features, args.radius, index))
+            output["rows"].append(dict(index=index, demo=demo, start=start, **result))
+            write_json(args.out, output)
+            print(f"{len(output['rows'])}/{args.count} {demo} {start}", flush=True)
+    if args.stage == "geometry":
+        output["summary"] = summarize_geometry(output["rows"])
+    output["status"] = "completed"
+    write_json(args.out, output)
+
+
+if __name__ == "__main__":
+    main()

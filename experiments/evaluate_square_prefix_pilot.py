@@ -47,6 +47,13 @@ def evaluate(args):
     policy, parent, manifest = load_trained(args)
     if parent["task"] != "square" or torch.cuda.get_device_name(policy.device) != audit["rollout_plan"]["gpu"]:
         raise ValueError("Square pilot requires the GPU model used by A/A")
+    intervention = None
+    if getattr(args, "parent_intervention", None) is not None:
+        from square_parent_permutation import install
+        if args.depth != 24 or args.parent_mix is not None or args.visual_parent is not None:
+            raise ValueError("Parent intervention requires ordinary S00 at L24")
+        intervention = install(policy.model, args.parent_intervention, args.permutation_id)
+        intervention["implementation_sha256"] = sha256(Path(__file__).with_name("square_parent_permutation.py"))
     if args.parent_mix is not None:
         pilot_ops.configure(policy.model, pilot_ops.spec(parent_mix=args.parent_mix))
     if args.visual_parent is not None:
@@ -58,6 +65,8 @@ def evaluate(args):
             or digest(parent["env_metadata"]) != bank["environment_sha256"]):
         raise ValueError("Square simulator differs from the development bank")
     trial = trial_contract(manifest, policy.model, args.visual_parent)
+    if intervention is not None:
+        trial["parent_intervention"] = intervention
     metadata = policy.rollout_metadata
     policy.rollout_metadata = lambda: dict(metadata(), study_bank_sha256=sha256(args.bank),
                                           study_renderer=renderer, training_seed=manifest["seed"],
@@ -81,6 +90,8 @@ def main():
     parser.add_argument("--count", type=int, choices=(32, 64, 256), default=64)
     parser.add_argument("--visual-parent", type=float)
     parser.add_argument("--parent-mix", type=float, nargs=2)
+    parser.add_argument("--parent-intervention", choices=("identity", "P10", "P01", "P11", "mean"))
+    parser.add_argument("--permutation-id", type=int, choices=(0, 1), default=0)
     evaluate(parser.parse_args())
 
 
