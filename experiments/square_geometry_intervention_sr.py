@@ -47,7 +47,7 @@ def configure(args, policy, parent, report):
             or model.tree_variant.get("temporal_geometry") != "learned" or getattr(model, "prefix_pilot", {})):
         raise ValueError("Geometry intervention requires S10 with learned intervals")
     library = catalog(args, policy, parent, report)
-    groups = tuple(library["demos"].values())
+    groups = tuple(library["demos"].items())
     arm = args.geometry_arm
     original, reset = model.forward, policy.start_episode
     rng = None
@@ -55,6 +55,8 @@ def configure(args, policy, parent, report):
     def start():
         nonlocal rng
         rng = None
+        if arm == "G02":
+            policy.geometry_donor_trace = []
         return reset()
 
     def predict(batch, offset, state, *a, **kw):
@@ -69,8 +71,10 @@ def configure(args, policy, parent, report):
                 initial = state.detach().float().cpu().contiguous().numpy().tobytes()
                 salt = int.from_bytes(hashlib.sha256(initial).digest()[:8], "little")
                 rng = np.random.default_rng([args.donor_seed, salt])
-            group = groups[rng.integers(len(groups))]
-            grid = group[rng.integers(len(group))]["intervals"]
+            demo, group = groups[rng.integers(len(groups))]
+            donor = group[rng.integers(len(group))]
+            grid = donor["intervals"]
+            policy.geometry_donor_trace.append(dict(demo=demo, start=donor["start"]))
         if args.freeze_visual_router and arm != "G00":
             with record_visual_maps(model) as maps:
                 original(batch, offset, state, *a, **kw)
@@ -83,6 +87,7 @@ def configure(args, policy, parent, report):
     model.forward = predict
     return dict(arm=arm, donor_catalog_sha256=sha256(args.catalog), donor_seed=args.donor_seed,
                 donor_selection="initial_state_then_plan_index", frozen_visual_router=args.freeze_visual_router,
+                donor_trace="demo_and_start_by_plan" if arm == "G02" else None,
                 implementation_sha256=sha256(Path(__file__)),
                 override_sha256=sha256(Path(__file__).with_name("square_geometry_intervention.py")))
 

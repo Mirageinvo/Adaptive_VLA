@@ -88,10 +88,13 @@ def analyze_report(report):
     return output
 
 
-def compare_matched(left, right):
+def window_keys(report):
+    return [(row["demo"], row["start"], row["index"]) for row in report["rows"]]
+
+
+def matched_differences(left, right):
     fields = ("dataset_sha256", "source_manifest_sha256", "sample_seed", "training_seed")
-    keys = lambda r: [(row["demo"], row["start"], row["index"]) for row in r["rows"]]
-    if (any(left[k] != right[k] for k in fields) or keys(left) != keys(right)
+    if (any(left[k] != right[k] for k in fields) or window_keys(left) != window_keys(right)
             or not left.get("matched_pair") or not right.get("matched_pair")
             or left["model_mode"] != "parents_attn24" or right["model_mode"] != "progressive_flat_attn24"):
         raise ValueError("Use the Tree and Progressive Flat arms evaluated on the same windows and matched training")
@@ -99,17 +102,57 @@ def compare_matched(left, right):
     right_shifts = shifted_arms(right, "")
     if len(left_shifts) != 8 or len(right_shifts) != 8:
         raise ValueError("Both models must have all eight shifts at the same point before layer 17")
+    return {d: {m: slope_by_demo(left, left_shifts, m, d) - slope_by_demo(right, right_shifts, m, d)
+                for m in METRICS}
+            for d in ("circular_slots", "mean_distance_steps", "prefix_distance_steps")}
+
+
+def compare_matched(left, right):
     count = len({r["demo"] for r in left["rows"]})
     draws = np.random.default_rng([612, left["sample_seed"]]).integers(count, size=(10000, count))
-    return {d: {m: estimate(slope_by_demo(left, left_shifts, m, d) - slope_by_demo(right, right_shifts, m, d),
-                            draws) for m in METRICS}
-            for d in ("circular_slots", "mean_distance_steps", "prefix_distance_steps")}
+    return {d: {m: estimate(clusters, draws) for m, clusters in metrics.items()}
+            for d, metrics in matched_differences(left, right).items()}
+
+
+def compare_two_seeds(reports):
+    left, right, other_left, other_right = reports
+    if (left["training_seed"] == other_left["training_seed"] or window_keys(left) != window_keys(other_left)
+            or any(left[k] != other_left[k] for k in ("dataset_sha256", "sample_seed"))):
+        raise ValueError("Both training seeds must use the same validation windows")
+    a, b = matched_differences(left, right), matched_differences(other_left, other_right)
+    count = len({r["demo"] for r in left["rows"]})
+    draws = np.random.default_rng([612, left["sample_seed"]]).integers(count, size=(10000, count))
+    return {d: {m: estimate((a[d][m] + b[d][m]) * .5, draws) for m in METRICS} for d in a}
+
+
+def compare_far_two_seeds(left, right):
+    if (left["training_seed"] == right["training_seed"] or window_keys(left) != window_keys(right)
+            or any(left[k] != right[k] for k in ("dataset_sha256", "sample_seed"))
+            or left["model_mode"] != right["model_mode"]):
+        raise ValueError("Both training seeds must use the same architecture and validation windows")
+    labels = [f"far_{i:02d}" for i in range(16)]
+    if any(left["arms"][k]["parent_order"] != right["arms"][k]["parent_order"] for k in labels):
+        raise ValueError("The two seeds used different distant exchanges")
+    count = len({r["demo"] for r in left["rows"]})
+    draws = np.random.default_rng([612, left["sample_seed"]]).integers(count, size=(10000, count))
+    output = {}
+    for moved in (0, 2, 4, 6, 8):
+        arms = [k for k in labels if left["arms"][k]["moved_parent_slots"] == moved]
+        output[moved] = {
+            m: estimate((by_demo(left, values(left, arms, m).mean(axis=1))
+                         + by_demo(right, values(right, arms, m).mean(axis=1))) * .5, draws)
+            for m in METRICS
+        }
+    return output
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("reports", nargs="+", type=Path)
-    parser.add_argument("--matched-query-comparison", action="store_true")
+    compare = parser.add_mutually_exclusive_group()
+    compare.add_argument("--matched-query-comparison", action="store_true")
+    compare.add_argument("--matched-two-seed-comparison", action="store_true")
+    compare.add_argument("--far-two-seed-comparison", action="store_true")
     args = parser.parse_args()
     reports = [json.loads(path.read_text()) for path in args.reports]
     if any(r["status"] != "completed" or len(r["rows"]) != r["count"] for r in reports):
@@ -119,6 +162,14 @@ def main():
         if len(reports) != 2:
             parser.error("Supply the matched Tree and Progressive Flat reports in that order")
         output["tree_minus_progressive_flat_query_slope"] = compare_matched(*reports)
+    elif args.matched_two_seed_comparison:
+        if len(reports) != 4:
+            parser.error("Supply Tree and Progressive Flat for seed 1, followed by Tree and Progressive Flat for seed 2")
+        output["joint_tree_minus_progressive_flat_query_slope"] = compare_two_seeds(reports)
+    elif args.far_two_seed_comparison:
+        if len(reports) != 2:
+            parser.error("Supply the Tree reports with all distant exchanges for both seeds")
+        output["joint_far_by_moved_slots"] = compare_far_two_seeds(*reports)
     print(json.dumps(output, indent=2, allow_nan=False))
 
 

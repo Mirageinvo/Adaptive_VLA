@@ -4737,5 +4737,75 @@
         15.625
       ]
     }
+  },
+  "s00_joint_seed101_seed102_prefix_mae": {
+    "windows_per_seed": 64,
+    "resampling_unit": "matched demonstration with both seeds and all interventions",
+    "comparisons": {
+      "parent_circular_slots": {
+        "estimate": 0.009364195205570365,
+        "ci95": [
+          0.003991157952397973,
+          0.014767877601144496
+        ],
+        "demos": 20
+      },
+      "parent_prefix_distance_steps": {
+        "estimate": 0.003892799157464052,
+        "ci95": [
+          0.002401134250173944,
+          0.005507369082136576
+        ],
+        "demos": 20
+      },
+      "parent_shift4_minus_local": {
+        "estimate": 0.03453946783944653,
+        "ci95": [
+          0.016190678206658052,
+          0.05329630150892626
+        ],
+        "demos": 20
+      },
+      "parent_reverse_minus_forward_2": {
+        "estimate": 0.03191403127178395,
+        "ci95": [
+          0.02105869928133567,
+          0.04357250301099459
+        ],
+        "demos": 20
+      },
+      "query_circular_slots": {
+        "estimate": 0.009687275076026304,
+        "ci95": [
+          0.004244664819860999,
+          0.015164992309384813
+        ],
+        "demos": 20
+      },
+      "query_prefix_distance_steps": {
+        "estimate": 0.0039912658218917525,
+        "ci95": [
+          0.0024855661902076784,
+          0.005621087100106035
+        ],
+        "demos": 20
+      },
+      "query_shift4_minus_local": {
+        "estimate": 0.035708827375492545,
+        "ci95": [
+          0.01705324352151365,
+          0.054646471908793785
+        ],
+        "demos": 20
+      },
+      "query_reverse_minus_forward_2": {
+        "estimate": 0.03272206212665575,
+        "ci95": [
+          0.02167641803585866,
+          0.04458619335022377
+        ],
+        "demos": 20
+      }
+    }
   }
 }

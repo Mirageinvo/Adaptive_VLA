@@ -312,6 +312,11 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
                        seconds=time.perf_counter() - episode_started, **audit, **observation, **result)
         if getattr(policy, "record_mechanism_plans", False):
             episode.update(first_plan_sha256=policy.first_plan_sha256, replans=len(policy.chunk_ms))
+        trace = getattr(policy, "geometry_donor_trace", None)
+        if trace is not None:
+            if len(trace) != len(policy.chunk_ms):
+                raise RuntimeError("Expected one geometry donor per recorded plan")
+            episode["geometry_donors"] = trace
         if "success" in reference:
             episode["bc_success"] = reference["success"]
         rows.append(episode)

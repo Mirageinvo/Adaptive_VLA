@@ -6,8 +6,9 @@ import unittest
 
 import k34_model
 from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, reuse_audit_prefix
+from square_libero_joint_sr import paired_sr
 from square_temporal_distance_probe import distance_probe_patterns
-from square_temporal_distance_statistics import analyze_report, compare_matched
+from square_temporal_distance_statistics import analyze_report, compare_matched, compare_two_seeds
 
 
 class MatchedSquareEvaluationTest(unittest.TestCase):
@@ -66,6 +67,10 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
         self.assertEqual(sum(k.startswith("far_") for k in patterns), 16)
         self.assertEqual(patterns["far_15"][2], [4, 5, 6, 7, 0, 1, 2, 3])
 
+    def test_joint_sr_resamples_starts_and_preserves_cross_seed_cancellation(self):
+        result = paired_sr([[1, 0, 1], [0, 1, 0]], [[0, 1, 0], [1, 0, 1]], [0, 0, 1])
+        self.assertEqual(result["joint"], dict(delta_pp=0., wins=3, losses=3, ci95_pp=[0., 0.]))
+
     def test_matched_slope_uses_common_windows_and_demo_weights(self):
         def data(mode, prefix, factor):
             arms = {f"{prefix}shift{i}": {"mean_circular_slot_distance": min(i, 8 - i)} for i in range(8)}
@@ -87,6 +92,10 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
         contrast = compare_matched(tree, flat)
         self.assertEqual(contrast["circular_slots"]["prefix_mae_delta"]["estimate"], 2.)
         self.assertEqual(contrast["prefix_distance_steps"]["prefix_mae_delta"]["estimate"], 1.)
+        other_tree = dict(data(ARMS[0], "query_", 1.), training_seed=102)
+        other_flat = dict(data(ARMS[1], "", 2.), training_seed=102)
+        joint = compare_two_seeds([tree, flat, other_tree, other_flat])
+        self.assertEqual(joint["circular_slots"]["prefix_mae_delta"]["ci95"], [0., 0.])
         flat["rows"][1]["start"] = 99
         with self.assertRaises(ValueError):
             compare_matched(tree, flat)

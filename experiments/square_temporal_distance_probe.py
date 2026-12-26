@@ -74,6 +74,7 @@ def main():
     parser.add_argument("--sample-seed", type=int, default=101)
     parser.add_argument("--after-expand", action="store_true", help="Add the Tree query-swap control")
     parser.add_argument("--far-subsets", action="store_true")
+    parser.add_argument("--far-only", action="store_true", help="Run only the 16 distant partial swaps")
     args = parser.parse_args()
     args.profile = "v100"
     if args.count < 1 or args.out.exists() or (args.pilot is not None and args.base is None):
@@ -88,7 +89,9 @@ def main():
     original = model.forward
     if args.after_expand and not model.hierarchical:
         parser.error("Flat controls already swap complete queries before layer 17")
-    probes = distance_probe_patterns(args.far_subsets, args.after_expand)
+    probes = distance_probe_patterns(args.far_subsets or args.far_only, args.after_expand)
+    if args.far_only:
+        probes = {label: spec for label, spec in probes.items() if label.startswith("far_")}
     output = dict(status="incomplete", model_mode=model.mode, dataset_sha256=parent["dataset_sha256"],
                   source_manifest_sha256=manifest, weights_sha256=report["weights_sha256"],
                   training_seed=training_seed, matched_pair=args.pilot is not None,
