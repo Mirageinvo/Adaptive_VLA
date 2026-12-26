@@ -5082,6 +5082,121 @@
           "demos": 20
         }
       }
+    },
+    "contrasts": {
+      "full_minus_four_single_exchanges": {
+        "prefix_mae_delta": {
+          "estimate": 0.015052075899923991,
+          "ci95": [
+            0.009235099760129133,
+            0.021567381856487676
+          ],
+          "demos": 20
+        },
+        "tail_mae_delta": {
+          "estimate": 0.010471435118643058,
+          "ci95": [
+            0.006452477644874079,
+            0.01461029830884096
+          ],
+          "demos": 20
+        }
+      },
+      "quadratic_coefficient_per_exchange_squared": {
+        "prefix_mae_delta": {
+          "estimate": 0.0012667513868730143,
+          "ci95": [
+            0.0007671969049406758,
+            0.0018211627152161785
+          ],
+          "demos": 20
+        },
+        "tail_mae_delta": {
+          "estimate": 0.0008765726009653821,
+          "ci95": [
+            0.00053927711112518,
+            0.0012220331846280047
+          ],
+          "demos": 20
+        }
+      },
+      "adjacent_levels": {
+        "prefix_mae_delta": {
+          "2_minus_0_moved_slots": {
+            "estimate": 0.004927242332754151,
+            "ci95": [
+              -0.00039809220106993355,
+              0.010360104633558269
+            ],
+            "demos": 20
+          },
+          "4_minus_2_moved_slots": {
+            "estimate": 0.007382816588708212,
+            "ci95": [
+              0.002379147851199579,
+              0.012461551079728043
+            ],
+            "demos": 20
+          },
+          "6_minus_4_moved_slots": {
+            "estimate": 0.009930151948517759,
+            "ci95": [
+              0.005180141752130617,
+              0.01468925312721492
+            ],
+            "demos": 20
+          },
+          "8_minus_6_moved_slots": {
+            "estimate": 0.012520834360960484,
+            "ci95": [
+              0.007885830318221756,
+              0.017127153941225208
+            ],
+            "demos": 20
+          }
+        },
+        "tail_mae_delta": {
+          "2_minus_0_moved_slots": {
+            "estimate": 0.003991882586846411,
+            "ci95": [
+              0.0013100668037478163,
+              0.0068022603300326515
+            ],
+            "demos": 20
+          },
+          "4_minus_2_moved_slots": {
+            "estimate": 0.00571551182674865,
+            "ci95": [
+              0.00295461921907528,
+              0.008730723997252091
+            ],
+            "demos": 20
+          },
+          "6_minus_4_moved_slots": {
+            "estimate": 0.007491848690910451,
+            "ci95": [
+              0.004509399976230573,
+              0.010857993891498205
+            ],
+            "demos": 20
+          },
+          "8_minus_6_moved_slots": {
+            "estimate": 0.009239722361523189,
+            "ci95": [
+              0.005890274084991158,
+              0.013029957202762715
+            ],
+            "demos": 20
+          }
+        }
+      }
+    },
+    "contrast_inference": {
+      "resamples": 10000,
+      "resampling_unit": "demonstration, shared across training seeds and interventions",
+      "quadratic_predictor": "number of exchanged parent pairs (0..4)",
+      "intervals": "pointwise percentile 95% intervals, exploratory",
+      "analysis_code_sha256": "46aae5d3307dd0aaeef0bb4b910c128521518b5e8149405eaf9c522f7d21380a"
     }
   },
   "p01_joint_seed101_seed102": {

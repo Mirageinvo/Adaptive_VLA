@@ -9,7 +9,7 @@ import k34_model
 from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, reuse_audit_prefix
 from square_libero_joint_sr import libero, paired_sr, square
 from square_temporal_distance_probe import distance_probe_patterns
-from square_temporal_distance_statistics import analyze_report, compare_matched, compare_two_seeds
+from square_temporal_distance_statistics import analyze_report, compare_far_two_seeds, compare_matched, compare_two_seeds
 
 
 class MatchedSquareEvaluationTest(unittest.TestCase):
@@ -110,6 +110,30 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
     def test_joint_sr_resamples_starts_and_preserves_cross_seed_cancellation(self):
         result = paired_sr([[1, 0, 1], [0, 1, 0]], [[0, 1, 0], [1, 0, 1]], [0, 0, 1])
         self.assertEqual(result["joint"], dict(delta_pp=0., wins=3, losses=3, ci95_pp=[0., 0.]))
+
+    def test_far_exchange_contrasts_preserve_demo_pairing_between_seeds(self):
+        def report(seed, coefficients):
+            arms = {f"far_{mask:02d}": dict(parent_order=mask, moved_parent_slots=2 * mask.bit_count())
+                    for mask in range(16)}
+            rows = []
+            for demo, coefficient in enumerate(coefficients):
+                observations = {}
+                for label, arm in arms.items():
+                    exchanges = arm["moved_parent_slots"] // 2
+                    observations[label] = dict(prefix_mae_delta=exchanges + coefficient * exchanges**2,
+                                               tail_mae_delta=exchanges)
+                rows.append(dict(demo=demo, start=0, index=demo, arms=observations))
+            return dict(training_seed=seed, model_mode=ARMS[0], dataset_sha256="data", sample_seed=14,
+                        rows=rows, arms=arms)
+
+        _, contrasts = compare_far_two_seeds(report(101, (0., 4.)), report(102, (4., 0.)))
+        excess = contrasts["full_minus_four_single_exchanges"]
+        self.assertEqual(excess["prefix_mae_delta"]["ci95"], [24., 24.])
+        self.assertEqual(excess["tail_mae_delta"]["ci95"], [0., 0.])
+        quadratic = contrasts["quadratic_coefficient_per_exchange_squared"]["prefix_mae_delta"]
+        self.assertAlmostEqual(quadratic["estimate"], 2.)
+        adjacent = contrasts["adjacent_levels"]["prefix_mae_delta"]
+        self.assertEqual([contrast["estimate"] for contrast in adjacent.values()], [3., 7., 11., 15.])
 
     def test_matched_slope_uses_common_windows_and_demo_weights(self):
         def data(mode, prefix, factor):

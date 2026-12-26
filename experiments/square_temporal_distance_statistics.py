@@ -135,15 +135,34 @@ def compare_far_two_seeds(left, right):
         raise ValueError("The two seeds used different distant exchanges")
     count = len({r["demo"] for r in left["rows"]})
     draws = np.random.default_rng([612, left["sample_seed"]]).integers(count, size=(10000, count))
-    output = {}
-    for moved in (0, 2, 4, 6, 8):
-        arms = [k for k in labels if left["arms"][k]["moved_parent_slots"] == moved]
-        output[moved] = {
-            m: estimate((by_demo(left, values(left, arms, m).mean(axis=1))
-                         + by_demo(right, values(right, arms, m).mean(axis=1))) * .5, draws)
-            for m in METRICS
+    levels = (0, 2, 4, 6, 8)
+    groups = [[k for k in labels if left["arms"][k]["moved_parent_slots"] == moved]
+              for moved in levels]
+    if [len(group) for group in groups] != [1, 4, 6, 4, 1]:
+        raise ValueError("Expected every subset of the four distant exchanges")
+    by_moved_slots = {moved: {} for moved in levels}
+    contrasts = {name: {} for name in (
+        "full_minus_four_single_exchanges",
+        "quadratic_coefficient_per_exchange_squared",
+        "adjacent_levels",
+    )}
+    for metric in METRICS:
+        clusters = sum(by_demo(report, np.column_stack([
+            values(report, group, metric).mean(axis=1) for group in groups
+        ])) for report in (left, right)) * .5
+        for index, moved in enumerate(levels):
+            by_moved_slots[moved][metric] = estimate(clusters[:, index], draws)
+        # Marginal effects are measured relative to the zero-exchange arm.
+        additive_excess = clusters[:, 4] - 4 * clusters[:, 1] + 3 * clusters[:, 0]
+        contrasts["full_minus_four_single_exchanges"][metric] = estimate(additive_excess, draws)
+        # One exchange moves two of the eight parents. Fit a free intercept and slope.
+        quadratic = np.polynomial.polynomial.polyfit(np.arange(len(levels)), clusters.T, deg=2)[2]
+        contrasts["quadratic_coefficient_per_exchange_squared"][metric] = estimate(quadratic, draws)
+        contrasts["adjacent_levels"][metric] = {
+            f"{high}_minus_{low}_moved_slots": estimate(delta, draws)
+            for low, high, delta in zip(levels[:-1], levels[1:], np.diff(clusters, axis=1).T, strict=True)
         }
-    return output
+    return by_moved_slots, contrasts
 
 
 def main():
@@ -169,7 +188,7 @@ def main():
     elif args.far_two_seed_comparison:
         if len(reports) != 2:
             parser.error("Supply the Tree reports with all distant exchanges for both seeds")
-        output["joint_far_by_moved_slots"] = compare_far_two_seeds(*reports)
+        output["joint_far_by_moved_slots"], output["joint_far_contrasts"] = compare_far_two_seeds(*reports)
     print(json.dumps(output, indent=2, allow_nan=False))
 
 
