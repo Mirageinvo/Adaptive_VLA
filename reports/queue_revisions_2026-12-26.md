@@ -25,3 +25,4 @@
 | Дальние обмены seed 102 и совместный анализ с seed 101 | Изолированный раннер поверх `3b6c8db697bb57434918143f0609b7eac3dca6a8` на aicenter1 | `reports/square_distance_far_3b6c8db/{diagnostic_sha256.txt,two_seed_far.json}` |
 | Geometry Intervention с последовательностью доноров | Ожидавшая очередь переключена до первого эпизода на изолированный раннер поверх `3b6c8db697bb57434918143f0609b7eac3dca6a8` | `reports/square_geometry_sr_31247da/diagnostic_sha256.txt`, `geometry_donors` в эпизодах G02 |
 | Совместные наклоны и SR двух сидов matched-пары | CPU-анализ поверх `3b6c8db697bb57434918143f0609b7eac3dca6a8` на aicenter3 | `reports/square_progressive_joint_3b6c8db/diagnostic_sha256.txt` |
+| Финальный парный анализ LIBERO L16 и L24 | CPU-анализатор поверх `2d18ea424a3c3036fc1d5d80a187d97e907f2379` на ccmplanner | `reports/libero_flat16_20261226/joint_final_code.sha256` и `joint_L{16,24}_500.json` |

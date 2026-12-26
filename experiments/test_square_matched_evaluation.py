@@ -1,4 +1,5 @@
 import json
+import hashlib
 from pathlib import Path
 from tempfile import TemporaryDirectory
 from types import SimpleNamespace
@@ -6,12 +7,51 @@ import unittest
 
 import k34_model
 from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, reuse_audit_prefix
-from square_libero_joint_sr import paired_sr
+from square_libero_joint_sr import libero, paired_sr, square
 from square_temporal_distance_probe import distance_probe_patterns
 from square_temporal_distance_statistics import analyze_report, compare_matched, compare_two_seeds
 
 
 class MatchedSquareEvaluationTest(unittest.TestCase):
+    def test_joint_square_rejects_two_reports_from_the_tree_architecture(self):
+        plan = dict(seeds=[101], policy_mode="parents_attn24", matched_readout=True,
+                    study_bank_sha256="bank", study_renderer={}, gpu="GPU", simulator_versions={},
+                    horizon=400, execute=8, plan_horizon=20, temporal_ensemble=False,
+                    exit_depth=24, query_layers=352, readout_geometry_sha256="grid",
+                    pilot_manifest_sha256="pilot", batch_schedule_sha256="schedule")
+        rows = [dict(seed=101, state_sha256="state", rgb_sha256="rgb", proprio_sha256="proprio", success=1)]
+        with TemporaryDirectory() as root:
+            paths = [Path(root) / f"{i}.json" for i in range(4)]
+            for i, path in enumerate(paths):
+                mode = "progressive_flat_attn24" if i >= 2 else "parents_attn24"
+                path.write_text(json.dumps(dict(status="completed", episodes=rows,
+                                                plan=dict(plan, policy_mode=mode, training_seed=101 + i % 2))))
+            self.assertEqual(square(paths[:2], paths[2:])["depth"], 24)
+            with self.assertRaisesRegex(ValueError, "Progressive Flat"):
+                square(paths[:2], paths[:2])
+
+    def test_libero_l24_uses_l24_arm_and_checkpoint_metadata(self):
+        starts = [dict(init_state_id=i, init_hash=str(i), init_hash_full=str(i), rollout_seed=101, success=1)
+                  for i in range(5)]
+        with TemporaryDirectory() as root:
+            roots = [Path(root) / label for label in ("tree", "flat")]
+            for folder, mode in zip(roots, ("parents_attn24", "flat_attn24"), strict=True):
+                folder.mkdir()
+                arms = {f"{mode}_s{seed}_d24": dict(spec=dict(ckpt_sha1="weight", source=dict(ckpt_sha1="source")))
+                        for seed in (0, 1)}
+                plan = dict(arms=arms, starts={"0": [0]}, source_plan_sha1="source-plan",
+                            archive_contract="protocol", bar_revision="BAR", n_envs=5, env_seed=101, bounds=[],
+                            bank=dict(bank_id="bank", files=[]), setup={}, baseline={"0:0": dict(episodes=starts)})
+                raw = json.dumps(plan).encode()
+                (folder / "plan.json").write_bytes(raw)
+                for arm in arms:
+                    block = folder / "rollouts" / arm / "t0_i0.json"
+                    block.parent.mkdir(parents=True)
+                    block.write_text(json.dumps(dict(episodes=starts, joint=dict(label=arm, k34_depth=24,
+                        k34_plan_sha1=hashlib.sha1(raw).hexdigest(), k34_ckpt_sha1="weight", k34_source_sha1="source"))))
+            result = libero(*roots, depth=24)
+            self.assertEqual((result["depth"], result["common_starts"]), (24, 5))
+
     def test_runtime_checks_every_exit_in_both_architectures(self):
         for mode in ARMS:
             for depth, layers in ((8, 32), (16, 128), (24, 352)):

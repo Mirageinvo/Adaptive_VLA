@@ -39,12 +39,15 @@ def paired_sr(tree, flat, strata):
 def square(tree, flat):
     paths = [*tree, *flat]
     reports = [episodes(p) for p in paths]
+    expected_modes = ("parents_attn24", "parents_attn24", "progressive_flat_attn24", "progressive_flat_attn24")
     protocol = ("study_bank_sha256", "study_renderer", "gpu", "simulator_versions", "horizon",
                 "execute", "plan_horizon", "temporal_ensemble", "exit_depth", "query_layers",
                 "readout_geometry_sha256")
     first_plan, first_rows = reports[0]
     keys = start_keys(first_rows, True)
-    for plan, rows in reports:
+    for (plan, rows), mode in zip(reports, expected_modes, strict=True):
+        if plan.get("policy_mode") != mode:
+            raise ValueError("Supply two Tree reports followed by the matching Progressive Flat reports")
         if (any(plan[k] != first_plan[k] for k in protocol)
                 or not plan["matched_readout"] or start_keys(rows, True) != keys):
             raise ValueError("Square requires the same matched geometry, renderer, bank and physical starts")
@@ -61,7 +64,9 @@ def square(tree, flat):
                 **paired_sr(outcomes[:2], outcomes[2:], np.zeros(len(keys))))
 
 
-def libero(tree, flat, starts_limit=None):
+def libero(tree, flat, starts_limit=None, *, depth=16):
+    if depth not in (8, 16, 24):
+        raise ValueError("LIBERO depth must be 8, 16 or 24")
     roots = (tree, flat)
     plans = [json.loads((root / "plan.json").read_text()) for root in roots]
     fields = ("starts", "source_plan_sha1", "archive_contract", "bar_revision", "n_envs", "env_seed", "bounds")
@@ -71,7 +76,7 @@ def libero(tree, flat, starts_limit=None):
                 != {k: v for k, v in plans[1]["setup"].items() if k != "ckpt"})):
         raise ValueError("LIBERO plans do not use the same frozen starts or rollout protocol")
     outcomes, tasks, inputs, blocks = [[], [], [], []], [], {}, []
-    dirs = [(root, f"{mode}_s{seed}_d16", plan) for root, mode, plan in
+    dirs = [(root, f"{mode}_s{seed}_d{depth}", plan) for root, mode, plan in
             zip(roots, ("parents_attn24", "flat_attn24"), plans, strict=True) for seed in (0, 1)]
     hashes = {root: hashlib.sha1((root / "plan.json").read_bytes()).hexdigest() for root in roots}
     for task, starts in sorted(plans[0]["starts"].items(), key=lambda x: int(x[0])):
@@ -88,7 +93,7 @@ def libero(tree, flat, starts_limit=None):
                 raw = p.read_bytes()
                 data = json.loads(raw)
                 joint, info = data["joint"], plan["arms"][arm]["spec"]
-                if (joint["label"] != arm or joint["k34_depth"] != 16
+                if (joint["label"] != arm or joint["k34_depth"] != depth
                         or joint["k34_plan_sha1"] != hashes[root]
                         or joint["k34_ckpt_sha1"] != info["ckpt_sha1"]
                         or joint["k34_source_sha1"] != info["source"]["ckpt_sha1"]
@@ -101,7 +106,7 @@ def libero(tree, flat, starts_limit=None):
             tasks.extend([int(task)] * len(expected))
     if starts_limit is not None and len(tasks) != starts_limit:
         raise ValueError(f"Expected {starts_limit} common starts, found {len(tasks)}")
-    return dict(seeds=[0, 1], depth=16, blocks=blocks, inputs=inputs,
+    return dict(seeds=[0, 1], depth=depth, blocks=blocks, inputs=inputs,
                 plan_sha256={str(root): sha256(root / "plan.json") for root in roots},
                 **paired_sr(outcomes[:2], outcomes[2:], tasks))
 
@@ -113,12 +118,14 @@ def main():
     parser.add_argument("--flat", type=Path, nargs="+", required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--starts-limit", type=int)
+    parser.add_argument("--depth", type=int, choices=(8, 16, 24), help="LIBERO exit depth (default: 16)")
     args = parser.parse_args()
     if args.suite == "libero" and len(args.tree) == len(args.flat) == 1:
         if args.starts_limit is not None and (args.starts_limit < 5 or args.starts_limit % 5):
             parser.error("Choose a positive limit in complete five-episode LIBERO blocks")
-        result = libero(args.tree[0], args.flat[0], args.starts_limit)
-    elif args.suite == "square" and len(args.tree) == len(args.flat) == 2 and args.starts_limit is None:
+        result = libero(args.tree[0], args.flat[0], args.starts_limit, depth=args.depth or 16)
+    elif (args.suite == "square" and len(args.tree) == len(args.flat) == 2
+          and args.starts_limit is None and args.depth is None):
         result = square(args.tree, args.flat)
     else:
         parser.error("Supply one LIBERO rollout root or two Square rollout reports per architecture")
