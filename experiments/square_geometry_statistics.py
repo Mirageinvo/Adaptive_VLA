@@ -108,6 +108,7 @@ def analyze(rows, sample_seed, permutations):
     leave_out, donors = paired_geometry(intervals, demos, sample_seed, permutations)
     mean_density = np.stack([temporal_density(iv, density.shape[1]) for iv in leave_out])
     fixed = np.all(intervals == intervals[0])
+    eligible = demos[:, None] != demos[None, :]
     result = {}
     for metric in METRICS:
         pair, mean = rank_matches(density, mean_density, np.asarray([r[metric] for r in rows], dtype=float))
@@ -116,14 +117,20 @@ def analyze(rows, sample_seed, permutations):
         # noise introduced by averaging a constant grid or recomputing its density.
         if fixed:
             mean, perm = own, np.broadcast_to(own, donors.shape)
+            all_donors = own
         else:
             perm = pair[np.arange(len(rows)), donors]
+            valid = eligible & np.isfinite(pair)
+            count = valid.sum(axis=1)
+            all_donors = np.divide(np.where(valid, pair, 0.).sum(axis=1), count,
+                                   out=np.full(len(rows), np.nan), where=count > 0)
         result[metric] = {
             "own": summarize(own, demos, sample_seed),
             "leave_demo_out": summarize(mean, demos, sample_seed),
             "permuted": summarize(perm, demos, sample_seed),
             "own_minus_leave_demo_out": summarize(own - mean, demos, sample_seed, contrast=True),
             "own_minus_permuted": summarize(own - perm, demos, sample_seed, contrast=True),
+            "own_minus_all_donors": summarize(own - all_donors, demos, sample_seed),
         }
     adjusted = holm({(metric, name): row["p_two_sided"]
                      for metric, values in result.items() for name, row in values.items()})

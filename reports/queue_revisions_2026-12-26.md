@@ -13,3 +13,8 @@
 | Geometry Fixed Mixing на aicenter3 H100 №5 | Изолированная диагностика с обновлённой обработкой фиксированных сеток | `reports/square_geometry_457dabe_fixed/{checkout_revision.txt,diagnostic_sha256.txt}` |
 | LIBERO Flat16 на ccmplanner | Архив инференса `9e3274fcb18ded0b5d4665be6137ae3de5c9d109`, отдельный раннер из `7d31ae8` | `reports/libero_flat16_20261226/flat16_L{16,24}/plan.json`, поля `runner_sha1` и `source_plan_sha1` |
 | Geometry Can и Lift на ccmplanner | Изолированные диагностики поверх `457dabe86f6f868f8d13f8c93389642b3ee887da` | `reports/geometry_can_lift_457dabe/{checkout_revision.txt,diagnostic_sha256.txt}` |
+| Parent Permutation seed 102 | Архив `185c649293865dbca30f904cbb8482e43b2c2dfa` на aicenter1 | `reports/square_parent_permutation_seed102_185c649/source_revision.txt` |
+| Дополнительные перестановки seed 101 | Изолированные изменения поверх `8fae02eda79c29238208cc5079fc046d6ead21a2` на aicenteritl | `reports/square_parent_permutation_seed101_8fae02e/{checkout_revision.txt,diagnostic_sha256.txt}` |
+| Полный matched Tree vs Progressive Flat | Изолированный раннер поверх `8fae02eda79c29238208cc5079fc046d6ead21a2`, H100 №5 для seed 101 и H100 №2 для seed 102 | `data/square_progressive_full_8fae02e/seed_{101,102}/{checkout_revision.txt,diagnostic_sha256.txt}` |
+| Distance, Geometry Intervention и Locality | Изолированные диагностики поверх `8fae02eda79c29238208cc5079fc046d6ead21a2` | `reports/square_mechanism_probes_8fae02e_{a1,itl,a3}/diagnostic_sha256.txt` |
+| Fixed Mixing и Gated24 dev64 | Раннер `7d31ae8fa03e3c40ef65dacc882a4d81408a2a5b` на aicenteritl | `reports/square_fixed_gated_sr_8fae02e/checkout_revision.txt` |

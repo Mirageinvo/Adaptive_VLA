@@ -1,6 +1,6 @@
 """Offline paired interventions on the learned temporal grid of S10."""
 import argparse
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from pathlib import Path
 from unittest.mock import patch
 
@@ -14,6 +14,7 @@ from robomimic_square_pose_feedback import osc_scale
 from robomimic_square_tree import DATASETS, matched_windows, window_inputs
 from robomimic_square_tree_exits import POSITION_OFFSET, load_trained
 from square_geometry_statistics import paired_geometry, summarize
+from square_parent_permutation import record_visual_maps, replay_visual_maps
 from square_prefix_pilot import root_intervals
 from tree_mechanisms_cache import capture, demonstration_poses, sampled_rows
 
@@ -21,7 +22,7 @@ from tree_mechanisms_cache import capture, demonstration_poses, sampled_rows
 @contextmanager
 def geometry_override(model, arm, grid):
     ops = model.T
-    use_grid = arm in ("G01", "G02")
+    use_grid = arm in ("G00_replay", "G01", "G02")
 
     def root(logits, fixed=False):
         if use_grid:
@@ -58,11 +59,13 @@ def main():
     parser.add_argument("--dataset", type=Path)
     parser.add_argument("--count", type=int, default=256)
     parser.add_argument("--sample-seed", type=int, default=101)
+    parser.add_argument("--donors", type=int, default=4)
+    parser.add_argument("--freeze-visual-router", action="store_true")
     parser.add_argument("--source-revision")
     args = parser.parse_args()
     args.profile = "v100"
-    if args.count < 2 or args.out.exists():
-        parser.error("Use a fresh report and at least two validation windows")
+    if args.count < 2 or args.donors < 1 or args.out.exists():
+        parser.error("Use a fresh report, at least two windows and at least one donor assignment")
     policy, parent, report = load_trained(args)
     model = policy.model
     if (parent["task"] != "square" or model.tree_variant.get("parent_feature") != "level_mean"
@@ -74,8 +77,10 @@ def main():
     names = ("G00", "G01", "G02", "G03", "G04")
     grids, demos, rotations, keys = [], [], [], []
     output = dict(status="incomplete", training_seed=report["seed"], source_revision=args.source_revision,
+                  count=args.count, donor_assignments=args.donors, frozen_visual_router=args.freeze_visual_router,
                   weights_sha256=report["weights_sha256"], dataset_sha256=report["dataset_sha256"],
                   train_sha256=sha256(args.run / "train.json"), implementation_sha256=sha256(Path(__file__)),
+                  visual_router_implementation_sha256=sha256(Path(__file__).with_name("square_parent_permutation.py")),
                   arms=dict(zip(names, ("own", "leave_demo_out_mean", "cross_demo_donor",
                                         "uniform", "prefix50"), strict=True)), rows=[])
     with torch.inference_mode():
@@ -89,7 +94,7 @@ def main():
             keys.append((demo, start))
             demos.append(demo)
         grids = np.stack(grids)
-        averages, donors = paired_geometry(grids, demos, args.sample_seed, 1)
+        averages, donors = paired_geometry(grids, demos, args.sample_seed, args.donors)
         threshold = float(np.quantile(rotations, .75))
         output["fast_rotation_threshold_rad_per_step"] = threshold
         output["donor_seed"] = args.sample_seed
@@ -100,19 +105,40 @@ def main():
                 raise ValueError("Interventions require 20 real actions")
             reference = target[0, :, :6].float().cpu().numpy()
             high_rotation = rotations[position] >= threshold
-            errors = {}
-            for arm, grid in zip(names, (None, averages[position], grids[donors[0, position]], None, None),
-                                 strict=True):
-                with geometry_override(model, arm, grid), torch.autocast("cuda", dtype=policy.dtype):
-                    plan = model(inputs, POSITION_OFFSET, k21_model.state11(state), exit_depth=24)
+            state = k21_model.state11(state)
+
+            def predict():
+                with torch.autocast(policy.device.type, dtype=policy.dtype):
+                    return model(inputs, POSITION_OFFSET, state, exit_depth=24)
+
+            with record_visual_maps(model) if args.freeze_visual_router else nullcontext() as maps:
+                own = predict()
+
+            def override(arm, grid):
+                router = replay_visual_maps(model, maps) if args.freeze_visual_router else nullcontext()
+                with geometry_override(model, arm, grid), router:
+                    return predict()
+
+            replayed = override("G00_replay", grids[position])
+            if any(not torch.equal(own[key], replayed[key]) for key in ("arm", "grip_logit", "leaves", "weights")):
+                raise RuntimeError(f"Own-grid replay changed the prediction at validation window {index}")
+
+            def measure(plan):
                 motion, angle = action_errors(plan["arm"][0].float().cpu().numpy(), reference, scale)
-                errors[arm] = dict(motion_mm=float(motion.mean()), rotation_deg=float(angle.mean()),
-                                   prefix_motion_mm=float(motion[:policy.execute].mean()),
-                                   prefix_rotation_deg=float(angle[:policy.execute].mean()),
-                                   fast_rotation_deg=float(angle[high_rotation].mean()) if high_rotation.any() else None)
+                return dict(motion_mm=float(motion.mean()), rotation_deg=float(angle.mean()),
+                            prefix_motion_mm=float(motion[:policy.execute].mean()),
+                            prefix_rotation_deg=float(angle[:policy.execute].mean()),
+                            fast_rotation_deg=float(angle[high_rotation].mean()) if high_rotation.any() else None)
+
+            donor_rows = [measure(override("G02", grids[donor])) for donor in donors[:, position]]
+            donor_mean = {key: (float(np.mean([row[key] for row in donor_rows])) if value is not None else None)
+                          for key, value in donor_rows[0].items()}
+            errors = dict(G00=measure(own), G01=measure(override("G01", averages[position])), G02=donor_mean,
+                          G03=measure(override("G03", None)), G04=measure(override("G04", None)))
             demo, start = keys[position]
             output["rows"].append(dict(index=index, demo=demo, start=start,
-                                       donor_index=ids[donors[0, position]], errors=errors))
+                                       donor_indices=[ids[donor] for donor in donors[:, position]],
+                                       donor_errors=donor_rows, own_grid_replay_bitwise=True, errors=errors))
             if (position + 1) % 16 == 0:
                 write_json(args.out, output)
                 print(f"{position + 1}/{args.count}", flush=True)

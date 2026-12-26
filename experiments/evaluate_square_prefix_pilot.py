@@ -51,8 +51,9 @@ def evaluate(args):
     if getattr(args, "parent_intervention", None) is not None:
         from square_parent_permutation import install
         if args.depth != 24 or args.parent_mix is not None or args.visual_parent is not None:
-            raise ValueError("Parent intervention requires ordinary S00 at L24")
-        intervention = install(policy.model, args.parent_intervention, args.permutation_id)
+            raise ValueError("Temporal permutation requires L24 and no additional intervention")
+        intervention = install(policy.model, args.parent_intervention, args.permutation_id,
+                               getattr(args, "parent_order", None))
         intervention["implementation_sha256"] = sha256(Path(__file__).with_name("square_parent_permutation.py"))
     if args.parent_mix is not None:
         pilot_ops.configure(policy.model, pilot_ops.spec(parent_mix=args.parent_mix))
@@ -90,8 +91,11 @@ def main():
     parser.add_argument("--count", type=int, choices=(32, 64, 256), default=64)
     parser.add_argument("--visual-parent", type=float)
     parser.add_argument("--parent-mix", type=float, nargs=2)
-    parser.add_argument("--parent-intervention", choices=("identity", "P10", "P01", "P11", "mean"))
-    parser.add_argument("--permutation-id", type=int, choices=(0, 1), default=0)
+    from square_parent_permutation import ARMS
+
+    parser.add_argument("--parent-intervention", choices=ARMS)
+    parser.add_argument("--permutation-id", type=int, default=0)
+    parser.add_argument("--parent-order", type=int, nargs=8)
     evaluate(parser.parse_args())
 
 

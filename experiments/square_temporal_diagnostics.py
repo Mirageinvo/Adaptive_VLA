@@ -270,16 +270,18 @@ def main():
             write_json(args.out, output)
             print(f"{len(output['rows'])}/{args.count} {demo} {start}", flush=True)
     if args.stage == "geometry":
-        output["summary"], output["geometry_controls"] = geometry_analysis(output["rows"], args.sample_seed)
         if args.permutations and args.count > 1:
             from square_geometry_statistics import analyze
 
             output["permutations"] = args.permutations
             output["geometry_inference"] = analyze(output["rows"], args.sample_seed, args.permutations)
             if (task == "square" and report["seed"] == 102
-                    and report.get("parent_feature") == "level_mean" and not report.get("prefix_pilot")):
+                    and report.get("parent_feature") == "level_mean"
+                    and report.get("temporal_geometry") == "learned" and not report.get("prefix_pilot")):
                 output["registered_check"] = dict(metric="rotation_rad", contrast="own_minus_permuted",
                                                   direction="positive", seed=102, model="S10")
+        else:
+            output["summary"], output["geometry_controls"] = geometry_analysis(output["rows"], args.sample_seed)
     output["status"] = "completed"
     write_json(args.out, output)
 

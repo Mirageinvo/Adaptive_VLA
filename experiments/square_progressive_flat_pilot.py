@@ -1,4 +1,4 @@
-"""Short, matched Square fit from one BAR checkpoint for Tree and Progressive Flat."""
+"""Matched Square training from one BAR checkpoint for Tree and Progressive Flat."""
 import argparse
 import hashlib
 import json
@@ -124,16 +124,24 @@ def main():
     parser.add_argument("--accumulate", type=int, default=1)
     parser.add_argument("--val-windows", type=int, default=4)
     parser.add_argument("--matched-readout", action="store_true")
+    parser.add_argument("--full", action="store_true", help="Use the complete matched K-34 budget from BAR")
     parser.add_argument("--source-revision")
     args = parser.parse_args()
-    if not 0 <= args.warm_updates < args.updates <= 1000 or min(args.accumulate, args.val_windows) < 1:
-        parser.error("Use positive sampling budgets and up to 1000 updates, including joint training")
+    if args.full:
+        if not args.matched_readout:
+            parser.error("The full comparison requires matched readout")
+        args.warm_updates = k34_train.WARM_UPDATES
+        args.updates = args.warm_updates + k34_train.MAIN_UPDATES
+        args.accumulate = 4
+    if (not 0 <= args.warm_updates < args.updates or (not args.full and args.updates > 1000)
+            or min(args.accumulate, args.val_windows) < 1):
+        parser.error("Use positive sampling budgets and up to 1000 updates for a pilot")
     if args.updates > 32 and args.val_windows < 32:
         parser.error("Use at least 32 validation windows for an extended pilot")
     args.out.mkdir(parents=True, exist_ok=False)
     contract = dict(status="incomplete", seed=args.seed, updates=args.updates,
                     warm_updates=args.warm_updates, accumulation=args.accumulate,
-                    matched_readout=args.matched_readout, source_revision=args.source_revision,
+                    matched_readout=args.matched_readout, full=args.full, source_revision=args.source_revision,
                     implementation_sha256={**source_hashes(), **{Path(p).name: sha256(Path(p))
                                            for p in (__file__, k34_progressive_flat.__file__)}},
                     comparison="same BAR, Square windows, update schedule and K-34 objective")
