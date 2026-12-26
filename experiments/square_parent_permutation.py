@@ -47,13 +47,13 @@ def replay_visual_maps(model, recorded):
         raise RuntimeError("Frozen router did not replay all calls")
 
 
-def contract(arm, permutation, order=None, *, flat=False):
+def contract(arm, permutation, order=None, *, flat=False, after_expand=False):
     if arm not in ARMS or (order is not None and arm != "custom"):
         raise ValueError("Select a registered intervention")
     if arm in ("distance", "local", "custom"):
         if arm == "distance":
-            if not 0 <= permutation <= 4:
-                raise ValueError("Choose a cyclic shift between zero and four parent slots")
+            if not 0 <= permutation < 8:
+                raise ValueError("Choose a cyclic shift between zero and seven parent slots")
             order = [(i + permutation) % 8 for i in range(8)]
         if arm == "local":
             order = [i ^ 1 for i in range(8)]
@@ -61,13 +61,15 @@ def contract(arm, permutation, order=None, *, flat=False):
             raise ValueError("Supply a permutation of all eight parent slots")
         offsets = [abs(i - j) for i, j in enumerate(order)]
         query_order = [2 * parent + side for parent in order for side in (0, 1)]
-        return dict(arm=arm, permutations=[None, None if flat else list(order)],
-                    flat_query_order=query_order if flat else None,
+        after = flat or after_expand
+        return dict(arm=arm, permutations=[None, None if after else list(order)],
+                    flat_query_order=query_order if after else None, parent_order=list(order),
+                    site="before_layer17" if after else "before_expand2",
                     mean_absolute_slot_distance=sum(offsets) / len(offsets),
                     mean_circular_slot_distance=sum(min(d, 8 - d) for d in offsets) / len(offsets),
                     moved_parent_slots=sum(d > 0 for d in offsets),
                     geometry="per_observation_baseline", visual_maps="per_observation_baseline")
-    if flat or not 0 <= permutation < len(ORDERS):
+    if flat or after_expand or not 0 <= permutation < len(ORDERS):
         raise ValueError("Select a registered Tree intervention")
     first, second = ORDERS[permutation]
     return dict(arm=arm, permutations=[
@@ -76,7 +78,7 @@ def contract(arm, permutation, order=None, *, flat=False):
     ], geometry="per_observation_baseline", visual_maps="per_observation_baseline")
 
 
-def install(model, arm, permutation, order=None):
+def install(model, arm, permutation, order=None, *, after_expand=False):
     flat = model.mode in ("flat_attn24", "progressive_flat_attn24")
     variant = getattr(model, "tree_variant", {})
     temporal_probe = arm in ("distance", "local", "custom")
@@ -86,7 +88,7 @@ def install(model, arm, permutation, order=None):
             or variant.get("parent_feature", "own") != "own"
             or (geometry != "learned" and not (temporal_probe and geometry == "uniform"))))):
         raise ValueError("Use an unmodified S00 or a routed Flat control")
-    plan = contract(arm, permutation, order, flat=flat)
+    plan = contract(arm, permutation, order, flat=flat, after_expand=after_expand)
     query_order = plan.get("flat_query_order")
     identity = arm == "identity" or (arm in ("distance", "local", "custom") and plan["moved_parent_slots"] == 0)
     forward = model.forward
@@ -113,7 +115,7 @@ def install(model, arm, permutation, order=None):
                                      for key in snapshots}}
             stack.enter_context(patch.object(model, "T", frozen_ops))
             stack.enter_context(replay_visual_maps(model, maps))
-            if flat:
+            if query_order is not None:
                 layer = model._layer
 
                 def permute_final_block(index, text, actions, *args):

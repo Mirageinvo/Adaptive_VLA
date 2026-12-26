@@ -20,6 +20,22 @@ def processes(gpu_uuid):
     ).splitlines()
 
 
+def telemetry(gpu_uuid):
+    keys = ("clocks.sm", "clocks.mem", "temperature.gpu", "power.draw")
+    sample = subprocess.check_output(["nvidia-smi", "-i", gpu_uuid, "--query-gpu=" + ",".join(keys),
+                                      "--format=csv,noheader,nounits"], text=True)
+    return dict(zip(keys, map(str.strip, sample.strip().split(",")), strict=True))
+
+
+def paired_timing(rows):
+    demos = np.array([row["demo"] for row in rows])
+    differences = np.array([row["ms"]["tree"] - row["ms"]["flat"] for row in rows])
+    groups = np.array([differences[demos == demo].mean() for demo in np.unique(demos)])
+    draws = np.random.default_rng(614).choice(groups, size=(10000, len(groups))).mean(axis=1)
+    return dict(tree_minus_flat_mean_ms=float(groups.mean()), ci95_ms=np.quantile(draws, [.025, .975]).tolist(),
+                median_pair_difference_ms=float(np.median(differences)), demos=len(groups))
+
+
 @torch.inference_mode()
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -55,7 +71,7 @@ def main():
     result = dict(status="incomplete", gpu_uuid=uuid, dtype=str(tree.dtype), backend=tree_base["backend"],
                   dataset_sha256=tree_base["dataset_sha256"], implementation_sha256=sha256(Path(__file__)),
                   weights_sha256={name: rec[2]["weights_sha256"] for name, rec in records.items()},
-                  cuda_context=active, pairs={d: [] for d in depths})
+                  cuda_context=active, telemetry=[], pairs={d: [] for d in depths})
     for depth in depths:
         for name in order:
             policy = records[name][0]
@@ -64,6 +80,7 @@ def main():
             for i in range(args.warmup):
                 time_calls(policy, bank[i % len(bank)][2][:1])
         for repeat in range(args.rounds):
+            result["telemetry"].append(dict(depth=depth, round=repeat, **telemetry(uuid)))
             for i, (demo, start, frames) in enumerate(bank):
                 if i % 8 == 0 and processes(uuid) != active:
                     write_json(args.out, result)
@@ -82,6 +99,7 @@ def main():
             [row["ms"][name] for row in result["pairs"][d]], [50, 95]).tolist(), strict=True))
         for name in order
     } for d in depths}
+    result["paired_latency_ms"] = {d: paired_timing(rows) for d, rows in result["pairs"].items()}
     result["status"] = "completed"
     write_json(args.out, result)
 

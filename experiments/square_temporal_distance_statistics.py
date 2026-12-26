@@ -1,0 +1,126 @@
+"""Paired Square permutation summaries with demonstration-level resampling."""
+import argparse
+import json
+from pathlib import Path
+
+import numpy as np
+
+
+METRICS = ("prefix_mae_delta", "tail_mae_delta")
+
+
+def values(report, arms, metric):
+    return np.array([[r["arms"][arm][metric] for arm in arms] for r in report["rows"]])
+
+
+def by_demo(report, data):
+    demos = np.asarray([r["demo"] for r in report["rows"]])
+    return np.stack([data[demos == demo].mean(axis=0) for demo in np.unique(demos)])
+
+
+def estimate(clusters, draws):
+    distribution = clusters[draws].mean(axis=1)
+    return dict(estimate=float(clusters.mean()), ci95=np.quantile(distribution, [.025, .975]).tolist(),
+                demos=len(clusters))
+
+
+def shifted_arms(report, prefix):
+    return [f"{prefix}shift{i}" for i in range(8) if f"{prefix}shift{i}" in report["arms"]]
+
+
+def slope_by_demo(report, arms, metric, distance):
+    y = values(report, arms, metric)
+    if distance == "circular_slots":
+        x = np.array([[report["arms"][arm]["mean_circular_slot_distance"] for arm in arms]])
+        x = np.broadcast_to(x, y.shape)
+    else:
+        x = values(report, arms, distance)
+    # Center within each window so that the slope reflects only paired
+    # variations across shifts on the same input.
+    centered = x - x.mean(axis=1, keepdims=True)
+    numerator = by_demo(report, (centered * (y - y.mean(axis=1, keepdims=True))).sum(axis=1))
+    denominator = by_demo(report, np.square(centered).sum(axis=1))
+    if (denominator <= 0).any():
+        raise ValueError("Permutation distances must vary in every included demonstration")
+    return numerator / denominator
+
+
+def analyze_report(report):
+    rng = np.random.default_rng([612, report["sample_seed"]])
+    count = len({r["demo"] for r in report["rows"]})
+    draws = rng.integers(count, size=(10000, count))
+    arms = list(report["arms"])
+    output = dict(arms={}, contrasts={}, slopes={}, far_by_moved_slots={})
+    for metric in METRICS:
+        clustered = dict(zip(arms, by_demo(report, values(report, arms, metric)).T, strict=True))
+        for arm, cluster in clustered.items():
+            output["arms"].setdefault(arm, {})[metric] = estimate(cluster, draws)
+        for prefix in ("", "query_"):
+            shifts = shifted_arms(report, prefix)
+            if not shifts:
+                continue
+            for other in ("local_all", "shift1", "shift7"):
+                right = f"{prefix}{other}"
+                if right in clustered:
+                    key = f"{prefix}shift4_minus_{other}"
+                    output["contrasts"].setdefault(key, {})[metric] = estimate(
+                        clustered[f"{prefix}shift4"] - clustered[right], draws)
+            for forward in (1, 2, 3):
+                reverse = 8 - forward
+                left, right = f"{prefix}shift{reverse}", f"{prefix}shift{forward}"
+                if left in clustered and right in clustered:
+                    key = f"{left}_minus_shift{forward}"
+                    output["contrasts"].setdefault(key, {})[metric] = estimate(
+                        clustered[left] - clustered[right], draws)
+            distances = ["circular_slots"]
+            if "mean_distance_steps" in report["rows"][0]["arms"][shifts[0]]:
+                distances += ["mean_distance_steps", "prefix_distance_steps"]
+            family = output["slopes"].setdefault(prefix or "native_site", {})
+            for distance in distances:
+                family.setdefault(distance, {})[metric] = estimate(
+                    slope_by_demo(report, shifts, metric, distance), draws)
+        for moved in (0, 2, 4, 6, 8):
+            subset = [clustered[arm] for arm in arms if arm.startswith("far_")
+                      and report["arms"][arm]["moved_parent_slots"] == moved]
+            if subset:
+                output["far_by_moved_slots"].setdefault(str(moved), {})[metric] = dict(
+                    estimate(np.mean(subset, axis=0), draws), combinations=len(subset))
+    return output
+
+
+def compare_matched(left, right):
+    fields = ("dataset_sha256", "source_manifest_sha256", "sample_seed", "training_seed")
+    keys = lambda r: [(row["demo"], row["start"], row["index"]) for row in r["rows"]]
+    if (any(left[k] != right[k] for k in fields) or keys(left) != keys(right)
+            or not left.get("matched_pair") or not right.get("matched_pair")
+            or left["model_mode"] != "parents_attn24" or right["model_mode"] != "progressive_flat_attn24"):
+        raise ValueError("Use the Tree and Progressive Flat arms evaluated on the same windows and matched training")
+    left_shifts = shifted_arms(left, "query_")
+    right_shifts = shifted_arms(right, "")
+    if len(left_shifts) != 8 or len(right_shifts) != 8:
+        raise ValueError("Both models must have all eight shifts at the same point before layer 17")
+    count = len({r["demo"] for r in left["rows"]})
+    draws = np.random.default_rng([612, left["sample_seed"]]).integers(count, size=(10000, count))
+    return {d: {m: estimate(slope_by_demo(left, left_shifts, m, d) - slope_by_demo(right, right_shifts, m, d),
+                            draws) for m in METRICS}
+            for d in ("circular_slots", "mean_distance_steps", "prefix_distance_steps")}
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("reports", nargs="+", type=Path)
+    parser.add_argument("--matched-query-comparison", action="store_true")
+    args = parser.parse_args()
+    reports = [json.loads(path.read_text()) for path in args.reports]
+    if any(r["status"] != "completed" or len(r["rows"]) != r["count"] for r in reports):
+        raise ValueError("Use completed reports with all registered windows")
+    output = {str(path): analyze_report(report) for path, report in zip(args.reports, reports, strict=True)}
+    if args.matched_query_comparison:
+        if len(reports) != 2:
+            parser.error("Supply the matched Tree and Progressive Flat reports in that order")
+        output["tree_minus_progressive_flat_query_slope"] = compare_matched(*reports)
+    print(json.dumps(output, indent=2, allow_nan=False))
+
+
+if __name__ == "__main__":
+    main()

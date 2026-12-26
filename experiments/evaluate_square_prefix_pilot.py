@@ -30,7 +30,7 @@ def trial_contract(manifest, model, visual_parent):
                 training=recipe, batch_schedule_sha256=schedule)
 
 
-def evaluate(args):
+def evaluate(args, *, setup_geometry=None):
     import torch
 
     bank = read(args.bank)
@@ -53,7 +53,7 @@ def evaluate(args):
         if args.depth != 24 or args.parent_mix is not None or args.visual_parent is not None:
             raise ValueError("Temporal permutation requires L24 and no additional intervention")
         intervention = install(policy.model, args.parent_intervention, args.permutation_id,
-                               getattr(args, "parent_order", None))
+                               getattr(args, "parent_order", None), after_expand=getattr(args, "after_expand", False))
         intervention["implementation_sha256"] = sha256(Path(__file__).with_name("square_parent_permutation.py"))
     if args.parent_mix is not None:
         pilot_ops.configure(policy.model, pilot_ops.spec(parent_mix=args.parent_mix))
@@ -68,6 +68,8 @@ def evaluate(args):
     trial = trial_contract(manifest, policy.model, args.visual_parent)
     if intervention is not None:
         trial["parent_intervention"] = intervention
+    if setup_geometry is not None:
+        trial["geometry_intervention"] = setup_geometry(policy, parent, manifest)
     metadata = policy.rollout_metadata
     policy.rollout_metadata = lambda: dict(metadata(), study_bank_sha256=sha256(args.bank),
                                           study_renderer=renderer, training_seed=manifest["seed"],
@@ -96,6 +98,7 @@ def main():
     parser.add_argument("--parent-intervention", choices=ARMS)
     parser.add_argument("--permutation-id", type=int, default=0)
     parser.add_argument("--parent-order", type=int, nargs=8)
+    parser.add_argument("--after-expand", action="store_true")
     evaluate(parser.parse_args())
 
 

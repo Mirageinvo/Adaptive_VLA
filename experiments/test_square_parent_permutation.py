@@ -34,6 +34,17 @@ class ParentPermutationTest(unittest.TestCase):
         self.assertEqual(shifted["mean_absolute_slot_distance"], 4)
         self.assertEqual(contract("local", 0)["mean_absolute_slot_distance"], 1)
 
+    def test_reverse_shifts_keep_distance_and_tree_query_control_uses_child_pairs(self):
+        for shift in (1, 2, 3):
+            forward = contract("distance", shift)
+            reverse = contract("distance", 8 - shift)
+            inverse = [forward["parent_order"].index(i) for i in range(8)]
+            self.assertEqual(reverse["parent_order"], inverse)
+            self.assertEqual(reverse["mean_absolute_slot_distance"], forward["mean_absolute_slot_distance"])
+        plan = contract("distance", 7, after_expand=True)
+        self.assertEqual(plan["site"], "before_layer17")
+        self.assertEqual(plan["flat_query_order"], contract("distance", 7, flat=True)["flat_query_order"])
+
     def test_partial_swaps_preserve_unselected_slots_and_match_flat_pairs(self):
         partial = [1, 0, 2, 3, 4, 5, 6, 7]
         plan = contract("custom", 0, partial, flat=True)
@@ -56,6 +67,12 @@ class ParentPermutationTest(unittest.TestCase):
                 self.assertFalse(torch.equal(output["arm"], before["arm"]))
                 self.assertTrue(torch.equal(output["leaves"], before["leaves"]))
                 self.assertTrue(torch.equal(output["weights"], before["weights"]))
+                if model.hierarchical:
+                    model.forward = original
+                    install(model, "distance", 7, after_expand=True)
+                    swapped = model(self.batch, 1, self.state, exit_depth=24)
+                    self.assertFalse(torch.equal(swapped["arm"], before["arm"]))
+                    self.assertTrue(torch.equal(swapped["leaves"], before["leaves"]))
 
     def test_own_geometry_replays_actions_with_live_and_frozen_router(self):
         model = next(self.models())

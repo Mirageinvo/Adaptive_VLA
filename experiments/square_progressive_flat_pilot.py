@@ -21,9 +21,9 @@ from robomimic_square_tree_exits import (
 from square_tree_variants import configure, contract as tree_contract
 
 
-def new_policy(args, mode, builder):
+def new_policy(args, mode, builder, *, policy_type=None):
     torch.manual_seed(args.seed)
-    policy, parent = build_policy(args, args.base, mode, args.seed, model_builder=builder)
+    policy, parent = build_policy(args, args.base, mode, args.seed, model_builder=builder, policy_type=policy_type)
     if parent["task"] != "square":
         raise ValueError("The paired pilot requires a Square BAR source")
     model = policy.model
