@@ -19,13 +19,14 @@ def build(torch):
     class ProgressiveFlat(Parent):
         hierarchical = False
 
-        def __init__(self, *args, seed=0, **kwargs):
+        def __init__(self, *args, seed=0, matched_readout=False, **kwargs):
             rng = torch.random.get_rng_state()
             try:
                 super().__init__(*args, seed=seed, **kwargs)
             finally:
                 torch.random.set_rng_state(rng)
             self.mode = MODE
+            self.matched_readout = matched_readout
             # Keep the K-34 backbone and readout, and remove the learned tree geometry.
             for name in ("dur", "split1", "split2", "exp1", "exp2"):
                 delattr(self, name)
@@ -84,9 +85,14 @@ def build(torch):
                                                     keep_maps=self.keep_maps)
                         counters["router"].append(len(slots))
                         route_info.append(info)
+                grid = getattr(self, f"grid_{depth}").float().expand(batch_size, -1, -1)
+                if self.matched_readout:
+                    weights = (tree_ops["split_weights"](weights, previous_grid, grid[:, ::2, 1])
+                               if stage else tree_ops["root_weights"](grid))
+                    previous_grid = grid
                 if all_exits or depth == chosen:
-                    grid = getattr(self, f"grid_{depth}").float().expand(batch_size, -1, -1)
-                    weights = tree_ops["root_weights"](grid)
+                    if not self.matched_readout:
+                        weights = tree_ops["root_weights"](grid)
                     result = self._head(depth, actions[:, -grid.shape[1]:], grid, weights, counters)
                     result.update({("leaves" if depth == 24 else "nodes"): grid}, weights=weights)
                     exits[depth] = result

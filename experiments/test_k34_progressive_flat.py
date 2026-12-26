@@ -6,7 +6,9 @@ import numpy as np
 import torch
 
 import k26_model
+import k34_model
 from k34_progressive_flat import READOUT_QUERIES, build
+from square_tree_variants import configure, contract
 
 
 class ProgressiveFlatTest(unittest.TestCase):
@@ -62,3 +64,18 @@ class ProgressiveFlatTest(unittest.TestCase):
         result["arm"].square().mean().backward()
         for parameter in model.inserted_queries:
             self.assertGreater(parameter.grad.abs().sum().item(), 0)
+
+    def test_matched_readout_uses_uniform_tree_weights_at_every_exit(self):
+        args = (copy.deepcopy(self.bar), -np.ones(6), np.ones(6))
+        flat = self.model_type(*args, seed=101, matched_readout=True).eval()
+        tree = k34_model.build(torch)["K34Parents"](copy.deepcopy(self.bar), *args[1:], seed=101).eval()
+        configure(tree, contract("own", "uniform"))
+        tree.router.eps = 1.
+        for model in (flat, tree):
+            model.attach_exits()
+        with torch.inference_mode():
+            a = flat.forward_all(self.batch, 1, self.state)["exits"]
+            b = tree.forward_all(self.batch, 1, self.state)["exits"]
+        for depth in (8, 16, 24):
+            for key in ("leaves" if depth == 24 else "nodes", "weights"):
+                torch.testing.assert_close(a[depth][key], b[depth][key], rtol=0, atol=0)

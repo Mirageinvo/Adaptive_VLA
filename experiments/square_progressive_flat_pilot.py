@@ -15,18 +15,32 @@ from robomimic_can_bar_eval import restore_trainable
 from robomimic_can_bar_train import save_trainable
 from robomimic_can_replay import sha256, write_json
 from robomimic_square_tree import build_policy, matched_windows, window_inputs
-from robomimic_square_tree_exits import POSITION_OFFSET, exit_losses, parameter_groups, train_update, warmup_fingerprint
+from robomimic_square_tree_exits import (
+    POSITION_OFFSET, exit_losses, joint_lr, parameter_groups, source_hashes, train_update, warmup_fingerprint,
+)
+from square_tree_variants import configure, contract as tree_contract
 
 
-def run_arm(args, mode, builder):
+def new_policy(args, mode, builder):
     torch.manual_seed(args.seed)
     policy, parent = build_policy(args, args.base, mode, args.seed, model_builder=builder)
     if parent["task"] != "square":
         raise ValueError("The paired pilot requires a Square BAR source")
     model = policy.model
     model.attach_exits()
+    if args.matched_readout and mode == "parents_attn24":
+        configure(model, tree_contract("own", "uniform"))
+        model.router.eps = 1.
+    return policy, parent
+
+
+def run_arm(args, mode, builder):
+    policy, parent = new_policy(args, mode, builder)
+    model = policy.model
     windows, counts = matched_windows(parent, args.dataset)
-    valid = np.linspace(0, counts["valid"] - 1, min(4, counts["valid"]), dtype=int).tolist()
+    if counts["valid"] < args.val_windows:
+        raise ValueError("Not enough validation windows for the registered pilot budget")
+    valid = np.linspace(0, counts["valid"] - 1, args.val_windows, dtype=int).tolist()
     rng = np.random.default_rng(args.seed)
     batches = rng.integers(counts["train"], size=(args.updates, args.accumulate))
     groups = parameter_groups(model)
@@ -41,13 +55,17 @@ def run_arm(args, mode, builder):
     state = k21_model.state11(states)
     with torch.inference_mode(), torch.autocast(policy.device.type, dtype=policy.dtype):
         joint = model.forward_all(inputs, POSITION_OFFSET, state)["exits"]
+        geometry = hashlib.sha256()
         for depth, query_layers in zip(k34_model.EXITS, (32, 128, 352), strict=True):
             separate = model(inputs, POSITION_OFFSET, state, exit_depth=depth)
             if (sum(model.counters["active"]) != query_layers
                     or model.counters["heads"] != [depth]
                     or any(not torch.equal(separate[key], joint[depth][key]) for key in ("arm", "grip_logit"))):
                 raise RuntimeError(f"{mode} has an inconsistent L{depth} exit")
+            for key in ("leaves" if depth == 24 else "nodes", "weights"):
+                geometry.update(joint[depth][key].float().cpu().numpy().tobytes())
     result["joint_exit_parity"] = True
+    result["readout_geometry_sha256"] = geometry.hexdigest()
     del inputs, states, state, joint, separate
 
     @torch.inference_mode()
@@ -68,15 +86,24 @@ def run_arm(args, mode, builder):
             model.zero_grad(set_to_none=True)
             optimizer = k34_train.make_opt(torch, groups, phase)
             params = [p for group in optimizer.param_groups for p in group["params"]]
+        if step >= args.warm_updates:
+            for group in optimizer.param_groups:
+                group["lr"] = joint_lr(step - args.warm_updates, group["base"], args.updates - args.warm_updates)
         losses, norm = train_update(policy, windows, batch, optimizer, scaler, params)
-        result["updates"].append(dict(step=step + 1, loss=losses, gradient_norm=norm))
-        print(f"{mode} {step + 1}/{args.updates} {losses}", flush=True)
+        result["updates"].append(dict(step=step + 1, loss=losses, gradient_norm=norm,
+                                      lr={g["name"]: g["lr"] for g in optimizer.param_groups}))
+        if step == 0 or (step + 1) % 20 == 0 or step + 1 == args.updates:
+            print(f"{mode} {step + 1}/{args.updates} {losses}", flush=True)
     result["final_validation"] = validate()
     checkpoint = args.out / f"{mode}.pt"
     before = [warmup_fingerprint(policy, windows, valid, depth=d) for d in k34_model.EXITS]
     save_trainable(model, checkpoint)
-    restore_trainable(model, checkpoint)
-    after = [warmup_fingerprint(policy, windows, valid, depth=d) for d in k34_model.EXITS]
+    del validate, model, policy, optimizer, params, groups, group
+    torch.cuda.empty_cache()
+    restored, _ = new_policy(args, mode, builder)
+    restore_trainable(restored.model, checkpoint)
+    restored.model.eval()
+    after = [warmup_fingerprint(restored, windows, valid, depth=d) for d in k34_model.EXITS]
     if before != after:
         raise RuntimeError(f"Restoring {mode} changed its predictions")
     result["weights_sha256"] = sha256(checkpoint)
@@ -95,27 +122,37 @@ def main():
     parser.add_argument("--updates", type=int, default=16)
     parser.add_argument("--warm-updates", type=int, default=2)
     parser.add_argument("--accumulate", type=int, default=1)
+    parser.add_argument("--val-windows", type=int, default=4)
+    parser.add_argument("--matched-readout", action="store_true")
+    parser.add_argument("--source-revision")
     args = parser.parse_args()
-    if not 0 <= args.warm_updates < args.updates <= 32 or args.accumulate < 1:
-        parser.error("Use at most 32 updates, including at least one joint update")
+    if not 0 <= args.warm_updates < args.updates <= 1000 or min(args.accumulate, args.val_windows) < 1:
+        parser.error("Use positive sampling budgets and up to 1000 updates, including joint training")
+    if args.updates > 32 and args.val_windows < 32:
+        parser.error("Use at least 32 validation windows for an extended pilot")
     args.out.mkdir(parents=True, exist_ok=False)
     contract = dict(status="incomplete", seed=args.seed, updates=args.updates,
                     warm_updates=args.warm_updates, accumulation=args.accumulate,
-                    implementation_sha256={Path(p).name: sha256(Path(p))
-                                           for p in (__file__, k34_progressive_flat.__file__)},
+                    matched_readout=args.matched_readout, source_revision=args.source_revision,
+                    implementation_sha256={**source_hashes(), **{Path(p).name: sha256(Path(p))
+                                           for p in (__file__, k34_progressive_flat.__file__)}},
                     comparison="same BAR, Square windows, update schedule and K-34 objective")
     path = args.out / "pilot.json"
     write_json(path, contract)
     modes = ("parents_attn24", k34_progressive_flat.MODE)
     builders = (k34_model.build, lambda torch: {
-        "make": lambda _mode, *a, **kw: k34_progressive_flat.build(torch)(*a, **kw)
+        "make": lambda _mode, *a, **kw: k34_progressive_flat.build(torch)(
+            *a, matched_readout=args.matched_readout, **kw)
     })
     for mode, builder in zip(modes, builders, strict=True):
         contract[mode] = run_arm(args, mode, builder)
         write_json(path, contract)
         torch.cuda.empty_cache()
-    for field in ("bar_weights_sha256", "dataset_sha256", "batch_schedule_sha256",
-                  "validation_windows", "query_layers"):
+    fields = ("bar_weights_sha256", "dataset_sha256", "batch_schedule_sha256",
+              "validation_windows", "query_layers")
+    if args.matched_readout:
+        fields += ("readout_geometry_sha256",)
+    for field in fields:
         if contract[modes[0]][field] != contract[modes[1]][field]:
             raise ValueError(f"Different {field} in the paired pilot")
     contract["status"] = "completed"

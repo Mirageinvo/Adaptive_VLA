@@ -20,17 +20,25 @@ def interval_overlap(intervals, horizon):
                       - np.maximum(intervals[:, 0, None], ticks))
 
 
-def influence_metrics(influence, intervals):
+def influence_metrics(influence, intervals, response_floor=1e-6):
     region = interval_overlap(intervals, influence.shape[-1])
     total = influence.sum(axis=-1)
     inside = (influence * region).sum(axis=-1)
-    defined = total > 0
+    defined = total > response_floor
     fraction = np.divide(inside, total, out=np.zeros_like(inside), where=defined)
     expected = region.mean(axis=1)
-    return dict(inside_fraction=[float(x) if ok else None for x, ok in zip(fraction, defined, strict=True)],
+    def nullable(values, valid):
+        return [float(x) if ok else None for x, ok in zip(values, valid, strict=True)]
+
+    maximum_gain = 1. - expected
+    normalized = np.divide(fraction - expected, maximum_gain, out=np.zeros_like(fraction), where=maximum_gain > 0)
+    return dict(inside_fraction=nullable(fraction, defined),
                 uniform_fraction=expected.tolist(),
-                excess_fraction=[float(x) if ok else None for x, ok in zip(fraction - expected, defined, strict=True)],
-                total=total.tolist(), defined=defined.tolist(), zero_response_count=int((~defined).sum()))
+                excess_fraction=nullable(fraction - expected, defined),
+                normalized_locality=nullable(normalized, defined & (maximum_gain > 0)),
+                total=total.tolist(), defined=defined.tolist(), response_floor=response_floor,
+                zero_response_count=int((total == 0).sum()),
+                negligible_response_count=int(((total > 0) & ~defined).sum()))
 
 
 def temporal_density(intervals, horizon):
@@ -137,42 +145,51 @@ def geometry_analysis(rows, seed):
 @contextmanager
 def perturb(policy, site, stage, node, offsets):
     model = policy.model
+    applied = []
+
+    def add_offset(hidden):
+        perturbed = hidden.clone()
+        perturbed[:, node] += offsets.to(hidden.dtype)
+        applied.append((perturbed[:, node].float() - hidden[:, node].float()).norm(dim=-1))
+        return perturbed
+
     if site == "backbone":
         original = model._layer
 
         def layer(index, h_text, h_action, *args):
             if index == stage:
-                h_action = h_action.clone()
-                h_action[:, node] += offsets.to(h_action.dtype)
+                h_action = add_offset(h_action)
             return original(index, h_text, h_action, *args)
 
         with patch.object(model, "_layer", layer):
-            yield
+            yield applied
     else:
         original = model._head
 
         def head(depth, h, iv, w, counts):
             if depth == stage:
-                h = h.clone()
-                h[:, node] += offsets.to(h.dtype)
+                h = add_offset(h)
             return original(depth, h, iv, w, counts)
 
         with patch.object(model, "_head", head):
-            yield
+            yield applied
 
 
 def signed_response(policy, inputs, state, depth, site, stage, node, offsets):
-    output = []
+    output, norms = [], []
     for sign in (1, -1):
-        with perturb(policy, site, stage, node, sign * offsets):
+        with perturb(policy, site, stage, node, sign * offsets) as applied:
             with torch.autocast(policy.device.type, dtype=policy.dtype, enabled=policy.device.type == "cuda"):
                 prediction = policy.model(inputs, POSITION_OFFSET, k21_model.state11(state), exit_depth=depth)
+        if len(applied) != 1:
+            raise RuntimeError("Expected exactly one intervention")
+        norms.append(float(applied[0][0]))
         output.append(torch.cat((prediction["arm"].float(), prediction["grip_logit"].float()[..., None]), dim=-1))
     change = ((output[0] - output[1]) * .5)[0]
-    return change[:, :6].norm(dim=-1).cpu().numpy(), change[:, 6].abs().cpu().numpy()
+    return change[:, :6].norm(dim=-1).cpu().numpy(), change[:, 6].abs().cpu().numpy(), norms
 
 
-def locality(policy, inputs, state, features, radius, index):
+def locality(policy, inputs, state, features, radius, index, response_floor):
     model = policy.model
     observations = []
     # Compare newly introduced Tree nodes against all active Flat queries.
@@ -180,22 +197,26 @@ def locality(policy, inputs, state, features, radius, index):
     width = features["h8"].shape[-1]
     for depth, stage, start in zip((8, 16, 24), (0, 8, 16), starts, strict=True):
         intervals = features[f"iv{depth}"][0].cpu().numpy()
-        for site in ("backbone", "readout"):
-            motion, grip = [], []
+        comparisons = [("backbone", 24), ("readout", depth)]
+        if depth != 24:
+            comparisons.insert(1, ("backbone", depth))
+        for site, target in comparisons:
+            motion, grip, norms = [], [], []
             for slot in range(len(intervals)):
                 # The orthant/direction and absolute L2 scale are matched across architectures.
                 rng = np.random.default_rng([601, index, depth, slot])
                 direction = torch.as_tensor(rng.normal(size=width), device=policy.device, dtype=torch.float32)
                 offsets = direction * (radius / direction.norm())
-                target = 24 if site == "backbone" else depth
                 point, node = (stage, start + slot) if site == "backbone" else (depth, slot)
-                move, gripper = signed_response(policy, inputs, state, target, site, point, node, offsets)
+                move, gripper, applied = signed_response(policy, inputs, state, target, site, point, node, offsets)
                 motion.append(move)
                 grip.append(gripper)
+                norms.append(applied)
             m = np.stack(motion)
             observations.append(dict(level=depth, site=site, output_depth=target,
                                      intervals=intervals.tolist(), motion=m.tolist(),
-                                     grip_logit=np.stack(grip).tolist(), localization=influence_metrics(m, intervals)))
+                                     grip_logit=np.stack(grip).tolist(), actual_l2_plus_minus=norms,
+                                     localization=influence_metrics(m, intervals, response_floor)))
     return observations
 
 
@@ -209,19 +230,27 @@ def main():
     p.add_argument("--count", type=int, default=16)
     p.add_argument("--sample-seed", type=int, default=101)
     p.add_argument("--radius", type=float, default=.1)
+    p.add_argument("--response-floor", type=float, default=1e-6)
+    p.add_argument("--permutations", type=int, default=1000)
+    p.add_argument("--source-revision")
     args = p.parse_args()
     args.profile = "v100"
     if args.count < 1 or not np.isfinite(args.radius) or args.radius <= 0 or args.out.exists():
         p.error("Use a fresh report, a positive count and a finite positive intervention radius")
+    if not np.isfinite(args.response_floor) or args.response_floor < 0 or args.permutations < 0:
+        p.error("The response floor and the number of permutations must be nonnegative")
 
     policy, parent, report = load_trained(args)
-    if parent["task"] != "square":
-        p.error("Expected a Square K-34 checkpoint")
-    dataset = args.dataset or DATASETS["square"]
+    task = parent["task"]
+    allowed = ("square", "can", "lift") if args.stage == "geometry" else ("square",)
+    if task not in allowed or policy.spec.action_dim != 7:
+        p.error("Use a supported single-arm K-34 checkpoint")
+    dataset = args.dataset or DATASETS[task]
     windows, _ = matched_windows(parent, dataset)
     samples = sampled_rows(windows, dataset, "valid", args.count, args.sample_seed)
-    output = dict(status="incomplete", stage=args.stage, mode=policy.model.mode, count=args.count,
+    output = dict(status="incomplete", stage=args.stage, task=task, mode=policy.model.mode, count=args.count,
                   seed=args.sample_seed, radius_l2=args.radius, dataset_sha256=report["dataset_sha256"],
+                  training_seed=report["seed"], source_revision=args.source_revision,
                   weights_sha256=report["weights_sha256"], train_sha256=sha256(args.run / "train.json"),
                   implementation_sha256=sha256(Path(__file__)), rows=[])
     with torch.inference_mode():
@@ -235,12 +264,22 @@ def main():
                 positions, rotations = demonstration_poses(dataset, demo, start)
                 result = observable_geometry(features, target[0].float().cpu().numpy(), positions, rotations)
             else:
-                result = dict(influence=locality(policy, inputs, state, features, args.radius, index))
+                result = dict(influence=locality(policy, inputs, state, features,
+                                                 args.radius, index, args.response_floor))
             output["rows"].append(dict(index=index, demo=demo, start=start, **result))
             write_json(args.out, output)
             print(f"{len(output['rows'])}/{args.count} {demo} {start}", flush=True)
     if args.stage == "geometry":
         output["summary"], output["geometry_controls"] = geometry_analysis(output["rows"], args.sample_seed)
+        if args.permutations and args.count > 1:
+            from square_geometry_statistics import analyze
+
+            output["permutations"] = args.permutations
+            output["geometry_inference"] = analyze(output["rows"], args.sample_seed, args.permutations)
+            if (task == "square" and report["seed"] == 102
+                    and report.get("parent_feature") == "level_mean" and not report.get("prefix_pilot")):
+                output["registered_check"] = dict(metric="rotation_rad", contrast="own_minus_permuted",
+                                                  direction="positive", seed=102, model="S10")
     output["status"] = "completed"
     write_json(args.out, output)
 
