@@ -10,7 +10,8 @@ from torch.utils._python_dispatch import TorchDispatchMode
 from robomimic_can_replay import lock_output, sha256, write_json
 
 
-ATTENTION_OPS = {"_scaled_dot_product_flash_attention", "_scaled_dot_product_flash_attention_for_cpu",
+ATTENTION_OPS = {"scaled_dot_product_attention",
+                 "_scaled_dot_product_flash_attention", "_scaled_dot_product_flash_attention_for_cpu",
                  "_scaled_dot_product_efficient_attention", "_scaled_dot_product_cudnn_attention"}
 
 
@@ -24,7 +25,7 @@ def flops(op, args):
         x, y = args[:2]
         batch = prod(torch.broadcast_shapes(x.shape[:-2], y.shape[:-2]))
         return 2 * batch * x.shape[-2] * x.shape[-1] * y.shape[-1]
-    if op in ATTENTION_OPS and all(t.ndim >= 3 for t in args[:3]):
+    if op in ATTENTION_OPS and len(args) >= 3 and all(t.ndim >= 3 for t in args[:3]):
         q, k, v = args[:3]
         # Dense-equivalent accounting, even if a kernel skips padding or masked positions.
         return 2 * prod(q.shape[:-2]) * q.shape[-2] * k.shape[-2] * (q.shape[-1] + v.shape[-1])

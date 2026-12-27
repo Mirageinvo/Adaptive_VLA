@@ -8,6 +8,7 @@ import unittest
 import k34_model
 from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, reuse_audit_prefix
 from square_libero_joint_sr import libero, paired_sr, square
+from square_final_summary import depth_interaction
 from square_temporal_distance_probe import distance_probe_patterns
 from square_temporal_distance_statistics import (
     ACTION_ARMS, action_additivity_by_demo, analyze_report, compare_far_two_seeds, compare_matched,
@@ -54,6 +55,32 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
                         k34_plan_sha1=hashlib.sha1(raw).hexdigest(), k34_ckpt_sha1="weight", k34_source_sha1="source"))))
             result = libero(*roots, depth=24)
             self.assertEqual((result["depth"], result["common_starts"]), (24, 5))
+
+    def test_depth_interaction_resamples_whole_starts_across_both_seeds(self):
+        panel = {}
+        with TemporaryDirectory() as root:
+            for depth in (16, 24):
+                plan = dict(seeds=[800, 801], matched_readout=True, study_bank_sha256="bank",
+                            study_renderer={}, gpu="gpu", simulator_versions={}, horizon=400,
+                            execute=8, plan_horizon=20, temporal_ensemble=False, exit_depth=depth,
+                            query_layers=depth, readout_geometry_sha256="grid",
+                            pilot_manifest_sha256="pilot", batch_schedule_sha256="schedule")
+                for mode in ARMS:
+                    for seed in (101, 102):
+                        path = Path(root) / f"{mode}_{seed}_{depth}.json"
+                        success = [int((depth == 16) == (seed == 101)), int((depth == 24) == (seed == 101))]
+                        if mode == ARMS[1]:
+                            success = [0, 0]
+                        rows = [dict(seed=key, state_sha256=str(key), rgb_sha256="rgb", proprio_sha256="proprio",
+                                     success=value) for key, value in zip(plan["seeds"], success, strict=True)]
+                        path.write_text(json.dumps(dict(status="completed", episodes=rows,
+                                                        plan=dict(plan, policy_mode=mode, training_seed=seed,
+                                                                  checkpoint_sha256=f"{mode}:{seed}"))))
+                        panel.setdefault((depth, mode), []).append(path)
+            args = [panel[depth, mode] for depth in (16, 24) for mode in ARMS]
+            self.assertEqual(depth_interaction(*args, 2)["joint"], dict(delta_pp=0., ci95_pp=[0., 0.]))
+            with self.assertRaisesRegex(ValueError, "complete common bank"):
+                depth_interaction(*args, 1024)
 
     def test_runtime_checks_every_exit_in_both_architectures(self):
         for mode in ARMS:

@@ -36,7 +36,7 @@ def paired_sr(tree, flat, strata):
                 joint=report(diff, runs.mean(axis=0)))
 
 
-def square(tree, flat):
+def square_panel(tree, flat):
     paths = [*tree, *flat]
     reports = [episodes(p) for p in paths]
     expected_modes = ("parents_attn24", "parents_attn24", "progressive_flat_attn24", "progressive_flat_attn24")
@@ -58,9 +58,15 @@ def square(tree, flat):
     seeds = [r[0]["training_seed"] for r in reports[:2]]
     if len(set(seeds)) != 2:
         raise ValueError("Supply two different training seeds")
+    return reports, keys, seeds
+
+
+def square(tree, flat):
+    reports, keys, seeds = square_panel(tree, flat)
+    first_plan, _ = reports[0]
     outcomes = [[row["success"] for row in rows] for _, rows in reports]
     return dict(seeds=seeds, depth=first_plan["exit_depth"],
-                inputs={str(p): sha256(p) for p in paths},
+                inputs={str(p): sha256(p) for p in (*tree, *flat)},
                 **paired_sr(outcomes[:2], outcomes[2:], np.zeros(len(keys))))
 
 

@@ -1,0 +1,1403 @@
+{
+  "locality": {
+    "role": "exploratory",
+    "note": "Mean over responding queries within a window, then equal-weight demos. The paired contrast uses windows with a defined score in all four model/seed cells. Fixed Flat16 has a different number and width of readout intervals at L8/L16.",
+    "inputs": {
+      "square_final_offline/seed_101/locality_parents_attn24.json": "5a4e3db48eb8701480d82bd4f34a79b3db7fce4e5d18d479ed29362937e46b1b",
+      "square_final_offline/seed_102/locality_parents_attn24.json": "4ce4297ae43cdbd267318095f47d27a57838bcc16d4c7c55729e8417504adde6",
+      "square_final_offline/seed_101/locality_progressive_flat_attn24.json": "aebf441e5cc71c1af139a8d0ba1d435114c99f6e4149b8381861998d9792fd74",
+      "square_final_offline/seed_102/locality_progressive_flat_attn24.json": "13715965531bd33dd1388c482b0ce56b48e74fd464278f9d2f65712c12df8e26",
+      "square_final_offline/seed_101/locality_flat16.json": "18341088b2eae255d8de0fc7a429cb594fb9e8fc4d5447ba5602389adf212c22",
+      "square_final_offline/seed_102/locality_flat16.json": "2e6760f878980f66f5b1f05f01121768449edcbef3d84d805ba00d7abb910dfc"
+    },
+    "sites": {
+      "L8_backbone_to_L24": {
+        "models": {
+          "parents_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.1898744158881099,
+                "ci95": [
+                  0.16784103836937111,
+                  0.21252077649638762
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.20343681573820277,
+                "ci95": [
+                  0.18703031233253817,
+                  0.21989338111069492
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "progressive_flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": -0.00768627924282546,
+                "ci95": [
+                  -0.014868466614826856,
+                  -0.00046378458062933125
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": -0.0065386892742793495,
+                "ci95": [
+                  -0.013752865751607017,
+                  0.000958734698560685
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.02548275682149147,
+                "ci95": [
+                  0.021501905058338776,
+                  0.029607661411721324
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.024642194679710423,
+                "ci95": [
+                  0.021027358529130832,
+                  0.028591003144475376
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ]
+        },
+        "tree_minus_progressive": {
+          "estimate": 0.20376810007170873,
+          "ci95": [
+            0.19041502582931608,
+            0.21673922400159548
+          ],
+          "demos": 20,
+          "windows": 64
+        }
+      },
+      "L8_backbone_to_L8": {
+        "models": {
+          "parents_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.2632154446514146,
+                "ci95": [
+                  0.23641152027629983,
+                  0.2910440371102456
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.2874621471060876,
+                "ci95": [
+                  0.25829097636128523,
+                  0.3183547386653443
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "progressive_flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.2563417823415383,
+                "ci95": [
+                  0.23113775990454422,
+                  0.28053989099409105
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.26118449151886336,
+                "ci95": [
+                  0.2329757509395815,
+                  0.2889304920094704
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.08180224548571186,
+                "ci95": [
+                  0.07160990021256897,
+                  0.09219081852438321
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.08875228794697222,
+                "ci95": [
+                  0.08021972195821193,
+                  0.09750107536183228
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ]
+        },
+        "tree_minus_progressive": {
+          "estimate": 0.01657565894855028,
+          "ci95": [
+            0.0013458683825985072,
+            0.0319528330188163
+          ],
+          "demos": 20,
+          "windows": 64
+        }
+      },
+      "L8_readout_to_L8": {
+        "models": {
+          "parents_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.8389943561187512,
+                "ci95": [
+                  0.8297191945769152,
+                  0.848085288337027
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.8400986033935203,
+                "ci95": [
+                  0.8345832102405009,
+                  0.8458651471074544
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "progressive_flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.8367293483222145,
+                "ci95": [
+                  0.8285470764166976,
+                  0.8443794190705154
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.841472329173879,
+                "ci95": [
+                  0.8348123270900853,
+                  0.8480452054569432
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.5568339006390703,
+                "ci95": [
+                  0.5527730580476772,
+                  0.5608651125353752
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.554005647523131,
+                "ci95": [
+                  0.548058084901128,
+                  0.5596317628297316
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ]
+        },
+        "tree_minus_progressive": {
+          "estimate": 0.00044564100808884533,
+          "ci95": [
+            -0.010121880107916946,
+            0.010918949601404132
+          ],
+          "demos": 20,
+          "windows": 64
+        }
+      },
+      "L16_backbone_to_L24": {
+        "models": {
+          "parents_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.012381855385887139,
+                "ci95": [
+                  0.010155155049112337,
+                  0.01465858261105846
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.013259690606903251,
+                "ci95": [
+                  0.01089358061656091,
+                  0.015499005549414142
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "progressive_flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": -0.002213744500831288,
+                "ci95": [
+                  -0.005111462334777832,
+                  0.0007653847435984564
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": -0.0036468541164171044,
+                "ci95": [
+                  -0.006084807062710847,
+                  -0.0007780804196671163
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.0038992389117367596,
+                "ci95": [
+                  0.002716006104700743,
+                  0.005179729051692917
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.004703599617159399,
+                "ci95": [
+                  0.0034116165089225466,
+                  0.0059353621976084014
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ]
+        },
+        "tree_minus_progressive": {
+          "estimate": 0.01575107230501939,
+          "ci95": [
+            0.013167497091816228,
+            0.018127625623108996
+          ],
+          "demos": 20,
+          "windows": 64
+        }
+      },
+      "L16_backbone_to_L16": {
+        "models": {
+          "parents_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.0299176063089035,
+                "ci95": [
+                  0.026222780266916292,
+                  0.03363472894917712
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.02983511465716159,
+                "ci95": [
+                  0.026053002596019656,
+                  0.03359771445795368
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "progressive_flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.25888116271940775,
+                "ci95": [
+                  0.24823022277978887,
+                  0.270741431198479
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.2980556301708829,
+                "ci95": [
+                  0.2840481638730176,
+                  0.31232416839681215
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.015614803773991343,
+                "ci95": [
+                  0.014097301636283982,
+                  0.017059568144578922
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.015240485017334337,
+                "ci95": [
+                  0.013375840134066166,
+                  0.017158335601922224
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ]
+        },
+        "tree_minus_progressive": {
+          "estimate": -0.24859203596211277,
+          "ci95": [
+            -0.2592023934244184,
+            -0.23839853509436487
+          ],
+          "demos": 20,
+          "windows": 64
+        }
+      },
+      "L16_readout_to_L16": {
+        "models": {
+          "parents_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.6769730858080567,
+                "ci95": [
+                  0.6644358261851218,
+                  0.6888772995356862
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.6762323359082234,
+                "ci95": [
+                  0.6662535787642812,
+                  0.6858569144402955
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "progressive_flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.6710714945018232,
+                "ci95": [
+                  0.660405698900865,
+                  0.6807226354565782
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.6757293909159179,
+                "ci95": [
+                  0.6694194510742156,
+                  0.6818680861657049
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.5509520090592929,
+                "ci95": [
+                  0.5430625706417269,
+                  0.5585563586826973
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.5503057453701741,
+                "ci95": [
+                  0.5447100143248234,
+                  0.5559431068981853
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ]
+        },
+        "tree_minus_progressive": {
+          "estimate": 0.0032022681492695224,
+          "ci95": [
+            -0.006889922220113036,
+            0.014709836115595771
+          ],
+          "demos": 20,
+          "windows": 64
+        }
+      },
+      "L24_backbone_to_L24": {
+        "models": {
+          "parents_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.007758478498075918,
+                "ci95": [
+                  0.006103248722789077,
+                  0.009347696368752335
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.006822312488322467,
+                "ci95": [
+                  0.005446886443621005,
+                  0.00813632108513103
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "progressive_flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.2819701577136243,
+                "ci95": [
+                  0.2721398280070852,
+                  0.2916168181236475
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.27358159157953243,
+                "ci95": [
+                  0.26182164199910274,
+                  0.28499955262441196
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.006517769947923679,
+                "ci95": [
+                  0.005331036507325596,
+                  0.00768699484368325
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.007722031931189513,
+                "ci95": [
+                  0.006642467789451566,
+                  0.008750861862820444
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ]
+        },
+        "tree_minus_progressive": {
+          "estimate": -0.2704854791533791,
+          "ci95": [
+            -0.2789216761026981,
+            -0.26115062358751057
+          ],
+          "demos": 20,
+          "windows": 64
+        }
+      },
+      "L24_readout_to_L24": {
+        "models": {
+          "parents_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.5493067802021607,
+                "ci95": [
+                  0.5410097968774956,
+                  0.5575521402009902
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.5438718013412266,
+                "ci95": [
+                  0.5345694617940453,
+                  0.553049953948805
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "progressive_flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.5482010478460707,
+                "ci95": [
+                  0.5409493455848723,
+                  0.5553332292631815
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.5482141596072606,
+                "ci95": [
+                  0.5416474174405066,
+                  0.5541410121926572
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ],
+          "flat_attn24": [
+            {
+              "seed": 101,
+              "normalized_locality": {
+                "estimate": 0.5405385511906843,
+                "ci95": [
+                  0.5314203011795845,
+                  0.5494658680163957
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            },
+            {
+              "seed": 102,
+              "normalized_locality": {
+                "estimate": 0.5421644965242641,
+                "ci95": [
+                  0.5345455235675451,
+                  0.5491017505734379
+                ],
+                "demos": 20,
+                "windows": 64
+              },
+              "defined_fraction": 1.0
+            }
+          ]
+        },
+        "tree_minus_progressive": {
+          "estimate": -0.001618312954972011,
+          "ci95": [
+            -0.008128207366224296,
+            0.00490557835065578
+          ],
+          "demos": 20,
+          "windows": 64
+        }
+      }
+    }
+  },
+  "robustness": {
+    "role": "exploratory",
+    "offline": {
+      "conditions": {
+        "rgb_noise_normalized_sd": 0.05,
+        "camera_shift_px": 4,
+        "position_noise_m_sd": 0.005
+      },
+      "mae_change_from_clean": {
+        "rgb_noise": {
+          "L8_prefix": {
+            "tree": {
+              "estimate": 0.0002931719684662919,
+              "ci95": [
+                -0.0007898642276025689,
+                0.0015769609773997211
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.00011560556013137107,
+              "ci95": [
+                -0.00044957102043554194,
+                0.0007171303705157089
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 0.00017756640833492082,
+              "ci95": [
+                -0.0008148661095765418,
+                0.0012137904581807862
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L8_tail": {
+            "tree": {
+              "estimate": 0.00048078914793829125,
+              "ci95": [
+                -0.0004995799522536496,
+                0.0015992164604055387
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.0006372251625483235,
+              "ci95": [
+                -0.000544605838949792,
+                0.0018816853122552853
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": -0.00015643601461003224,
+              "ci95": [
+                -0.0007250671864797671,
+                0.00044286505687826617
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L16_prefix": {
+            "tree": {
+              "estimate": 0.004165512990827362,
+              "ci95": [
+                0.000563202048263823,
+                0.007996770825314647
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.003989898572520663,
+              "ci95": [
+                0.0009483545768307522,
+                0.007056705057135938
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 0.00017561441830669838,
+              "ci95": [
+                -0.002536743361367068,
+                0.0027283524408509637
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L16_tail": {
+            "tree": {
+              "estimate": 0.003271506750024855,
+              "ci95": [
+                -0.00364000958390534,
+                0.010642266749055124
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.002749104561128964,
+              "ci95": [
+                -0.003329114594186346,
+                0.009141210783272982
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 0.000522402188895891,
+              "ci95": [
+                -0.001447834206628613,
+                0.002466628678763905
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L24_prefix": {
+            "tree": {
+              "estimate": 0.002396192906113962,
+              "ci95": [
+                -0.0015196523198392241,
+                0.00708271657077906
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.0014917175906399888,
+              "ci95": [
+                -0.0015245572722051297,
+                0.004690974057496833
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 0.0009044753154739736,
+              "ci95": [
+                -0.0018739310566646358,
+                0.0038301536988001304
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L24_tail": {
+            "tree": {
+              "estimate": 0.0021069085070242488,
+              "ci95": [
+                -0.004895524566915507,
+                0.009384588191751388
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.0015566463194166622,
+              "ci95": [
+                -0.003864802827204889,
+                0.006513006354022458
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 0.0005502621876075863,
+              "ci95": [
+                -0.0023176132251198096,
+                0.004258559032459743
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          }
+        },
+        "camera_shift": {
+          "L8_prefix": {
+            "tree": {
+              "estimate": -0.00013573458418250086,
+              "ci95": [
+                -0.0005613983298341433,
+                0.00029783748672343783
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": -0.00011254565324634314,
+              "ci95": [
+                -0.00046915192312250537,
+                0.00026668390162133904
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": -2.318893093615772e-05,
+              "ci95": [
+                -0.0003550225826135526,
+                0.0003080634648601213
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L8_tail": {
+            "tree": {
+              "estimate": -0.0004809300570438305,
+              "ci95": [
+                -0.0012729548666781435,
+                0.00016325420389572744
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": -0.00038507346374293163,
+              "ci95": [
+                -0.0012482569653851291,
+                0.00030159506461738267
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": -9.585659330089887e-05,
+              "ci95": [
+                -0.0003257616147554169,
+                0.0001407149544684216
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L16_prefix": {
+            "tree": {
+              "estimate": 0.0001875158399343491,
+              "ci95": [
+                -0.001486734365074275,
+                0.0017422493651974942
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.001058065305308749,
+              "ci95": [
+                -0.0002114636414141084,
+                0.0023096900746653153
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": -0.0008705494653744001,
+              "ci95": [
+                -0.0023379352315290205,
+                0.00039285956571499505
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L16_tail": {
+            "tree": {
+              "estimate": -0.0033749676309525974,
+              "ci95": [
+                -0.008186518047004938,
+                0.0009215721794559308
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": -0.0021066218769798676,
+              "ci95": [
+                -0.006343520578229798,
+                0.0016962628279967855
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": -0.001268345753972729,
+              "ci95": [
+                -0.0021295506280148402,
+                -0.00040867072045026984
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L24_prefix": {
+            "tree": {
+              "estimate": -0.00023798691108822823,
+              "ci95": [
+                -0.002131103943296087,
+                0.0017861537359810124
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": -0.0007153978610100844,
+              "ci95": [
+                -0.002905669296645404,
+                0.0013809807569487012
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 0.0004774109499218562,
+              "ci95": [
+                -0.0013336959794590562,
+                0.0023556409907178016
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L24_tail": {
+            "tree": {
+              "estimate": -0.0028568190444881723,
+              "ci95": [
+                -0.007360169018890398,
+                0.0010772535148619968
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": -0.0033583649162513517,
+              "ci95": [
+                -0.007599262791627553,
+                0.0006221270119810145
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 0.0005015458717631796,
+              "ci95": [
+                -0.0012006784587477645,
+                0.0022431845838824906
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          }
+        },
+        "position_noise": {
+          "L8_prefix": {
+            "tree": {
+              "estimate": 0.0006502562357733647,
+              "ci95": [
+                -0.0003062117489753291,
+                0.0015910157623390355
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.0006284798805912337,
+              "ci95": [
+                -0.0003883291668413828,
+                0.0016145843184009812
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 2.1776355182131126e-05,
+              "ci95": [
+                -0.00035553057484018306,
+                0.00043239124934189014
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L8_tail": {
+            "tree": {
+              "estimate": 1.6839491824308984e-05,
+              "ci95": [
+                -0.0005996769243696084,
+                0.0006257191766053435
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": -6.67714203397433e-05,
+              "ci95": [
+                -0.0006355920637724921,
+                0.000495817358799589
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 8.361091216405233e-05,
+              "ci95": [
+                -7.693187915720044e-05,
+                0.000249467558072259
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L16_prefix": {
+            "tree": {
+              "estimate": 0.0003234875543663899,
+              "ci95": [
+                4.035506669121497e-06,
+                0.0006811862673688059
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 0.0002456214434156815,
+              "ci95": [
+                -5.6518990895710885e-05,
+                0.0006544534555481126
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 7.786611095070838e-05,
+              "ci95": [
+                -0.0002064724503240238,
+                0.0003240501694381236
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L16_tail": {
+            "tree": {
+              "estimate": 0.00019636694341897964,
+              "ci95": [
+                -2.853590607022242e-06,
+                0.00042962749022990455
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 6.025726906955234e-06,
+              "ci95": [
+                -0.00018019528031193964,
+                0.00021783876873087137
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 0.00019034121651202439,
+              "ci95": [
+                -9.452434392490734e-05,
+                0.00047739080774287384
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L24_prefix": {
+            "tree": {
+              "estimate": 7.157950506856045e-05,
+              "ci95": [
+                -3.054090115862587e-05,
+                0.00017885455881090208
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 4.5844873723884424e-05,
+              "ci95": [
+                -1.8412676484634477e-05,
+                0.00010685253131669011
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 2.5734631344676023e-05,
+              "ci95": [
+                -9.952542566073438e-05,
+                0.00015570275078061972
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          },
+          "L24_tail": {
+            "tree": {
+              "estimate": 9.75942239165306e-05,
+              "ci95": [
+                -1.7568342930947733e-05,
+                0.00022938931981722512
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "progressive_flat": {
+              "estimate": 8.554624704023205e-06,
+              "ci95": [
+                -8.244252162209402e-05,
+                9.751188704588761e-05
+              ],
+              "demos": 20,
+              "windows": 64
+            },
+            "tree_minus_progressive": {
+              "estimate": 8.903959921250741e-05,
+              "ci95": [
+                -6.679981694711993e-05,
+                0.0002885377616621554
+              ],
+              "demos": 20,
+              "windows": 64
+            }
+          }
+        }
+      },
+      "inputs": {
+        "101": "a85c33cc881d2665e79c6b79370a756499c3092c660882bb54b3e9991122e6f5",
+        "102": "5ad3ba60996ce4192f15abf9cc71508f45fbdf7536cd346af207175babdc881c"
+      }
+    },
+    "closed_loop": {
+      "shift_m": 0.01,
+      "starts_per_seed": 16,
+      "inputs": {
+        "parents_attn24/101": {
+          "clean": "eadfe834aaff3f5c3e7f377fd4fa07dedd631683a4c9d2beb03c2a360f8977b6",
+          "shifted": "08347ef6b9b7d0a25c5f530b89315c578424e4b58dab133011dbba6d57fa7ae1"
+        },
+        "progressive_flat_attn24/101": {
+          "clean": "8feb49206cd7720787ec52035dbc5cc312149d9bd7d8780abf4496f7b8467a24",
+          "shifted": "6486b4b4c846a2342556e3155929a57dcc0444483fbd55afba47a1507f884fcb"
+        },
+        "parents_attn24/102": {
+          "clean": "f27106e6dca291395337ca8fc714e61689ac549dcea5a233cabc93d2d1543472",
+          "shifted": "da483918417d1c08274fc678e4a00823e0aab5b9e68d07f965d13e066e2db47b"
+        },
+        "progressive_flat_attn24/102": {
+          "clean": "10f42795338ef5b02a8e779e552f69d9266881cc78379fbd798580e3030eb28a",
+          "shifted": "5c4e91ac5f0841902fb693c395c4d81869590e2aee7bf6ec0685b8deb9e9e70f"
+        }
+      },
+      "successes": {
+        "clean": {
+          "parents_attn24": [
+            9,
+            10
+          ],
+          "progressive_flat_attn24": [
+            9,
+            11
+          ]
+        },
+        "shifted": {
+          "parents_attn24": [
+            7,
+            8
+          ],
+          "progressive_flat_attn24": [
+            8,
+            8
+          ]
+        }
+      },
+      "shifted_minus_clean_pp": {
+        "parents_attn24": {
+          "delta_pp": -12.5,
+          "ci95_pp": [
+            -37.5,
+            12.5
+          ]
+        },
+        "progressive_flat_attn24": {
+          "delta_pp": -12.5,
+          "ci95_pp": [
+            -37.5,
+            12.5
+          ]
+        },
+        "tree_minus_progressive": {
+          "delta_pp": 0.0,
+          "ci95_pp": [
+            -21.875,
+            28.125
+          ]
+        }
+      }
+    }
+  }
+}

@@ -3,9 +3,11 @@ import argparse
 import json
 from pathlib import Path
 
+import numpy as np
+
 from robomimic_can_replay import sha256, write_json
 from robomimic_measurements import episodes, start_keys
-from square_libero_joint_sr import paired_sr
+from square_libero_joint_sr import paired_sr, square_panel
 
 
 def matched_training(paths):
@@ -55,6 +57,46 @@ def discordant_starts(tree, flat, root=None):
                 inputs={str(p.relative_to(root) if root is not None else p): sha256(p) for p in (*tree, *flat)})
 
 
+def depth_interaction(tree16, flat16, tree24, flat24, count):
+    low, starts, seeds = square_panel(tree16, flat16)
+    high, other_starts, other_seeds = square_panel(tree24, flat24)
+    if len(starts) != count or starts != other_starts or seeds != other_seeds:
+        raise ValueError("Both depths must use the complete common bank and the same seed order")
+    fields = ("study_bank_sha256", "study_renderer", "gpu", "simulator_versions", "horizon", "execute",
+              "plan_horizon", "temporal_ensemble", "readout_geometry_sha256",
+              "checkpoint_sha256", "pilot_manifest_sha256", "batch_schedule_sha256")
+    for (left, _), (right, _) in zip(low, high, strict=True):
+        if (left["exit_depth"] != 16 or right["exit_depth"] != 24
+                or any(left[k] != right[k] for k in fields)):
+            raise ValueError("Matching arms at L16 and L24 must use identical weights and rollout protocols")
+    low_outcomes, high_outcomes = (
+        np.array([[row["success"] for row in rows] for _, rows in panel], dtype=int)
+        for panel in (low, high)
+    )
+    if not np.isin(low_outcomes, (0, 1)).all() or not np.isin(high_outcomes, (0, 1)).all():
+        raise ValueError("Success outcomes must be binary")
+    effects16 = low_outcomes[:2] - low_outcomes[2:]
+    effects24 = high_outcomes[:2] - high_outcomes[2:]
+    interaction = effects16 - effects24
+    rng = np.random.default_rng(616)
+    boot = np.concatenate([
+        interaction[:, rng.integers(count, size=(1000, count))].mean(axis=-1)
+        for _ in range(20)
+    ], axis=1)
+
+    def summarize(values, samples):
+        return dict(delta_pp=float(100 * values.mean()),
+                    ci95_pp=np.quantile(100 * samples, [.025, .975]).tolist())
+
+    return dict(role="exploratory", contrast="(Tree - Progressive Flat) L16 minus L24",
+                resampling_unit="physical start, shared by both depths, architectures and seeds",
+                bootstrap_draws=20000, common_starts=count, seeds=seeds,
+                depth_effect_pp={"16": float(100 * effects16.mean()), "24": float(100 * effects24.mean())},
+                per_seed={str(seed): summarize(interaction[i], boot[i]) for i, seed in enumerate(seeds)},
+                joint=summarize(interaction, boot.mean(axis=0)),
+                inputs={str(p): sha256(p) for p in (*tree16, *flat16, *tree24, *flat24)})
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_subparsers(dest="mode", required=True)
@@ -63,10 +105,19 @@ def main():
     errors = mode.add_parser("errors")
     errors.add_argument("--tree", nargs=2, required=True, type=Path)
     errors.add_argument("--flat", nargs=2, required=True, type=Path)
-    for command in (training, errors):
+    interaction = mode.add_parser("depth-interaction")
+    for name in ("tree16", "flat16", "tree24", "flat24"):
+        interaction.add_argument(f"--{name}", nargs=2, required=True, type=Path)
+    interaction.add_argument("--count", type=int, default=1024)
+    for command in (training, errors, interaction):
         command.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
-    result = matched_training(args.manifests) if args.mode == "training" else discordant_starts(args.tree, args.flat)
+    if args.mode == "training":
+        result = matched_training(args.manifests)
+    elif args.mode == "errors":
+        result = discordant_starts(args.tree, args.flat)
+    else:
+        result = depth_interaction(args.tree16, args.flat16, args.tree24, args.flat24, args.count)
     write_json(args.out, result)
 
 

@@ -702,7 +702,7 @@
   },
   "libero_cost_seed0": {
     "flat_attn24_L16": {
-      "artifact_sha256": "5d783d2a486144b38d15efe23168257718725ab20df0eb6dce39ba085716d8c9",
+      "artifact_sha256": "f5a66b53d3c7f9e386df89932c3950488fe1425bf30b703b86e2b3cfab3bd5bd",
       "gpu": "Tesla V100-SXM2-32GB",
       "uuid": "GPU-f00eac7f-5fe6-25c9-5e42-65bc575a0738",
       "mode": "flat_attn24",
@@ -716,9 +716,10 @@
       "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
       "implementation_sha256": "57e7d13cd1115e52dd02d5d8850f377e91c61dfb8cfa79e8e0e602d50a88f107",
       "compute_profile": {
-        "estimated_flops": 973026103232,
+        "estimated_flops": 1039145866688,
         "flop_by_operation": {
           "linear": 967233069568,
+          "scaled_dot_product_attention": 66119763456,
           "matmul": 5793033664
         },
         "unsupported_operator_calls": {
@@ -754,7 +755,6 @@
           "masked_fill": 1,
           "layer_norm": 61,
           "contiguous": 81,
-          "scaled_dot_product_attention": 27,
           "reshape": 54,
           "gelu": 29,
           "permute": 2,
@@ -804,18 +804,20 @@
           "resolve_neg": 1
         },
         "sections_flops": {
-          "vision": 602780590080,
+          "vision": 668900353536,
           "action_expert_inside_backbone": 5637144576,
           "backbone_with_joint_attention": 370057281536,
           "action_router": 27820032,
-          "action_readout": 75448320
+          "action_readout": 75448320,
+          "model_forward": 1039145866688
         },
         "sections_cuda_span_ms": {
-          "vision": 28.73036766052246,
-          "action_expert_inside_backbone": 17.207295866683125,
-          "backbone_with_joint_attention": 62.12608003616333,
-          "action_router": 8.827903926372528,
-          "action_readout": 0.20684799551963806
+          "vision": 46.11481475830078,
+          "action_expert_inside_backbone": 12.58188802935183,
+          "backbone_with_joint_attention": 50.33676826953888,
+          "action_router": 5.384191930294037,
+          "action_readout": 0.20479999482631683,
+          "model_forward": 125.24646759033203
         },
         "parameters": 2422262789,
         "parameter_bytes": 5391039284,
@@ -920,11 +922,12 @@
           "extra_allocated": 29742080
         },
         "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
-        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process.",
+        "supersedes_artifact_sha256": "5d783d2a486144b38d15efe23168257718725ab20df0eb6dce39ba085716d8c9"
       }
     },
     "flat_attn24_L24": {
-      "artifact_sha256": "1cbb9f2794a66011f8e7cf3580e0c14daa3699ea225787007578832e9aaa2c57",
+      "artifact_sha256": "dd7e6a43cf9379e627a96ee6739f16688632144617c1642c1d00a0de8ab3b6f4",
       "gpu": "Tesla V100-SXM2-32GB",
       "uuid": "GPU-f00eac7f-5fe6-25c9-5e42-65bc575a0738",
       "mode": "flat_attn24",
@@ -938,9 +941,10 @@
       "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
       "implementation_sha256": "57e7d13cd1115e52dd02d5d8850f377e91c61dfb8cfa79e8e0e602d50a88f107",
       "compute_profile": {
-        "estimated_flops": 1158068654016,
+        "estimated_flops": 1224188417472,
         "flop_by_operation": {
           "linear": 1149379109376,
+          "scaled_dot_product_attention": 66119763456,
           "matmul": 8689544640
         },
         "unsupported_operator_calls": {
@@ -976,7 +980,6 @@
           "masked_fill": 1,
           "layer_norm": 63,
           "contiguous": 81,
-          "scaled_dot_product_attention": 27,
           "reshape": 64,
           "gelu": 29,
           "permute": 2,
@@ -1026,18 +1029,20 @@
           "resolve_neg": 1
         },
         "sections_flops": {
-          "vision": 602780590080,
+          "vision": 668900353536,
           "action_expert_inside_backbone": 8455716864,
           "backbone_with_joint_attention": 555085922304,
           "action_router": 41730048,
-          "action_readout": 75448320
+          "action_readout": 75448320,
+          "model_forward": 1224188417472
         },
         "sections_cuda_span_ms": {
-          "vision": 49.7151985168457,
-          "action_expert_inside_backbone": 20.41548790037632,
-          "backbone_with_joint_attention": 73.91744017601013,
-          "action_router": 7.96262401342392,
-          "action_readout": 0.21606400609016418
+          "vision": 54.4716796875,
+          "action_expert_inside_backbone": 19.14163202792406,
+          "backbone_with_joint_attention": 72.81254398822784,
+          "action_router": 12.497920155525208,
+          "action_readout": 1.5134719610214233,
+          "model_forward": 145.15609741210938
         },
         "parameters": 2422262789,
         "parameter_bytes": 5391039284,
@@ -1144,11 +1149,12 @@
           "extra_allocated": 29742080
         },
         "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
-        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process.",
+        "supersedes_artifact_sha256": "1cbb9f2794a66011f8e7cf3580e0c14daa3699ea225787007578832e9aaa2c57"
       }
     },
     "flat_attn24_L8": {
-      "artifact_sha256": "93d22d4e03d72580fed7b62ce17913f66ee17759990c98f4b4dc515c99ec341e",
+      "artifact_sha256": "0cef2c83180588b2a447673c2b56ec04c6af6637ea9e0074d2b545c3260c3eef",
       "gpu": "Tesla V100-SXM2-32GB",
       "uuid": "GPU-f00eac7f-5fe6-25c9-5e42-65bc575a0738",
       "mode": "flat_attn24",
@@ -1162,9 +1168,10 @@
       "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
       "implementation_sha256": "57e7d13cd1115e52dd02d5d8850f377e91c61dfb8cfa79e8e0e602d50a88f107",
       "compute_profile": {
-        "estimated_flops": 787983552448,
+        "estimated_flops": 854103315904,
         "flop_by_operation": {
           "linear": 785087029760,
+          "scaled_dot_product_attention": 66119763456,
           "matmul": 2896522688
         },
         "unsupported_operator_calls": {
@@ -1200,7 +1207,6 @@
           "masked_fill": 1,
           "layer_norm": 59,
           "contiguous": 81,
-          "scaled_dot_product_attention": 27,
           "reshape": 44,
           "gelu": 29,
           "permute": 2,
@@ -1250,18 +1256,20 @@
           "resolve_neg": 1
         },
         "sections_flops": {
-          "vision": 602780590080,
+          "vision": 668900353536,
           "action_expert_inside_backbone": 2818572288,
           "backbone_with_joint_attention": 185028640768,
           "action_router": 13910016,
-          "action_readout": 75448320
+          "action_readout": 75448320,
+          "model_forward": 854103315904
         },
         "sections_cuda_span_ms": {
-          "vision": 31.635456085205078,
-          "action_expert_inside_backbone": 9.731071908026934,
-          "backbone_with_joint_attention": 28.867583751678467,
-          "action_router": 3.7130239009857178,
-          "action_readout": 0.20582400262355804
+          "vision": 32.59084701538086,
+          "action_expert_inside_backbone": 7.073792014271021,
+          "backbone_with_joint_attention": 23.846911787986755,
+          "action_router": 3.2921600341796875,
+          "action_readout": 1.7100800275802612,
+          "model_forward": 65.55136108398438
         },
         "parameters": 2422262789,
         "parameter_bytes": 5391039284,
@@ -1364,11 +1372,12 @@
           "extra_allocated": 29742080
         },
         "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
-        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process.",
+        "supersedes_artifact_sha256": "93d22d4e03d72580fed7b62ce17913f66ee17759990c98f4b4dc515c99ec341e"
       }
     },
     "parents_attn24_L16": {
-      "artifact_sha256": "e3cf09dacd6df144c22729edca4e3311a606d46c8a0e0b2e5ed1b2fc35983398",
+      "artifact_sha256": "a820e02d33e65f273bee01151fc4b9dd3dd0f0836dff624d980f88d6e41e8f93",
       "gpu": "Tesla V100-SXM2-32GB",
       "uuid": "GPU-f00eac7f-5fe6-25c9-5e42-65bc575a0738",
       "mode": "parents_attn24",
@@ -1382,9 +1391,10 @@
       "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
       "implementation_sha256": "57e7d13cd1115e52dd02d5d8850f377e91c61dfb8cfa79e8e0e602d50a88f107",
       "compute_profile": {
-        "estimated_flops": 969783069056,
+        "estimated_flops": 1035902832512,
         "flop_by_operation": {
           "linear": 964364644864,
+          "scaled_dot_product_attention": 66119763456,
           "matmul": 5418424192
         },
         "unsupported_operator_calls": {
@@ -1420,7 +1430,6 @@
           "masked_fill": 1,
           "layer_norm": 63,
           "contiguous": 81,
-          "scaled_dot_product_attention": 27,
           "reshape": 53,
           "gelu": 29,
           "permute": 2,
@@ -1474,18 +1483,20 @@
           "resolve_neg": 1
         },
         "sections_flops": {
-          "vision": 602780590080,
+          "vision": 668900353536,
           "action_expert_inside_backbone": 2818572288,
           "backbone_with_joint_attention": 366865416192,
           "action_router": 13910016,
-          "action_readout": 37724160
+          "action_readout": 37724160,
+          "model_forward": 1035902832512
         },
         "sections_cuda_span_ms": {
-          "vision": 28.783615112304688,
-          "action_expert_inside_backbone": 19.00134407542646,
-          "backbone_with_joint_attention": 80.36864018440247,
-          "action_router": 7.5622398853302,
-          "action_readout": 1.4489599466323853
+          "vision": 34.158592224121094,
+          "action_expert_inside_backbone": 13.22188807465136,
+          "backbone_with_joint_attention": 49.23596811294556,
+          "action_router": 10.935296058654785,
+          "action_readout": 0.18534399569034576,
+          "model_forward": 109.0508804321289
         },
         "parameters": 2422311176,
         "parameter_bytes": 5391232832,
@@ -1590,11 +1601,12 @@
           "extra_allocated": 29742080
         },
         "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
-        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process.",
+        "supersedes_artifact_sha256": "e3cf09dacd6df144c22729edca4e3311a606d46c8a0e0b2e5ed1b2fc35983398"
       }
     },
     "parents_attn24_L24": {
-      "artifact_sha256": "caa536865f9fb02df32ff3e262dc9821a2a5419b23fc04640ec3101d8d4efadd",
+      "artifact_sha256": "4f2baad6205d55f871232118773755d942ded93c9c5de886966a87947cacd9e5",
       "gpu": "Tesla V100-SXM2-32GB",
       "uuid": "GPU-f00eac7f-5fe6-25c9-5e42-65bc575a0738",
       "mode": "parents_attn24",
@@ -1608,9 +1620,10 @@
       "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
       "implementation_sha256": "57e7d13cd1115e52dd02d5d8850f377e91c61dfb8cfa79e8e0e602d50a88f107",
       "compute_profile": {
-        "estimated_flops": 1157285886528,
+        "estimated_flops": 1223405649984,
         "flop_by_operation": {
           "linear": 1148672672256,
+          "scaled_dot_product_attention": 66119763456,
           "matmul": 8613214272
         },
         "unsupported_operator_calls": {
@@ -1646,7 +1659,6 @@
           "masked_fill": 1,
           "layer_norm": 66,
           "contiguous": 81,
-          "scaled_dot_product_attention": 27,
           "reshape": 66,
           "gelu": 29,
           "permute": 2,
@@ -1700,18 +1712,20 @@
           "resolve_neg": 1
         },
         "sections_flops": {
-          "vision": 602780590080,
+          "vision": 668900353536,
           "action_expert_inside_backbone": 7751073792,
           "backbone_with_joint_attention": 554305257472,
           "action_router": 38252544,
-          "action_readout": 75448320
+          "action_readout": 75448320,
+          "model_forward": 1223405649984
         },
         "sections_cuda_span_ms": {
-          "vision": 37.42105484008789,
-          "action_expert_inside_backbone": 24.85350365564227,
-          "backbone_with_joint_attention": 122.21235251426697,
-          "action_router": 12.11187207698822,
-          "action_readout": 2.6112000942230225
+          "vision": 33.99987030029297,
+          "action_expert_inside_backbone": 18.016256161034107,
+          "backbone_with_joint_attention": 73.38086426258087,
+          "action_router": 14.271488189697266,
+          "action_readout": 1.4407680034637451,
+          "model_forward": 141.5045166015625
         },
         "parameters": 2422311176,
         "parameter_bytes": 5391232832,
@@ -1818,11 +1832,12 @@
           "extra_allocated": 29742080
         },
         "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
-        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process.",
+        "supersedes_artifact_sha256": "caa536865f9fb02df32ff3e262dc9821a2a5419b23fc04640ec3101d8d4efadd"
       }
     },
     "parents_attn24_L8": {
-      "artifact_sha256": "a31d9e60ce2992f501ac17825ee566890565139015fef6cb860bf7531407b4e5",
+      "artifact_sha256": "8094e5d7be2b70be3692438b0f6f8656cdce902a596f739e73676266f0f0df5f",
       "gpu": "Tesla V100-SXM2-32GB",
       "uuid": "GPU-f00eac7f-5fe6-25c9-5e42-65bc575a0738",
       "mode": "parents_attn24",
@@ -1836,9 +1851,10 @@
       "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
       "implementation_sha256": "57e7d13cd1115e52dd02d5d8850f377e91c61dfb8cfa79e8e0e602d50a88f107",
       "compute_profile": {
-        "estimated_flops": 785524212928,
+        "estimated_flops": 851643976384,
         "flop_by_operation": {
           "linear": 782907083264,
+          "scaled_dot_product_attention": 66119763456,
           "matmul": 2617129664
         },
         "unsupported_operator_calls": {
@@ -1874,7 +1890,6 @@
           "masked_fill": 1,
           "layer_norm": 60,
           "contiguous": 81,
-          "scaled_dot_product_attention": 27,
           "reshape": 40,
           "gelu": 29,
           "permute": 2,
@@ -1924,18 +1939,20 @@
           "resolve_neg": 1
         },
         "sections_flops": {
-          "vision": 602780590080,
+          "vision": 668900353536,
           "action_expert_inside_backbone": 704643072,
           "backbone_with_joint_attention": 182636314624,
           "action_router": 3477504,
-          "action_readout": 18862080
+          "action_readout": 18862080,
+          "model_forward": 851643976384
         },
         "sections_cuda_span_ms": {
-          "vision": 35.4969596862793,
-          "action_expert_inside_backbone": 5.584896055981517,
-          "backbone_with_joint_attention": 30.74662458896637,
-          "action_router": 5.064703941345215,
-          "action_readout": 2.5333759784698486
+          "vision": 36.576255798339844,
+          "action_expert_inside_backbone": 3.0003199987113476,
+          "backbone_with_joint_attention": 26.24512016773224,
+          "action_router": 3.199999988079071,
+          "action_readout": 1.8984960317611694,
+          "model_forward": 71.37894439697266
         },
         "parameters": 2422311176,
         "parameter_bytes": 5391232832,
@@ -2038,7 +2055,8 @@
           "extra_allocated": 29742080
         },
         "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
-        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+        "memory_note": "Resident and peak memory reflect all models loaded in the measurement process.",
+        "supersedes_artifact_sha256": "a31d9e60ce2992f501ac17825ee566890565139015fef6cb860bf7531407b4e5"
       }
     }
   },
@@ -4865,5 +4883,79 @@
         }
       }
     }
+  },
+  "square_progressive_dev64_depth_interaction": {
+    "role": "exploratory",
+    "contrast": "(Tree - Progressive Flat) L16 minus L24",
+    "resampling_unit": "physical start, shared by both depths, architectures and seeds",
+    "bootstrap_draws": 20000,
+    "common_starts": 64,
+    "seeds": [
+      101,
+      102
+    ],
+    "depth_effect_pp": {
+      "16": 2.34375,
+      "24": -3.125
+    },
+    "per_seed": {
+      "101": {
+        "delta_pp": 0.0,
+        "ci95_pp": [
+          -21.875,
+          21.875
+        ]
+      },
+      "102": {
+        "delta_pp": 10.9375,
+        "ci95_pp": [
+          -9.375,
+          31.25
+        ]
+      }
+    },
+    "joint": {
+      "delta_pp": 5.46875,
+      "ci95_pp": [
+        -10.15625,
+        21.875
+      ]
+    },
+    "inputs": {
+      "square_progressive_full_sr_31247da/seed_101/dev64_L16/parents_attn24_L16_sr.json": "81c6335bc81783656a31cea51c17f37a299cb907c2a9a9505d23cd06fe5e1ee4",
+      "square_progressive_full_sr_31247da/seed_102/dev64_L16/parents_attn24_L16_sr.json": "ab841dd4c788bba66b1db5d4f01e90e05fedc904e0593d52a798972f584a0195",
+      "square_progressive_full_sr_31247da/seed_101/dev64_L16/progressive_flat_attn24_L16_sr.json": "7b3a4a2e108116ea6e9547bbadab34ee08e501bab34d73256f89044985a7948d",
+      "square_progressive_full_sr_31247da/seed_102/dev64_L16/progressive_flat_attn24_L16_sr.json": "914599cfe4e1f7a5764fb1793ca869b5985100cad861305f41105458491393dc",
+      "square_progressive_full_sr_31247da/seed_101/dev64_L24/parents_attn24_L24_sr.json": "eadfe834aaff3f5c3e7f377fd4fa07dedd631683a4c9d2beb03c2a360f8977b6",
+      "square_progressive_full_sr_31247da/seed_102/dev64_L24/parents_attn24_L24_sr.json": "f27106e6dca291395337ca8fc714e61689ac549dcea5a233cabc93d2d1543472",
+      "square_progressive_full_sr_31247da/seed_101/dev64_L24/progressive_flat_attn24_L24_sr.json": "8feb49206cd7720787ec52035dbc5cc312149d9bd7d8780abf4496f7b8467a24",
+      "square_progressive_full_sr_31247da/seed_102/dev64_L24/progressive_flat_attn24_L24_sr.json": "10f42795338ef5b02a8e779e552f69d9266881cc78379fbd798580e3030eb28a"
+    }
+  },
+  "smolvla_reserve100_tree101_vs_native_fm10": {
+    "role": "exploratory",
+    "tree_successes": 74,
+    "native_successes": 66,
+    "common_starts": 100,
+    "ci95_pp": [
+      -3.0000000000000004,
+      19.0
+    ],
+    "inputs": {
+      "smolvla/libero_10/final_reserve_audit/T_101_L6.json": "37eb30ff89981871fbc59f1a73f771c1600f74130dde9bc1858fa03ec2f040d2",
+      "tree_mechanisms_v1/rollouts/smolvla/reserve/fm10_reference.json": "2262402be8bc53c019cba198d08dd7d4d0549df62be2228e4ccc398b14b18a05",
+      "tree_mechanisms_v1/banks/smolvla_reserve.json": "b41ab320f147f28a99b90eb2643d4b5853fc46fbeaa17545d87feb6d6545e5c2"
+    },
+    "contrast": "T-FM",
+    "seed": 101,
+    "wins": 22,
+    "losses": 14,
+    "delta_pp": 8.0,
+    "p_exact": 0.2429849540349096
+  },
+  "libero_cost_coverage": {
+    "method": "Dense-equivalent contractions and convolutions on a frozen input",
+    "correction": "Counted aten::scaled_dot_product_attention in all six profiles. Prior linear and matmul totals reproduced.",
+    "omitted": "Normalization, softmax and other elementwise/reduction operations remain outside the FLOP estimate. Bookkeeping operators are recorded but have no FLOP charge."
   }
 }

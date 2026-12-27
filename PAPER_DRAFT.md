@@ -2,7 +2,7 @@
 
 ## Abstract
 
-Vision-language-action policies often generate an action plan through several sequential evaluations of an action expert. We present a temporal tree decoder that predicts continuous actions in one traversal of the expert and can produce a complete plan at three depths. The decoder represents a plan as nested temporal intervals. Coarse intervals provide executable actions, and deeper layers split the intervals and refine their predictions. We adapt this decoder to checkpoints from a blockwise autoregressive policy and a flow-matching policy. On 256 paired Robomimic Square starts, the full-depth tree improves over an extended BAR baseline by 13.48 percentage points on average across two decoder training seeds. The first tree seed reduces median plan latency from 315.9 to 168.9 ms on a V100. On SmolVLA, the six-layer tree exit generates a plan in 82.7 ms, compared with 302.6 ms for ten-step flow matching and 98.1 ms for single-step flow matching. The held-out success-rate comparison for SmolVLA is in progress.
+Vision-language-action policies often generate an action plan through several sequential evaluations of an action expert. We study a family of single-pass decoders that predicts continuous action chunks in one traversal of the expert. Our central contribution, **Action Trees**, initializes deeper queries by expanding parent representations into nested temporal intervals. Each exit produces a complete action plan. We adapt the decoders to blockwise autoregressive and flow-matching policies. On BAR LIBERO, Action Tree achieves 91.5% success at L16 and 91.9% at L24 across two training seeds. Exiting at L16 lowers median plan latency by 24.3% relative to L24 in the same timing series. Flat-16 has comparable success at both depths. On Square, perturbing matched query representations demonstrates that Action Tree and Progressive Flat differ in their sensitivity to temporal permutations even when their query schedules and readouts agree.
 
 ## 1 Introduction
 
@@ -10,7 +10,7 @@ An action-chunk policy receives observations and a task instruction, predicts a 
 
 We replace iterative action generation with hierarchical temporal decoding. The action expert starts with four interval representations covering the prediction horizon. At prescribed depths it can split each active interval into two and pass information from parent to child. The roots, intermediate nodes, and leaves each support a complete action plan. A deployment can select an exit depth in advance and terminate computation after the selected readout. Every exit retains the original plan horizon and execution length.
 
-We investigate three questions. Can the tree improve the latency–success trade-off relative to the source policy? Can its earlier exits reduce latency while retaining useful closed-loop behavior? Does temporal hierarchy contribute beyond direct, single-pass prediction? We study the last question with a flat multi-exit control and report paired comparisons across training seeds where available.
+We investigate three questions. How does single-pass decoding change the latency–success trade-off relative to the source policy? How much quality does Action Tree retain when it exits early? How does parent-to-child expansion change the learned representations? Flat-16 controls for single-pass decoding. Progressive Flat adds queries at the same layers as Action Tree and uses the same readout in the matched comparison. We compare the latter pair on shared physical starts and through controlled perturbations of their query representations.
 
 ## 2 Related Work
 
@@ -63,11 +63,25 @@ Each BAR row represents one shared reference. The Tree and Flat timing numbers a
 | Tree 24k L10 | 80% | 89.87 | 103.46 |
 | Tree 24k L16 | 70% | 99.71 | 101.68 |
 
-The 24k L6 profile reduces median plan time by 72.7% relative to FM-10 in the same series and by 15.7% relative to the FM-1 measurement in the native timing series. Its success rates in this table come from the development bank. Native FM-10 completed the confirmation bank at 189/300 (63.0%). The other confirmation rollouts are in progress. The final table will report the registered paired contrasts, including the comparison against the adapted FM controls. [Timing and confirmation protocol](experiments/MEASUREMENTS.md#smolvla-libero-long).
+The 24k L6 profile reduces median plan time by 72.7% relative to FM-10 in the same series and by 15.7% relative to the FM-1 measurement in the native timing series. Its success rates in this table come from the development bank. On the independent reserve100 bank, the 30k Action Tree L6 seed 101 achieves 74/100 successes, compared with 66/100 for native FM-10. The paired difference is +8 pp (95% CI [−3, 19]). The registered two-seed comparisons with Root-only and Flat-4 use the same reserve bank. [Timing and confirmation protocol](experiments/MEASUREMENTS.md#smolvla-libero-long).
 
 ### 4.3 Additional Robomimic diagnostics
 
 On Can, the two +36k K-26 tree seeds achieved 207/256 and 75/256 compared with 92/256 for BAR 28k. The paired improvement therefore varies from +44.92 pp to −6.64 pp across seeds. A diagnostic replay of Can training demonstrations found that among successful replays with a detected placement, none of the 169 associated actions appeared in an executable eight-step prefix of a complete training window. On Lift, adding masked training windows near the end of the demonstrations raised replayed policy success from 0/32 to 27/32 with the same initial BAR and additional update budget. Grasp frequency increased from 0/32 to 28/32. This establishes a usable Lift BAR baseline for the decoder experiment. [Can and Lift results](experiments/MEASUREMENTS.md#completed-measurements-from-these-launches).
+
+### 4.4 BAR LIBERO on paired starts
+
+| Exit | Action Tree SR | Flat-16 SR | Tree − Flat SR (95% CI, pp) | Tree / Flat query-layers | Tree / Flat median plan latency (ms) |
+|---|---:|---:|---:|---:|---:|
+| L8 | — | — | — | 32 / 128 | 68.90 / 69.82 |
+| L16 | 91.50% | 91.90% | −0.40 [−2.50, 1.70] | 128 / 256 | 88.16 / 88.93 |
+| L24 | 91.90% | 91.80% | +0.10 [−1.70, 1.90] | 352 / 384 | 116.50 / 111.34 |
+
+Success rates average two training seeds on 500 shared physical starts per seed. In the single-V100 timing series for seed 0, exiting Tree at L16 instead of L24 reduces median latency by 24.3% and query-layers by 63.6%. The mean latency difference between Tree and Flat-16 at L16 is +0.02 ms (95% CI [−0.41, 0.46]). Tree is slower at L24 by +5.29 ms on average (95% CI [4.16, 6.45]). Both success-rate intervals fit within a descriptive ±3 pp band. The BAR latency measurements come from a separate series. [Paired success and latency](reports/ijcai_final_results_2026-12-27.json).
+
+### 4.5 Hierarchy at matched query schedules
+
+On Square dev64, the Tree–Progressive Flat success difference is +2.34 pp at L16 and −3.13 pp at L24. The additional depth-by-architecture contrast is +5.47 pp (95% CI [−10.16, 21.88]). Its bootstrap resamples whole physical starts, keeping all depths, architectures, and seeds together. Under permutations of complete queries at the same point in the backbone, the quadratic coefficient relating the number of swapped pairs to action-prefix MAE is higher for Tree by 0.00103 (95% CI [0.00054, 0.00155]). This establishes a difference in perturbation sensitivity. Whether that difference improves control remains an empirical question. [Matched controls](reports/ijcai_final_results_2026-12-27.json).
 
 ## 5 Limitations
 
