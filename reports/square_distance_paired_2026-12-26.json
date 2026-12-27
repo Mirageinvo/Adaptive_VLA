@@ -5197,6 +5197,91 @@
       "quadratic_predictor": "number of exchanged parent pairs (0..4)",
       "intervals": "pointwise percentile 95% intervals, exploratory",
       "analysis_code_sha256": "46aae5d3307dd0aaeef0bb4b910c128521518b5e8149405eaf9c522f7d21380a"
+    },
+    "action_additivity": {
+      "input_sha256": {
+        "101": "913271db0b02852431e2ea5c820e294b5cc4509925b5bfd0cfb43bce703467fb",
+        "102": "eccc1a63eb4cf9a5686ff3f384c5de1d8cb66b8a5a5a980e65140f9f00a7782b"
+      },
+      "weights_sha256": {
+        "101": "812ad437392db20c56af99a38a6f6e72856df563bf10a3b19b77f377fa1565a6",
+        "102": "80cd482c213f876e828c69af55c9dbf22efb8c308c6b0d7484ffe954066abdd9"
+      },
+      "dataset_sha256": "ef8cdc79356eb5d52567c1db3a3af28f24068a82c35cfa815602c4be9a2755db",
+      "windows_per_seed": 64,
+      "executed_steps": 8,
+      "movement_coordinates": 6,
+      "statistic": "Mean absolute action-space residual after summing four signed single-exchange changes.",
+      "resampling_unit": "demonstration, shared across training seeds and interventions",
+      "resamples": 10000,
+      "per_seed": {
+        "101": {
+          "nonadditive_residual": {
+            "prefix": 0.011136449089503408,
+            "tail": 0.01257356402082358
+          },
+          "full_exchange_change": {
+            "prefix": 0.10876998900661572,
+            "tail": 0.09514739233933579
+          }
+        },
+        "102": {
+          "nonadditive_residual": {
+            "prefix": 0.012037264142794709,
+            "tail": 0.011747573825741039
+          },
+          "full_exchange_change": {
+            "prefix": 0.10486966080653068,
+            "tail": 0.09367194635436775
+          }
+        }
+      },
+      "joint": {
+        "nonadditive_residual": {
+          "prefix": {
+            "estimate": 0.01158685661614906,
+            "ci95": [
+              0.008290842008040075,
+              0.015348793747137173
+            ],
+            "demos": 20
+          },
+          "tail": {
+            "estimate": 0.012160568923282308,
+            "ci95": [
+              0.008225863804218556,
+              0.016207486075540047
+            ],
+            "demos": 20
+          }
+        },
+        "full_exchange_change": {
+          "prefix": {
+            "estimate": 0.10681982490657323,
+            "ci95": [
+              0.08914861163194723,
+              0.12496564155485076
+            ],
+            "demos": 20
+          },
+          "tail": {
+            "estimate": 0.09440966934685177,
+            "ci95": [
+              0.07902741672783332,
+              0.11005112785601436
+            ],
+            "demos": 20
+          }
+        }
+      },
+      "implementation_sha256": {
+        "experiments/k34_progressive_flat.py": "56e5529cdf4aaea6b85854c80446b11a087bafd9462e6747f3feed518698f13d",
+        "experiments/square_parent_permutation.py": "c756bd4a15482323be77f6c8abe7f924ee4afbf211f97038934f54931d8ef437",
+        "experiments/square_progressive_flat_eval.py": "c6da6147aed2ac595650c87311a30f0c8f76e0c6f4cf65d2048f62fceb2878cc",
+        "experiments/square_progressive_flat_pilot.py": "11763295a1d90a4b962496ea4cc210996d75241dd721c344f6961ffa2460dd82",
+        "experiments/square_temporal_distance_probe.py": "e5d135d10ddf1ce7c66ac108ee9340e66c29b24e86bf1b90279cbf82d33058c7",
+        "experiments/square_temporal_distance_statistics.py": "df1293b381b72170dc1c9b7eec791055be62abb55f369f0871f69081c3c6794f"
+      }
     }
   },
   "p01_joint_seed101_seed102": {

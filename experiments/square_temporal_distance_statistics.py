@@ -7,6 +7,16 @@ import numpy as np
 
 
 METRICS = ("prefix_mae_delta", "tail_mae_delta")
+SINGLE_EXCHANGE_ARMS = ("far_01", "far_02", "far_04", "far_08")
+ACTION_ARMS = ("far_00", *SINGLE_EXCHANGE_ARMS, "far_15")
+
+
+def far_exchange_order(mask):
+    order = list(range(8))
+    for i in range(4):
+        if mask & (1 << i):
+            order[i], order[i + 4] = order[i + 4], order[i]
+    return order
 
 
 def values(report, arms, metric):
@@ -125,21 +135,51 @@ def compare_two_seeds(reports):
     return {d: {m: estimate((a[d][m] + b[d][m]) * .5, draws) for m in METRICS} for d in a}
 
 
+def action_additivity_by_demo(report):
+    plans = np.asarray([[row["arms"][label]["predicted_movement"] for label in ACTION_ARMS]
+                        for row in report["rows"]], dtype=np.float64)
+    start = report["action_additivity"]["executed_steps"]
+    if plans.ndim != 4 or plans.shape[-1] != 6 or not 0 < start < plans.shape[2] or not np.isfinite(plans).all():
+        raise ValueError("Expected finite movement plans with the same horizon and a nonempty prefix and tail")
+    baseline, full = plans[:, 0], plans[:, -1]
+    predicted_full = baseline + (plans[:, 1:-1] - baseline[:, None]).sum(axis=1)
+    errors = {
+        "nonadditive_residual": np.abs(full - predicted_full),
+        "full_exchange_change": np.abs(full - baseline),
+    }
+    return {
+        name: {"prefix": by_demo(report, error[:, :start].mean(axis=(1, 2))),
+               "tail": by_demo(report, error[:, start:].mean(axis=(1, 2)))}
+        for name, error in errors.items()
+    }
+
+
+def far_curve_by_demo(report, metric):
+    groups = [[f"far_{mask:02d}" for mask in range(16) if mask.bit_count() == pairs]
+              for pairs in range(5)]
+    return by_demo(report, np.column_stack([values(report, group, metric).mean(axis=1) for group in groups]))
+
+
+def quadratic_by_demo(clusters):
+    # One exchange moves two of the eight parents. Fit a free intercept and slope.
+    return np.polynomial.polynomial.polyfit(np.arange(clusters.shape[1]), clusters.T, deg=2)[2]
+
+
 def compare_far_two_seeds(left, right):
     if (left["training_seed"] == right["training_seed"] or window_keys(left) != window_keys(right)
             or any(left[k] != right[k] for k in ("dataset_sha256", "sample_seed"))
             or left["model_mode"] != right["model_mode"]):
         raise ValueError("Both training seeds must use the same architecture and validation windows")
     labels = [f"far_{i:02d}" for i in range(16)]
-    if any(left["arms"][k]["parent_order"] != right["arms"][k]["parent_order"] for k in labels):
-        raise ValueError("The two seeds used different distant exchanges")
+    for report in (left, right):
+        for mask, label in enumerate(labels):
+            arm = report["arms"][label]
+            if (arm["parent_order"] != far_exchange_order(mask)
+                    or arm["moved_parent_slots"] != 2 * mask.bit_count()):
+                raise ValueError("Expected each of the 16 distinct distant exchanges in its registered arm")
     count = len({r["demo"] for r in left["rows"]})
     draws = np.random.default_rng([612, left["sample_seed"]]).integers(count, size=(10000, count))
     levels = (0, 2, 4, 6, 8)
-    groups = [[k for k in labels if left["arms"][k]["moved_parent_slots"] == moved]
-              for moved in levels]
-    if [len(group) for group in groups] != [1, 4, 6, 4, 1]:
-        raise ValueError("Expected every subset of the four distant exchanges")
     by_moved_slots = {moved: {} for moved in levels}
     contrasts = {name: {} for name in (
         "full_minus_four_single_exchanges",
@@ -147,22 +187,59 @@ def compare_far_two_seeds(left, right):
         "adjacent_levels",
     )}
     for metric in METRICS:
-        clusters = sum(by_demo(report, np.column_stack([
-            values(report, group, metric).mean(axis=1) for group in groups
-        ])) for report in (left, right)) * .5
+        clusters = (far_curve_by_demo(left, metric) + far_curve_by_demo(right, metric)) * .5
         for index, moved in enumerate(levels):
             by_moved_slots[moved][metric] = estimate(clusters[:, index], draws)
         # Marginal effects are measured relative to the zero-exchange arm.
         additive_excess = clusters[:, 4] - 4 * clusters[:, 1] + 3 * clusters[:, 0]
         contrasts["full_minus_four_single_exchanges"][metric] = estimate(additive_excess, draws)
-        # One exchange moves two of the eight parents. Fit a free intercept and slope.
-        quadratic = np.polynomial.polynomial.polyfit(np.arange(len(levels)), clusters.T, deg=2)[2]
-        contrasts["quadratic_coefficient_per_exchange_squared"][metric] = estimate(quadratic, draws)
+        contrasts["quadratic_coefficient_per_exchange_squared"][metric] = estimate(quadratic_by_demo(clusters), draws)
         contrasts["adjacent_levels"][metric] = {
             f"{high}_minus_{low}_moved_slots": estimate(delta, draws)
             for low, high, delta in zip(levels[:-1], levels[1:], np.diff(clusters, axis=1).T, strict=True)
         }
+    if "action_additivity" in left or "action_additivity" in right:
+        if left.get("action_additivity") != right.get("action_additivity"):
+            raise ValueError("Both seeds must record movement plans with the same action additivity protocol")
+        a, b = action_additivity_by_demo(left), action_additivity_by_demo(right)
+        contrasts["action_additivity"] = {
+            name: {region: estimate((clusters + b[name][region]) * .5, draws)
+                   for region, clusters in regions.items()}
+            for name, regions in a.items()
+        }
     return by_moved_slots, contrasts
+
+
+def compare_matched_far(reports):
+    tree, flat, other_tree, other_flat = reports
+    for left, right in ((tree, flat), (other_tree, other_flat)):
+        fields = ("dataset_sha256", "source_manifest_sha256", "training_seed", "sample_seed", "action_additivity")
+        if (left["model_mode"] != "parents_attn24" or right["model_mode"] != "progressive_flat_attn24"
+                or not left["matched_pair"] or not right["matched_pair"]
+                or window_keys(left) != window_keys(right) or any(left[k] != right[k] for k in fields)):
+            raise ValueError("Use the trained matched pairs on the same windows")
+    for report in reports:
+        if any(report["arms"][f"far_{mask:02d}"]["site"] != "before_layer17" for mask in range(16)):
+            raise ValueError("All matched interventions must swap complete queries before layer 17")
+    tree_summary = compare_far_two_seeds(tree, other_tree)
+    flat_summary = compare_far_two_seeds(flat, other_flat)
+    count = len({r["demo"] for r in tree["rows"]})
+    draws = np.random.default_rng([612, tree["sample_seed"]]).integers(count, size=(10000, count))
+    result = {"tree": tree_summary, "progressive_flat": flat_summary, "tree_minus_progressive_flat": {}}
+    diff = result["tree_minus_progressive_flat"]
+    diff["quadratic_coefficient_per_exchange_squared"] = {
+        metric: estimate((quadratic_by_demo(far_curve_by_demo(tree, metric) - far_curve_by_demo(flat, metric))
+                          + quadratic_by_demo(far_curve_by_demo(other_tree, metric)
+                                              - far_curve_by_demo(other_flat, metric))) * .5, draws)
+        for metric in METRICS
+    }
+    a, b, c, d = map(action_additivity_by_demo, reports)
+    diff["action_additivity"] = {
+        name: {region: estimate((values + c[name][region] - b[name][region] - d[name][region]) * .5, draws)
+               for region, values in regions.items()}
+        for name, regions in a.items()
+    }
+    return result
 
 
 def main():
@@ -172,6 +249,7 @@ def main():
     compare.add_argument("--matched-query-comparison", action="store_true")
     compare.add_argument("--matched-two-seed-comparison", action="store_true")
     compare.add_argument("--far-two-seed-comparison", action="store_true")
+    compare.add_argument("--matched-far-comparison", action="store_true")
     args = parser.parse_args()
     reports = [json.loads(path.read_text()) for path in args.reports]
     if any(r["status"] != "completed" or len(r["rows"]) != r["count"] for r in reports):
@@ -189,6 +267,10 @@ def main():
         if len(reports) != 2:
             parser.error("Supply the Tree reports with all distant exchanges for both seeds")
         output["joint_far_by_moved_slots"], output["joint_far_contrasts"] = compare_far_two_seeds(*reports)
+    elif args.matched_far_comparison:
+        if len(reports) != 4:
+            parser.error("Supply Tree and Progressive Flat for each of the two training seeds")
+        output["matched_far_comparison"] = compare_matched_far(reports)
     print(json.dumps(output, indent=2, allow_nan=False))
 
 

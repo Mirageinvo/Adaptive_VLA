@@ -1,11 +1,13 @@
 import unittest
 from types import SimpleNamespace
+from unittest.mock import patch
 
 import numpy as np
 import torch
 
 import k21_tree
 from square_geometry_intervention import action_errors, geometry_override
+from square_geometry_intervention_sr import configure
 from square_temporal_diagnostics import geometry_analysis, influence_metrics, temporal_density
 from square_geometry_statistics import analyze, holm, paired_geometry
 
@@ -94,3 +96,25 @@ class TemporalDiagnosticsTest(unittest.TestCase):
         motion, angle = action_errors(action, np.zeros_like(action), np.array([.05] * 3 + [.5] * 3))
         np.testing.assert_allclose(motion, [50.])
         np.testing.assert_allclose(angle, np.rad2deg([.5]))
+
+    def test_geometry_donor_sequence_uses_initial_state_with_numpy_or_tensor(self):
+        model = SimpleNamespace(
+            tree_variant=dict(parent_feature="level_mean", temporal_geometry="learned"),
+            forward=lambda *args: None,
+        )
+        policy = SimpleNamespace(model=model, start_episode=lambda: None)
+        args = SimpleNamespace(geometry_arm="G02", donor_seed=101, catalog="catalog", freeze_visual_router=False)
+        library = dict(demos={str(i): [dict(start=i, intervals=None)] for i in range(3)})
+        with (patch("square_geometry_intervention_sr.catalog", return_value=library),
+              patch("square_geometry_intervention_sr.sha256", return_value="hash"),
+              patch("square_geometry_intervention_sr.geometry_override")):
+            configure(args, policy, {}, {})
+            policy.start_episode()
+            for step in (0., 1., 2.):
+                model.forward(None, 0, np.array([step], dtype=np.float32))
+            expected = policy.geometry_donor_trace.copy()
+            policy.start_episode()
+            for step in (0., 4., 8.):
+                model.forward(None, 0, torch.tensor([step]))
+            self.assertEqual(len(expected), 3)
+            self.assertEqual(policy.geometry_donor_trace, expected)

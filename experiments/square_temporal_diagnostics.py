@@ -193,7 +193,8 @@ def locality(policy, inputs, state, features, radius, index, response_floor):
     model = policy.model
     observations = []
     # Compare newly introduced Tree nodes against all active Flat queries.
-    starts = (0, 4, 12) if model.hierarchical else (0, 0, 0)
+    progressive = model.hierarchical or model.mode == "progressive_flat_attn24"
+    starts = (0, 4, 12) if progressive else (0, 0, 0)
     width = features["h8"].shape[-1]
     for depth, stage, start in zip((8, 16, 24), (0, 8, 16), starts, strict=True):
         intervals = features[f"iv{depth}"][0].cpu().numpy()
@@ -223,8 +224,12 @@ def locality(policy, inputs, state, features, radius, index, response_floor):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("stage", choices=("geometry", "locality"))
-    for key in ("run", "out"):
-        p.add_argument(f"--{key}", type=Path, required=True)
+    source = p.add_mutually_exclusive_group(required=True)
+    source.add_argument("--run", type=Path)
+    source.add_argument("--pilot", type=Path)
+    p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--base", type=Path)
+    p.add_argument("--pilot-arm", choices=("parents_attn24", "progressive_flat_attn24"))
     p.add_argument("--dataset", type=Path)
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--count", type=int, default=16)
@@ -240,7 +245,16 @@ def main():
     if not np.isfinite(args.response_floor) or args.response_floor < 0 or args.permutations < 0:
         p.error("The response floor and the number of permutations must be nonnegative")
 
-    policy, parent, report = load_trained(args)
+    if args.pilot is None:
+        policy, parent, report = load_trained(args)
+        training_seed, manifest = report["seed"], args.run / "train.json"
+    else:
+        from square_progressive_flat_eval import load_matched_policy
+
+        if args.stage != "locality" or args.base is None or args.pilot_arm is None:
+            p.error("Matched locality requires --base and --pilot-arm")
+        policy, parent, report, manifest, contract = load_matched_policy(args, args.pilot_arm)
+        training_seed = contract["seed"]
     task = parent["task"]
     allowed = ("square", "can", "lift") if args.stage == "geometry" else ("square",)
     if task not in allowed or policy.spec.action_dim != 7:
@@ -250,8 +264,8 @@ def main():
     samples = sampled_rows(windows, dataset, "valid", args.count, args.sample_seed)
     output = dict(status="incomplete", stage=args.stage, task=task, mode=policy.model.mode, count=args.count,
                   seed=args.sample_seed, radius_l2=args.radius, dataset_sha256=report["dataset_sha256"],
-                  training_seed=report["seed"], source_revision=args.source_revision,
-                  weights_sha256=report["weights_sha256"], train_sha256=sha256(args.run / "train.json"),
+                  training_seed=training_seed, source_revision=args.source_revision,
+                  weights_sha256=report["weights_sha256"], train_sha256=sha256(manifest),
                   implementation_sha256=sha256(Path(__file__)), rows=[])
     with torch.inference_mode():
         for index in samples:

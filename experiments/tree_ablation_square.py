@@ -137,12 +137,17 @@ def archive_starts(paths):
     reused, states, exclusions = set(), set(), []
     for path in paths:
         report = read(path)
-        plan, rows = report["plan"], report["episodes"]
-        if [row["seed"] for row in rows] != plan["seeds"][:len(rows)] or not rows:
+        if report.get("suite") == "square" and "rows" in report:
+            rows = report["rows"]
+            seeds = [row["seed"] for row in rows]
+        else:
+            rows, seeds = report["episodes"], report["plan"]["seeds"]
+        observed = [row["seed"] for row in rows]
+        if observed != seeds[:len(rows)] or not rows or len(set(observed)) != len(rows):
             raise ValueError(f"{path}: invalid archived start order")
-        reused.update(plan["seeds"])
+        reused.update(seeds)
         states.update(row["state_sha256"] for row in rows)
-        exclusions.append(dict(path=str(path.resolve()), sha256=sha256(path), planned=len(plan["seeds"]), observed=len(rows)))
+        exclusions.append(dict(path=str(path.resolve()), sha256=sha256(path), planned=len(seeds), observed=len(rows)))
     if not exclusions:
         raise ValueError("Enumerate earlier Square rollout reports before creating a new bank")
     return reused, states, exclusions
@@ -162,7 +167,8 @@ def freeze_bank(bar, historical, output, *, count=256, seed_start=70000, pilot_a
 
     parent = read(bar / "train.json")
     entry = checkpoint(bar / "train.json", parent)
-    if entry["task"] != "square" or count != (64 if pilot_against is not None else 256):
+    allowed = (64,) if pilot_against is not None else (256, 1024)
+    if entry["task"] != "square" or count not in allowed:
         raise ValueError("Square requires a Square checkpoint and the registered pilot or confirmation bank size")
     env_meta = parent["env_metadata"]
     _, horizon, versions = seeded_bank(seed_start, 1, env_meta)

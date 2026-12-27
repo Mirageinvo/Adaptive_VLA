@@ -9,7 +9,10 @@ import k34_model
 from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, reuse_audit_prefix
 from square_libero_joint_sr import libero, paired_sr, square
 from square_temporal_distance_probe import distance_probe_patterns
-from square_temporal_distance_statistics import analyze_report, compare_far_two_seeds, compare_matched, compare_two_seeds
+from square_temporal_distance_statistics import (
+    ACTION_ARMS, action_additivity_by_demo, analyze_report, compare_far_two_seeds, compare_matched,
+    compare_two_seeds, far_exchange_order,
+)
 
 
 class MatchedSquareEvaluationTest(unittest.TestCase):
@@ -113,7 +116,8 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
 
     def test_far_exchange_contrasts_preserve_demo_pairing_between_seeds(self):
         def report(seed, coefficients):
-            arms = {f"far_{mask:02d}": dict(parent_order=mask, moved_parent_slots=2 * mask.bit_count())
+            arms = {f"far_{mask:02d}": dict(parent_order=far_exchange_order(mask),
+                                          moved_parent_slots=2 * mask.bit_count())
                     for mask in range(16)}
             rows = []
             for demo, coefficient in enumerate(coefficients):
@@ -126,7 +130,8 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
             return dict(training_seed=seed, model_mode=ARMS[0], dataset_sha256="data", sample_seed=14,
                         rows=rows, arms=arms)
 
-        _, contrasts = compare_far_two_seeds(report(101, (0., 4.)), report(102, (4., 0.)))
+        left, right = report(101, (0., 4.)), report(102, (4., 0.))
+        _, contrasts = compare_far_two_seeds(left, right)
         excess = contrasts["full_minus_four_single_exchanges"]
         self.assertEqual(excess["prefix_mae_delta"]["ci95"], [24., 24.])
         self.assertEqual(excess["tail_mae_delta"]["ci95"], [0., 0.])
@@ -134,6 +139,21 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
         self.assertAlmostEqual(quadratic["estimate"], 2.)
         adjacent = contrasts["adjacent_levels"]["prefix_mae_delta"]
         self.assertEqual([contrast["estimate"] for contrast in adjacent.values()], [3., 7., 11., 15.])
+
+        # Both inputs still have matching labels and the right number of arms at each dose.
+        for data in (left, right):
+            data["arms"]["far_02"]["parent_order"] = data["arms"]["far_01"]["parent_order"]
+        with self.assertRaisesRegex(ValueError, "distinct distant exchanges"):
+            compare_far_two_seeds(left, right)
+
+    def test_action_additivity_combines_signed_movements_before_taking_norm(self):
+        plans = [[2., 2.], [0., 0.], [5., 5.], [1., 1.], [8., 8.], [8., 9.]]
+        arms = {label: dict(predicted_movement=[[value] * 6 for value in plan])
+                for label, plan in zip(ACTION_ARMS, plans, strict=True)}
+        report = dict(action_additivity=dict(executed_steps=1), rows=[dict(demo=0, arms=arms)])
+        result = action_additivity_by_demo(report)
+        self.assertEqual(result["nonadditive_residual"]["prefix"].tolist(), [0.])
+        self.assertEqual(result["nonadditive_residual"]["tail"].tolist(), [1.])
 
     def test_matched_slope_uses_common_windows_and_demo_weights(self):
         def data(mode, prefix, factor):

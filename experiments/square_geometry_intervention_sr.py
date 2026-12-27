@@ -68,7 +68,7 @@ def configure(args, policy, parent, report):
             if rng is None:
                 # Depend on the initial observed state only, so later donor
                 # draws are exogenous to the resulting closed-loop trajectory.
-                initial = state.detach().float().cpu().contiguous().numpy().tobytes()
+                initial = torch.as_tensor(state).detach().float().cpu().contiguous().numpy().tobytes()
                 salt = int.from_bytes(hashlib.sha256(initial).digest()[:8], "little")
                 rng = np.random.default_rng([args.donor_seed, salt])
             demo, group = groups[rng.integers(len(groups))]
