@@ -2176,5 +2176,2694 @@
         ]
       }
     }
+  },
+  "square_progressive_L16": {
+    "source_sha256": "77008ffe5e738b21240bd616b4c374a1fb78e33c1e06bd2dc81b11c3cbc9e6d3",
+    "result": {
+      "seeds": [
+        101,
+        102
+      ],
+      "depth": 16,
+      "inputs": {
+        "reports/square_progressive_full_sr_31247da/seed_101/dev64_L16/parents_attn24_L16_sr.json": "81c6335bc81783656a31cea51c17f37a299cb907c2a9a9505d23cd06fe5e1ee4",
+        "reports/square_progressive_full_sr_31247da/seed_102/dev64_L16/parents_attn24_L16_sr.json": "ab841dd4c788bba66b1db5d4f01e90e05fedc904e0593d52a798972f584a0195",
+        "reports/square_progressive_full_sr_31247da/seed_101/dev64_L16/progressive_flat_attn24_L16_sr.json": "7b3a4a2e108116ea6e9547bbadab34ee08e501bab34d73256f89044985a7948d",
+        "reports/square_progressive_full_sr_31247da/seed_102/dev64_L16/progressive_flat_attn24_L16_sr.json": "914599cfe4e1f7a5764fb1793ca869b5985100cad861305f41105458491393dc"
+      },
+      "common_starts": 64,
+      "tree_successes": [
+        21,
+        23
+      ],
+      "flat_successes": [
+        22,
+        19
+      ],
+      "per_seed": [
+        {
+          "delta_pp": -1.5625,
+          "wins": 11,
+          "losses": 12,
+          "ci95_pp": [
+            -15.625,
+            12.5
+          ]
+        },
+        {
+          "delta_pp": 6.25,
+          "wins": 13,
+          "losses": 9,
+          "ci95_pp": [
+            -7.8125,
+            20.3125
+          ]
+        }
+      ],
+      "joint": {
+        "delta_pp": 2.34375,
+        "wins": 24,
+        "losses": 21,
+        "ci95_pp": [
+          -9.375,
+          14.0625
+        ]
+      }
+    }
+  },
+  "square_progressive_L8": {
+    "source_sha256": "107b1ff3ba18b824666b451e7611cdef850561a613be7ba32428f399caf56e4c",
+    "result": {
+      "paired": {
+        "common_starts": 64,
+        "tree_successes": [
+          1,
+          0
+        ],
+        "flat_successes": [
+          1,
+          0
+        ],
+        "per_seed": [
+          {
+            "delta_pp": 0.0,
+            "wins": 0,
+            "losses": 0,
+            "ci95_pp": [
+              0.0,
+              0.0
+            ]
+          },
+          {
+            "delta_pp": 0.0,
+            "wins": 0,
+            "losses": 0,
+            "ci95_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        ],
+        "joint": {
+          "delta_pp": 0.0,
+          "wins": 0,
+          "losses": 0,
+          "ci95_pp": [
+            0.0,
+            0.0
+          ]
+        }
+      },
+      "inputs": {
+        "reports/square_progressive_full_sr_31247da/seed_101/dev64_L8/parents_attn24_L8_sr.json": "eed22dafc1e36a06db95cd2b222ba3426b1fe9d701dae374276203b34427273d",
+        "reports/square_progressive_full_sr_31247da/seed_102/dev64_L8/parents_attn24_L8_sr.json": "6b3065e49081099bb69224834957657d34d3383cdef2ef2639990042c3c793c5",
+        "reports/square_progressive_full_sr_31247da/seed_101/dev64_L8/progressive_flat_attn24_L8_sr.json": "eb158b0de9f1d771c82c6c8b1234cf6787025357dd1dff4cbadd9b920ea761f9",
+        "reports/square_progressive_full_sr_31247da/seed_102/dev64_L8/progressive_flat_attn24_L8_sr.json": "143b2f70743c56f2ddece0c77fcb67bc7b823bc37860a5512e69f5f796e8076d"
+      }
+    }
+  },
+  "libero_L24": {
+    "source_sha256": "a74448b735a68d951a79975755e15dfe969f82f3b22db7a4e1a63f2545c21ea0",
+    "result": {
+      "seeds": [
+        0,
+        1
+      ],
+      "depth": 24,
+      "common_starts": 500,
+      "tree_successes": [
+        457,
+        462
+      ],
+      "flat_successes": [
+        459,
+        459
+      ],
+      "per_seed": [
+        {
+          "delta_pp": -0.4,
+          "wins": 21,
+          "losses": 23,
+          "ci95_pp": [
+            -3.0,
+            2.2
+          ]
+        },
+        {
+          "delta_pp": 0.6,
+          "wins": 24,
+          "losses": 21,
+          "ci95_pp": [
+            -2.0,
+            3.2
+          ]
+        }
+      ],
+      "joint": {
+        "delta_pp": 0.1,
+        "wins": 45,
+        "losses": 44,
+        "ci95_pp": [
+          -1.7000000000000002,
+          1.9000000000000001
+        ]
+      }
+    }
+  },
+  "libero_latency_L8_seed0": {
+    "source_sha256": "001d2a3703ac5e617349450807b65c68e19f0c8c6d2b07da2ed33ff01cfbb759",
+    "result": {
+      "gpu": "Tesla V100-SXM2-32GB",
+      "uuid": "GPU-05341597-78e1-ceee-7ecd-1148875137f5",
+      "seed": 0,
+      "depth": 8,
+      "warmup": 100,
+      "latency_ms": {
+        "parents_attn24": {
+          "p50": 68.89638,
+          "p90": 108.25058020000002,
+          "p95": 135.89467844999996,
+          "mean": 77.11776542666667,
+          "mean_ci95": [
+            75.89190306239583,
+            78.39114201352085
+          ]
+        },
+        "flat_attn24": {
+          "p50": 69.824397,
+          "p90": 114.33342020000005,
+          "p95": 138.37452745,
+          "mean": 78.332365085,
+          "mean_ci95": [
+            77.12111068372917,
+            79.61485372172918
+          ]
+        }
+      },
+      "tree_minus_flat_mean_ms": -1.2145996583333307,
+      "tree_minus_flat_ci95_ms": [
+        -2.1784706770000275,
+        -0.23334954424995696
+      ],
+      "boundary": "preloaded observation to eight controller commands on CPU",
+      "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
+      "plans_sha256": {
+        "parents_attn24": "1c27eab2002f82a4ae1662f61a66f7c98e636ab4b2668a5a754a04d70d032a55",
+        "flat_attn24": "6f288c490002510d47ce3a8bb808b3233d3f8560a34008b9ec3bc60b34077b3e"
+      },
+      "source_weight_sha1": {
+        "parents_attn24": "abeb7bd2575be20c343054dc374fa2df6decc8f7",
+        "flat_attn24": "4ab74c8a0aa3c8d5930862352317c487f6d0db9b"
+      },
+      "measured_passes_per_architecture": 1200
+    }
+  },
+  "libero_latency_L16_seed0": {
+    "source_sha256": "30bf53d70119f105f91d1ded2ff8d53ebecb3ed651adb7965daa8ecca24f94c3",
+    "result": {
+      "gpu": "Tesla V100-SXM2-32GB",
+      "uuid": "GPU-05341597-78e1-ceee-7ecd-1148875137f5",
+      "seed": 0,
+      "depth": 16,
+      "warmup": 100,
+      "latency_ms": {
+        "parents_attn24": {
+          "p50": 88.16192649999999,
+          "p90": 94.6855769,
+          "p95": 97.507557,
+          "mean": 90.45665598333333,
+          "mean_ci95": [
+            90.09583428677082,
+            90.85106174441671
+          ]
+        },
+        "flat_attn24": {
+          "p50": 88.9324455,
+          "p90": 94.9629912,
+          "p95": 96.52971254999999,
+          "mean": 90.43568861833334,
+          "mean_ci95": [
+            90.09790338660417,
+            90.81059540295836
+          ]
+        }
+      },
+      "tree_minus_flat_mean_ms": 0.020967364999998316,
+      "tree_minus_flat_ci95_ms": [
+        -0.4134664421250143,
+        0.45592727816669304
+      ],
+      "boundary": "preloaded observation to eight controller commands on CPU",
+      "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
+      "plans_sha256": {
+        "parents_attn24": "1c27eab2002f82a4ae1662f61a66f7c98e636ab4b2668a5a754a04d70d032a55",
+        "flat_attn24": "6f288c490002510d47ce3a8bb808b3233d3f8560a34008b9ec3bc60b34077b3e"
+      },
+      "source_weight_sha1": {
+        "parents_attn24": "abeb7bd2575be20c343054dc374fa2df6decc8f7",
+        "flat_attn24": "4ab74c8a0aa3c8d5930862352317c487f6d0db9b"
+      },
+      "measured_passes_per_architecture": 1200
+    }
+  },
+  "libero_latency_L24_seed0": {
+    "source_sha256": "b1018ef4bcc330e7993d57f5295d3fbf298ee9c7c21db6b4c5154fc4a4207a5c",
+    "result": {
+      "gpu": "Tesla V100-SXM2-32GB",
+      "uuid": "GPU-05341597-78e1-ceee-7ecd-1148875137f5",
+      "seed": 0,
+      "depth": 24,
+      "warmup": 100,
+      "latency_ms": {
+        "parents_attn24": {
+          "p50": 116.504825,
+          "p90": 141.0950956,
+          "p95": 159.450178,
+          "mean": 120.87332772750001,
+          "mean_ci95": [
+            119.94049800083333,
+            121.85642068327081
+          ]
+        },
+        "flat_attn24": {
+          "p50": 111.3417855,
+          "p90": 134.8734769,
+          "p95": 149.68861184999997,
+          "mean": 115.58655111083333,
+          "mean_ci95": [
+            114.81590034470833,
+            116.39235077856252
+          ]
+        }
+      },
+      "tree_minus_flat_mean_ms": 5.2867766166666685,
+      "tree_minus_flat_ci95_ms": [
+        4.157587598645793,
+        6.4530555426042415
+      ],
+      "boundary": "preloaded observation to eight controller commands on CPU",
+      "timing_bank_sha256": "73f1fc73c1f0adcb10d5c07c04b62bd0166ca3927a202794783aefdaed59a363",
+      "plans_sha256": {
+        "parents_attn24": "1c27eab2002f82a4ae1662f61a66f7c98e636ab4b2668a5a754a04d70d032a55",
+        "flat_attn24": "6f288c490002510d47ce3a8bb808b3233d3f8560a34008b9ec3bc60b34077b3e"
+      },
+      "source_weight_sha1": {
+        "parents_attn24": "abeb7bd2575be20c343054dc374fa2df6decc8f7",
+        "flat_attn24": "4ab74c8a0aa3c8d5930862352317c487f6d0db9b"
+      },
+      "measured_passes_per_architecture": 1200
+    }
+  },
+  "square_final_compute_seed101": {
+    "source_sha256": "36f65671d9c7039882d2b201d5fcdec3801b9966a82df775399e5869c9e3f590",
+    "result": {
+      "gpu": "NVIDIA A100 80GB PCIe",
+      "uuid": "GPU-9084bfd0-30fc-b0c7-9b85-79db4952d418",
+      "dtype": "torch.float16",
+      "seed": 101,
+      "dataset_sha256": "ef8cdc79356eb5d52567c1db3a3af28f24068a82c35cfa815602c4be9a2755db",
+      "implementation_sha256": "db051387c253f6827e0b0acd04b5db9dec8b2f01317dc6b7df515b5627b87c0e",
+      "weights_sha256": {
+        "tree": "68f63e8177a1167b278800458d708c5f72307d0cea2508969b4f81e967d60ce4",
+        "flat": "dafbf8da6cfb9dd6e21e7065fd80df62381b31c3ed9f83821c4c373d72a2b2c8",
+        "progressive_flat": "cf2902ac63c08054d2e2837756d4d15ffe480a10682fdb2eb6aeb18ad9961a21"
+      },
+      "timing_warmup": 100,
+      "timing_rounds": 15,
+      "batch_size": 1,
+      "inventory": {
+        "8": {
+          "compute_profile": {
+            "tree": {
+              "estimated_flops": 1736082026240,
+              "flop_by_operation": {
+                "linear": 1595158554624,
+                "matmul": 140923471616
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 14,
+                "detach_": 3,
+                "to": 729,
+                "view": 141,
+                "eq": 6,
+                "sum": 10,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 7,
+                "index": 7,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 209,
+                "arange": 10,
+                "full": 3,
+                "slice": 128,
+                "select": 16,
+                "item": 6,
+                "div": 13,
+                "mul": 199,
+                "bucketize": 4,
+                "unsqueeze": 55,
+                "add": 220,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 12,
+                "sub": 9,
+                "masked_fill": 1,
+                "layer_norm": 59,
+                "softmax": 35,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 41,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 5,
+                "floor_divide": 2,
+                "cumsum": 3,
+                "pad": 1,
+                "zeros_like": 3,
+                "where": 7,
+                "__and__": 1,
+                "any": 4,
+                "max": 1,
+                "new_zeros": 2,
+                "zeros": 5,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 2,
+                "clone": 1,
+                "ones": 2,
+                "triu": 1,
+                "masked_fill_": 1,
+                "cat": 53,
+                "cos": 3,
+                "sin": 3,
+                "pow": 33,
+                "mean": 34,
+                "rsqrt": 33,
+                "neg": 18,
+                "silu": 16,
+                "promote_types": 6,
+                "log": 2,
+                "log_softmax": 2,
+                "exp": 2,
+                "full_like": 2,
+                "stack": 1,
+                "sigmoid": 1,
+                "ones_like": 1,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 1342177280,
+                "backbone_with_joint_attention": 398082441216,
+                "action_router": 4857856,
+                "action_readout": 24104960,
+                "model_forward": 1736082026240
+              },
+              "sections_cuda_span_ms": {
+                "vision": 60.73651123046875,
+                "action_expert_inside_backbone": 10.252287963405252,
+                "backbone_with_joint_attention": 22.53107190132141,
+                "action_router": 7.763967752456665,
+                "action_readout": 0.1945600062608719,
+                "model_forward": 126.11481475830078
+              },
+              "parameters": 2663164936,
+              "parameter_bytes": 6360940864,
+              "query_layers": 32,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "active": [
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "router": [
+                  4,
+                  4
+                ],
+                "kv": 1,
+                "expand": 0,
+                "heads": [
+                  8
+                ],
+                "exit_depth": 8
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381367808,
+                "peak_allocated": 6752053248,
+                "peak_reserved": 7056916480,
+                "extra_allocated": 370685440
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            },
+            "flat": {
+              "estimated_flops": 1740777406976,
+              "flop_by_operation": {
+                "linear": 1599269984256,
+                "matmul": 141507422720
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 14,
+                "detach_": 3,
+                "to": 731,
+                "view": 141,
+                "eq": 6,
+                "sum": 10,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 7,
+                "index": 7,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 209,
+                "arange": 12,
+                "full": 3,
+                "slice": 134,
+                "select": 24,
+                "item": 6,
+                "div": 15,
+                "mul": 207,
+                "bucketize": 4,
+                "unsqueeze": 63,
+                "add": 224,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 14,
+                "sub": 15,
+                "masked_fill": 1,
+                "layer_norm": 59,
+                "softmax": 35,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 45,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 5,
+                "floor_divide": 2,
+                "cumsum": 3,
+                "pad": 1,
+                "zeros_like": 3,
+                "where": 7,
+                "__and__": 1,
+                "any": 4,
+                "max": 1,
+                "new_zeros": 1,
+                "zeros": 8,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 2,
+                "clone": 1,
+                "full_like": 4,
+                "cat": 49,
+                "stack": 9,
+                "sigmoid": 3,
+                "ones_like": 1,
+                "rsub": 2,
+                "ones": 2,
+                "triu": 1,
+                "masked_fill_": 1,
+                "cos": 3,
+                "sin": 3,
+                "pow": 33,
+                "mean": 34,
+                "rsqrt": 33,
+                "neg": 18,
+                "silu": 16,
+                "promote_types": 6,
+                "log": 2,
+                "log_softmax": 2,
+                "exp": 2,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 5368709120,
+                "backbone_with_joint_attention": 402690932736,
+                "action_router": 19431424,
+                "action_readout": 96419840,
+                "model_forward": 1740777406976
+              },
+              "sections_cuda_span_ms": {
+                "vision": 71.55404663085938,
+                "action_expert_inside_backbone": 2.4442879799753428,
+                "backbone_with_joint_attention": 26.73152005672455,
+                "action_router": 6.648831844329834,
+                "action_readout": 0.2027519941329956,
+                "model_forward": 137.96351623535156
+              },
+              "parameters": 2663100421,
+              "parameter_bytes": 6360682804,
+              "query_layers": 128,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "active": [
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "router": [
+                  16,
+                  16
+                ],
+                "kv": 1,
+                "expand": 0,
+                "heads": [
+                  8
+                ],
+                "exit_depth": 8
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381698560,
+                "peak_allocated": 6755323392,
+                "peak_reserved": 7084179456,
+                "extra_allocated": 373624832
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            },
+            "progressive_flat": {
+              "estimated_flops": 1736082026240,
+              "flop_by_operation": {
+                "linear": 1595158554624,
+                "matmul": 140923471616
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 14,
+                "detach_": 3,
+                "to": 729,
+                "view": 141,
+                "eq": 6,
+                "sum": 10,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 7,
+                "index": 7,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 209,
+                "arange": 10,
+                "full": 3,
+                "slice": 116,
+                "select": 16,
+                "item": 6,
+                "div": 13,
+                "mul": 199,
+                "bucketize": 4,
+                "unsqueeze": 55,
+                "add": 220,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 12,
+                "sub": 9,
+                "masked_fill": 1,
+                "layer_norm": 59,
+                "softmax": 35,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 41,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 5,
+                "floor_divide": 2,
+                "cumsum": 2,
+                "pad": 1,
+                "zeros_like": 2,
+                "where": 7,
+                "__and__": 1,
+                "any": 4,
+                "max": 1,
+                "new_zeros": 1,
+                "zeros": 5,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 2,
+                "clone": 1,
+                "ones": 2,
+                "triu": 1,
+                "masked_fill_": 1,
+                "cat": 47,
+                "cos": 3,
+                "sin": 3,
+                "pow": 33,
+                "mean": 34,
+                "rsqrt": 33,
+                "neg": 18,
+                "silu": 16,
+                "promote_types": 6,
+                "log": 2,
+                "log_softmax": 2,
+                "exp": 2,
+                "sigmoid": 1,
+                "ones_like": 1,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 1342177280,
+                "backbone_with_joint_attention": 398082441216,
+                "action_router": 4857856,
+                "action_readout": 24104960,
+                "model_forward": 1736082026240
+              },
+              "sections_cuda_span_ms": {
+                "vision": 95.37638092041016,
+                "action_expert_inside_backbone": 2.4238079860806465,
+                "backbone_with_joint_attention": 28.463103771209717,
+                "action_router": 2.607103943824768,
+                "action_readout": 2.062335968017578,
+                "model_forward": 143.2422332763672
+              },
+              "parameters": 2663100421,
+              "parameter_bytes": 6360682804,
+              "query_layers": 32,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "active": [
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "router": [
+                  4,
+                  4
+                ],
+                "kv": 1,
+                "expand": 0,
+                "heads": [
+                  8
+                ],
+                "exit_depth": 8
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381700096,
+                "peak_allocated": 6752400384,
+                "peak_reserved": 7065305088,
+                "extra_allocated": 370700288
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            }
+          }
+        },
+        "16": {
+          "compute_profile": {
+            "tree": {
+              "estimated_flops": 2137273990144,
+              "flop_by_operation": {
+                "linear": 1987279370240,
+                "matmul": 149994619904
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 17,
+                "detach_": 3,
+                "to": 1125,
+                "view": 191,
+                "eq": 7,
+                "sum": 12,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 9,
+                "index": 9,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 280,
+                "arange": 18,
+                "full": 7,
+                "slice": 240,
+                "select": 22,
+                "item": 6,
+                "div": 19,
+                "mul": 369,
+                "bucketize": 4,
+                "unsqueeze": 101,
+                "add": 355,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 22,
+                "sub": 13,
+                "masked_fill": 1,
+                "layer_norm": 61,
+                "softmax": 43,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 54,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 7,
+                "floor_divide": 4,
+                "cumsum": 3,
+                "pad": 1,
+                "zeros_like": 3,
+                "where": 15,
+                "__and__": 1,
+                "any": 6,
+                "max": 1,
+                "new_zeros": 3,
+                "zeros": 10,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 3,
+                "clone": 1,
+                "ones": 4,
+                "triu": 2,
+                "masked_fill_": 2,
+                "cat": 106,
+                "cos": 8,
+                "sin": 8,
+                "pow": 65,
+                "mean": 66,
+                "rsqrt": 65,
+                "neg": 36,
+                "silu": 32,
+                "promote_types": 12,
+                "log": 4,
+                "log_softmax": 6,
+                "exp": 4,
+                "full_like": 3,
+                "stack": 5,
+                "sigmoid": 2,
+                "ones_like": 1,
+                "rsub": 1,
+                "repeat_interleave": 1,
+                "repeat": 1,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 5368709120,
+                "backbone_with_joint_attention": 799235112960,
+                "action_router": 19431424,
+                "action_readout": 48209920,
+                "model_forward": 2137273990144
+              },
+              "sections_cuda_span_ms": {
+                "vision": 73.01734161376953,
+                "action_expert_inside_backbone": 13.411328122019768,
+                "backbone_with_joint_attention": 51.58400011062622,
+                "action_router": 10.604544043540955,
+                "action_readout": 0.19660800695419312,
+                "model_forward": 172.9669189453125
+              },
+              "parameters": 2663164936,
+              "parameter_bytes": 6360940864,
+              "query_layers": 128,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "active": [
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "router": [
+                  4,
+                  4,
+                  12,
+                  12
+                ],
+                "kv": 1,
+                "expand": 1,
+                "heads": [
+                  16
+                ],
+                "exit_depth": 16
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381958144,
+                "peak_allocated": 7094842368,
+                "peak_reserved": 7316963328,
+                "extra_allocated": 712884224
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            },
+            "flat": {
+              "estimated_flops": 2143487771136,
+              "flop_by_operation": {
+                "linear": 1992712476672,
+                "matmul": 150775294464
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 14,
+                "detach_": 3,
+                "to": 1111,
+                "view": 191,
+                "eq": 6,
+                "sum": 12,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 9,
+                "index": 7,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 279,
+                "arange": 12,
+                "full": 5,
+                "slice": 206,
+                "select": 24,
+                "item": 6,
+                "div": 17,
+                "mul": 361,
+                "bucketize": 4,
+                "unsqueeze": 87,
+                "add": 348,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 18,
+                "sub": 15,
+                "masked_fill": 1,
+                "layer_norm": 61,
+                "softmax": 43,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 55,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 7,
+                "floor_divide": 2,
+                "cumsum": 3,
+                "pad": 1,
+                "zeros_like": 3,
+                "where": 11,
+                "__and__": 1,
+                "any": 6,
+                "max": 1,
+                "new_zeros": 1,
+                "zeros": 10,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 2,
+                "clone": 1,
+                "full_like": 4,
+                "cat": 89,
+                "stack": 9,
+                "sigmoid": 3,
+                "ones_like": 1,
+                "rsub": 2,
+                "ones": 2,
+                "triu": 1,
+                "masked_fill_": 1,
+                "cos": 3,
+                "sin": 3,
+                "pow": 65,
+                "mean": 66,
+                "rsqrt": 65,
+                "neg": 36,
+                "silu": 32,
+                "promote_types": 12,
+                "log": 4,
+                "log_softmax": 4,
+                "exp": 4,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 10737418240,
+                "backbone_with_joint_attention": 805381865472,
+                "action_router": 38862848,
+                "action_readout": 96419840,
+                "model_forward": 2143487771136
+              },
+              "sections_cuda_span_ms": {
+                "vision": 95.32621002197266,
+                "action_expert_inside_backbone": 20.614144204184413,
+                "backbone_with_joint_attention": 49.364991784095764,
+                "action_router": 11.35206401348114,
+                "action_readout": 0.2027519941329956,
+                "model_forward": 163.36282348632812
+              },
+              "parameters": 2663100421,
+              "parameter_bytes": 6360682804,
+              "query_layers": 256,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "active": [
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "router": [
+                  16,
+                  16,
+                  16,
+                  16
+                ],
+                "kv": 1,
+                "expand": 0,
+                "heads": [
+                  16
+                ],
+                "exit_depth": 16
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381698560,
+                "peak_allocated": 7095684608,
+                "peak_reserved": 7314866176,
+                "extra_allocated": 713986048
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            },
+            "progressive_flat": {
+              "estimated_flops": 2137273400320,
+              "flop_by_operation": {
+                "linear": 1987278780416,
+                "matmul": 149994619904
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 17,
+                "detach_": 3,
+                "to": 1120,
+                "view": 191,
+                "eq": 7,
+                "sum": 12,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 9,
+                "index": 7,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 280,
+                "arange": 12,
+                "full": 5,
+                "slice": 212,
+                "select": 19,
+                "item": 6,
+                "div": 16,
+                "mul": 360,
+                "bucketize": 4,
+                "unsqueeze": 93,
+                "add": 350,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 21,
+                "sub": 11,
+                "masked_fill": 1,
+                "layer_norm": 61,
+                "softmax": 43,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 53,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 7,
+                "floor_divide": 2,
+                "cumsum": 2,
+                "pad": 1,
+                "zeros_like": 2,
+                "where": 11,
+                "__and__": 1,
+                "any": 6,
+                "max": 1,
+                "new_zeros": 1,
+                "zeros": 8,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 3,
+                "clone": 1,
+                "ones": 4,
+                "triu": 2,
+                "masked_fill_": 2,
+                "cat": 91,
+                "cos": 4,
+                "sin": 4,
+                "pow": 65,
+                "mean": 66,
+                "rsqrt": 65,
+                "neg": 36,
+                "silu": 32,
+                "promote_types": 12,
+                "log": 4,
+                "log_softmax": 4,
+                "exp": 4,
+                "sigmoid": 2,
+                "ones_like": 1,
+                "rsub": 1,
+                "stack": 1,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 5368709120,
+                "backbone_with_joint_attention": 799235112960,
+                "action_router": 19431424,
+                "action_readout": 48209920,
+                "model_forward": 2137273400320
+              },
+              "sections_cuda_span_ms": {
+                "vision": 72.45516967773438,
+                "action_expert_inside_backbone": 16.30720000900328,
+                "backbone_with_joint_attention": 66.78016030788422,
+                "action_router": 10.255359768867493,
+                "action_readout": 0.19763199985027313,
+                "model_forward": 189.1287078857422
+              },
+              "parameters": 2663100421,
+              "parameter_bytes": 6360682804,
+              "query_layers": 128,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "active": [
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0,
+                  0
+                ],
+                "router": [
+                  4,
+                  4,
+                  12,
+                  12
+                ],
+                "kv": 1,
+                "expand": 1,
+                "heads": [
+                  16
+                ],
+                "exit_depth": 16
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381700096,
+                "peak_allocated": 7094524416,
+                "peak_reserved": 7316963328,
+                "extra_allocated": 712824320
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            }
+          }
+        },
+        "24": {
+          "compute_profile": {
+            "tree": {
+              "estimated_flops": 2544675708160,
+              "flop_by_operation": {
+                "linear": 2384810366976,
+                "matmul": 159865341184
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 20,
+                "detach_": 3,
+                "to": 1521,
+                "view": 241,
+                "eq": 8,
+                "sum": 14,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 11,
+                "index": 13,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 351,
+                "arange": 28,
+                "full": 13,
+                "slice": 362,
+                "select": 28,
+                "item": 6,
+                "div": 25,
+                "mul": 539,
+                "bucketize": 4,
+                "unsqueeze": 147,
+                "add": 492,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 34,
+                "sub": 17,
+                "masked_fill": 1,
+                "layer_norm": 63,
+                "softmax": 51,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 67,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 9,
+                "floor_divide": 8,
+                "cumsum": 3,
+                "pad": 1,
+                "zeros_like": 3,
+                "where": 27,
+                "__and__": 1,
+                "any": 8,
+                "max": 1,
+                "new_zeros": 4,
+                "zeros": 17,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 4,
+                "clone": 1,
+                "ones": 6,
+                "triu": 3,
+                "masked_fill_": 3,
+                "cat": 159,
+                "cos": 13,
+                "sin": 13,
+                "pow": 97,
+                "mean": 98,
+                "rsqrt": 97,
+                "neg": 54,
+                "silu": 48,
+                "promote_types": 18,
+                "log": 6,
+                "log_softmax": 12,
+                "exp": 6,
+                "full_like": 4,
+                "stack": 9,
+                "sigmoid": 3,
+                "ones_like": 1,
+                "rsub": 2,
+                "repeat_interleave": 2,
+                "repeat": 2,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 14763950080,
+                "backbone_with_joint_attention": 1206553411584,
+                "action_router": 53436416,
+                "action_readout": 96419840,
+                "model_forward": 2544675708160
+              },
+              "sections_cuda_span_ms": {
+                "vision": 59.95315170288086,
+                "action_expert_inside_backbone": 14.900224195793271,
+                "backbone_with_joint_attention": 81.83807981014252,
+                "action_router": 23.980032205581665,
+                "action_readout": 0.2027519941329956,
+                "model_forward": 192.92568969726562
+              },
+              "parameters": 2663164936,
+              "parameter_bytes": 6360940864,
+              "query_layers": 352,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ],
+                "active": [
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  28,
+                  28,
+                  28,
+                  28,
+                  28,
+                  28,
+                  28,
+                  28
+                ],
+                "router": [
+                  4,
+                  4,
+                  12,
+                  12,
+                  28,
+                  28
+                ],
+                "kv": 1,
+                "expand": 2,
+                "heads": [
+                  24
+                ],
+                "exit_depth": 24
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381958144,
+                "peak_allocated": 7438874112,
+                "peak_reserved": 7574913024,
+                "extra_allocated": 1056915968
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            },
+            "flat": {
+              "estimated_flops": 2546198135296,
+              "flop_by_operation": {
+                "linear": 2386154969088,
+                "matmul": 160043166208
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 14,
+                "detach_": 3,
+                "to": 1491,
+                "view": 241,
+                "eq": 6,
+                "sum": 14,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 11,
+                "index": 7,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 349,
+                "arange": 12,
+                "full": 7,
+                "slice": 278,
+                "select": 24,
+                "item": 6,
+                "div": 19,
+                "mul": 515,
+                "bucketize": 4,
+                "unsqueeze": 111,
+                "add": 472,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 22,
+                "sub": 15,
+                "masked_fill": 1,
+                "layer_norm": 63,
+                "softmax": 51,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 65,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 9,
+                "floor_divide": 2,
+                "cumsum": 3,
+                "pad": 1,
+                "zeros_like": 3,
+                "where": 15,
+                "__and__": 1,
+                "any": 8,
+                "max": 1,
+                "new_zeros": 1,
+                "zeros": 12,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 2,
+                "clone": 1,
+                "full_like": 4,
+                "cat": 129,
+                "stack": 9,
+                "sigmoid": 3,
+                "ones_like": 1,
+                "rsub": 2,
+                "ones": 2,
+                "triu": 1,
+                "masked_fill_": 1,
+                "cos": 3,
+                "sin": 3,
+                "pow": 97,
+                "mean": 98,
+                "rsqrt": 97,
+                "neg": 54,
+                "silu": 48,
+                "promote_types": 18,
+                "log": 6,
+                "log_softmax": 6,
+                "exp": 6,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 16106127360,
+                "backbone_with_joint_attention": 1208072798208,
+                "action_router": 58294272,
+                "action_readout": 96419840,
+                "model_forward": 2546198135296
+              },
+              "sections_cuda_span_ms": {
+                "vision": 56.90060806274414,
+                "action_expert_inside_backbone": 24.64460815116763,
+                "backbone_with_joint_attention": 82.83750426769257,
+                "action_router": 16.629759788513184,
+                "action_readout": 0.20377600193023682,
+                "model_forward": 204.5992889404297
+              },
+              "parameters": 2663100421,
+              "parameter_bytes": 6360682804,
+              "query_layers": 384,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ],
+                "active": [
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16
+                ],
+                "router": [
+                  16,
+                  16,
+                  16,
+                  16,
+                  16,
+                  16
+                ],
+                "kv": 1,
+                "expand": 0,
+                "heads": [
+                  24
+                ],
+                "exit_depth": 24
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381698560,
+                "peak_allocated": 7435423232,
+                "peak_reserved": 7545552896,
+                "extra_allocated": 1053724672
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            },
+            "progressive_flat": {
+              "estimated_flops": 2544673938688,
+              "flop_by_operation": {
+                "linear": 2384808597504,
+                "matmul": 159865341184
+              },
+              "unsupported_operator_calls": {
+                "lift_fresh": 20,
+                "detach_": 3,
+                "to": 1511,
+                "view": 241,
+                "eq": 8,
+                "sum": 14,
+                "ne": 1,
+                "unbind": 2,
+                "is_nonzero": 11,
+                "index": 7,
+                "unfold": 2,
+                "gt": 2,
+                "conv2d": 1,
+                "flatten": 3,
+                "transpose": 351,
+                "arange": 14,
+                "full": 7,
+                "slice": 308,
+                "select": 22,
+                "item": 6,
+                "div": 19,
+                "mul": 521,
+                "bucketize": 4,
+                "unsqueeze": 131,
+                "add": 480,
+                "index_put_": 6,
+                "embedding": 2,
+                "expand": 30,
+                "sub": 13,
+                "masked_fill": 1,
+                "layer_norm": 63,
+                "softmax": 51,
+                "dropout": 27,
+                "contiguous": 27,
+                "reshape": 65,
+                "gelu": 29,
+                "permute": 2,
+                "remainder": 2,
+                "all": 9,
+                "floor_divide": 2,
+                "cumsum": 2,
+                "pad": 1,
+                "zeros_like": 2,
+                "where": 15,
+                "__and__": 1,
+                "any": 8,
+                "max": 1,
+                "new_zeros": 1,
+                "zeros": 11,
+                "detach": 3,
+                "copy_": 1,
+                "fill_": 4,
+                "clone": 1,
+                "ones": 6,
+                "triu": 3,
+                "masked_fill_": 3,
+                "cat": 135,
+                "cos": 5,
+                "sin": 5,
+                "pow": 97,
+                "mean": 98,
+                "rsqrt": 97,
+                "neg": 54,
+                "silu": 48,
+                "promote_types": 18,
+                "log": 6,
+                "log_softmax": 6,
+                "exp": 6,
+                "sigmoid": 3,
+                "ones_like": 1,
+                "rsub": 2,
+                "stack": 2,
+                "clamp_min": 1,
+                "clamp": 1,
+                "einsum": 1,
+                "tanh": 1,
+                "isfinite": 1,
+                "empty": 1,
+                "resolve_conj": 1,
+                "resolve_neg": 1
+              },
+              "sections_flops": {
+                "vision": 1337800707072,
+                "action_expert_inside_backbone": 14763950080,
+                "backbone_with_joint_attention": 1206553411584,
+                "action_router": 53436416,
+                "action_readout": 96419840,
+                "model_forward": 2544673938688
+              },
+              "sections_cuda_span_ms": {
+                "vision": 65.3987808227539,
+                "action_expert_inside_backbone": 26.637311859056354,
+                "backbone_with_joint_attention": 70.77990412712097,
+                "action_router": 10.532864153385162,
+                "action_readout": 0.20377600193023682,
+                "model_forward": 204.1845703125
+              },
+              "parameters": 2663100421,
+              "parameter_bytes": 6360682804,
+              "query_layers": 352,
+              "execution": {
+                "vision": 1,
+                "text": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ],
+                "expert": [
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1,
+                  1
+                ],
+                "active": [
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  4,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  12,
+                  28,
+                  28,
+                  28,
+                  28,
+                  28,
+                  28,
+                  28,
+                  28
+                ],
+                "router": [
+                  4,
+                  4,
+                  12,
+                  12,
+                  28,
+                  28
+                ],
+                "kv": 1,
+                "expand": 2,
+                "heads": [
+                  24
+                ],
+                "exit_depth": 24
+              },
+              "vram_bytes": {
+                "resident_allocated": 6381700096,
+                "peak_allocated": 7438462976,
+                "peak_reserved": 7574913024,
+                "extra_allocated": 1056762880
+              },
+              "section_note": "Action expert is nested inside the backbone; shared attention is attributed to the backbone.",
+              "memory_note": "Resident and peak memory reflect all models loaded in the measurement process."
+            }
+          }
+        }
+      },
+      "status": "completed"
+    }
+  },
+  "square_geometry_final": {
+    "source_sha256": "d3c15c4cdf00f2151f98100619fb889e8f81becccffe8fe0d687c2eb1a1459e5",
+    "result": {
+      "G00": {
+        "101": {
+          "successes": 47,
+          "n": 64,
+          "report_sha256": "4fc71d249bbbe61984294d80af83ef05219f260773e47e5b5c3bcbe996e3f326",
+          "paired": {
+            "delta_pp": 0.0,
+            "wins": 0,
+            "losses": 0,
+            "ci95_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "G01": {
+        "101": {
+          "successes": 52,
+          "n": 64,
+          "report_sha256": "a32faa288800f885a345818b6dc77f6f90a2129f9d69bdd736d01e20046c8258",
+          "paired": {
+            "delta_pp": 7.8125,
+            "wins": 9,
+            "losses": 4,
+            "ci95_pp": [
+              -3.125,
+              18.75
+            ]
+          }
+        }
+      },
+      "G02": {
+        "101": {
+          "successes": 47,
+          "n": 64,
+          "report_sha256": "6d1e712f112824f378b6af0da152c256c88fa86e331f558aebf3f285350e4af4",
+          "paired": {
+            "delta_pp": 0.0,
+            "wins": 8,
+            "losses": 8,
+            "ci95_pp": [
+              -12.5,
+              12.5
+            ]
+          }
+        }
+      },
+      "G03": {
+        "101": {
+          "successes": 48,
+          "n": 64,
+          "report_sha256": "0dc81658c909d066e9d8e98419f44b782403984f23a23990928fc6772c75654e",
+          "paired": {
+            "delta_pp": 1.5625,
+            "wins": 7,
+            "losses": 6,
+            "ci95_pp": [
+              -9.375,
+              12.5
+            ]
+          }
+        }
+      },
+      "G04": {
+        "101": {
+          "successes": 49,
+          "n": 64,
+          "report_sha256": "711ddeaf952b4042a9085ea76c011b891ae5ed61ca0599a9d4bb1e5834a7ca26",
+          "paired": {
+            "delta_pp": 3.125,
+            "wins": 8,
+            "losses": 6,
+            "ci95_pp": [
+              -7.8125,
+              14.0625
+            ]
+          }
+        }
+      },
+      "P00": {
+        "101": {
+          "successes": 47,
+          "n": 64,
+          "report_sha256": "4fc71d249bbbe61984294d80af83ef05219f260773e47e5b5c3bcbe996e3f326",
+          "paired": {
+            "delta_pp": 0.0,
+            "wins": 0,
+            "losses": 0,
+            "ci95_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      }
+    }
+  },
+  "square_parent_final": {
+    "source_sha256": "c6c244e544838f7663026495ec349f07b642874761f82e4cceacc4bc71319ba4",
+    "result": {
+      "P00": {
+        "101": {
+          "successes": 52,
+          "n": 64,
+          "report_sha256": "7f0ff7133c52e74462815268a03dcad2711189dbed2b3e8127106c8696946e4d",
+          "paired": {
+            "delta_pp": 0.0,
+            "wins": 0,
+            "losses": 0,
+            "ci95_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "102": {
+          "successes": 47,
+          "n": 64,
+          "report_sha256": "fae522c5edf888f169b77b9054090912896035be37dae1681def93a1f1b428f7",
+          "paired": {
+            "delta_pp": 0.0,
+            "wins": 0,
+            "losses": 0,
+            "ci95_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        },
+        "joint": {
+          "common_starts": 64,
+          "tree_successes": [
+            52,
+            47
+          ],
+          "flat_successes": [
+            52,
+            47
+          ],
+          "per_seed": [
+            {
+              "delta_pp": 0.0,
+              "wins": 0,
+              "losses": 0,
+              "ci95_pp": [
+                0.0,
+                0.0
+              ]
+            },
+            {
+              "delta_pp": 0.0,
+              "wins": 0,
+              "losses": 0,
+              "ci95_pp": [
+                0.0,
+                0.0
+              ]
+            }
+          ],
+          "joint": {
+            "delta_pp": 0.0,
+            "wins": 0,
+            "losses": 0,
+            "ci95_pp": [
+              0.0,
+              0.0
+            ]
+          }
+        }
+      },
+      "P10": {
+        "101": {
+          "successes": 39,
+          "n": 64,
+          "report_sha256": "97633392e221a3c81fcf06f823d63a132dae1158d7e312c9646169f7e6cddc30",
+          "paired": {
+            "delta_pp": -20.3125,
+            "wins": 3,
+            "losses": 16,
+            "ci95_pp": [
+              -32.8125,
+              -7.8125
+            ]
+          }
+        },
+        "102": {
+          "successes": 50,
+          "n": 64,
+          "report_sha256": "fbc0543898c0cc3008691784309ee44caa16400dafc56e366735b85c1afc4499",
+          "paired": {
+            "delta_pp": 4.6875,
+            "wins": 7,
+            "losses": 4,
+            "ci95_pp": [
+              -4.6875,
+              14.0625
+            ]
+          }
+        },
+        "joint": {
+          "common_starts": 64,
+          "tree_successes": [
+            39,
+            50
+          ],
+          "flat_successes": [
+            52,
+            47
+          ],
+          "per_seed": [
+            {
+              "delta_pp": -20.3125,
+              "wins": 3,
+              "losses": 16,
+              "ci95_pp": [
+                -32.8125,
+                -7.8125
+              ]
+            },
+            {
+              "delta_pp": 4.6875,
+              "wins": 7,
+              "losses": 4,
+              "ci95_pp": [
+                -4.6875,
+                14.0625
+              ]
+            }
+          ],
+          "joint": {
+            "delta_pp": -7.8125,
+            "wins": 10,
+            "losses": 20,
+            "ci95_pp": [
+              -16.40625,
+              0.78125
+            ]
+          }
+        }
+      },
+      "P01": {
+        "101": {
+          "successes": 0,
+          "n": 64,
+          "report_sha256": "5ff9af1b50f1800e9465496063b8e06fd68bfd1e7a5f5e809fe4b6bff5d975f5",
+          "paired": {
+            "delta_pp": -81.25,
+            "wins": 0,
+            "losses": 52,
+            "ci95_pp": [
+              -90.625,
+              -71.875
+            ]
+          }
+        },
+        "102": {
+          "successes": 1,
+          "n": 64,
+          "report_sha256": "09f45140359fd471f5ecd5f878d1497bf7ee1b78c46c0294f272147da317d4d3",
+          "paired": {
+            "delta_pp": -71.875,
+            "wins": 0,
+            "losses": 46,
+            "ci95_pp": [
+              -82.8125,
+              -60.9375
+            ]
+          }
+        },
+        "joint": {
+          "common_starts": 64,
+          "tree_successes": [
+            0,
+            1
+          ],
+          "flat_successes": [
+            52,
+            47
+          ],
+          "per_seed": [
+            {
+              "delta_pp": -81.25,
+              "wins": 0,
+              "losses": 52,
+              "ci95_pp": [
+                -90.625,
+                -71.875
+              ]
+            },
+            {
+              "delta_pp": -71.875,
+              "wins": 0,
+              "losses": 46,
+              "ci95_pp": [
+                -82.8125,
+                -60.9375
+              ]
+            }
+          ],
+          "joint": {
+            "delta_pp": -76.5625,
+            "wins": 0,
+            "losses": 98,
+            "ci95_pp": [
+              -84.375,
+              -67.96875
+            ]
+          }
+        }
+      },
+      "P11": {
+        "101": {
+          "successes": 1,
+          "n": 64,
+          "report_sha256": "cd8df1e25c35964b675180782adc308f7c9888558571113d6f319cfb2fbe2137",
+          "paired": {
+            "delta_pp": -79.6875,
+            "wins": 0,
+            "losses": 51,
+            "ci95_pp": [
+              -89.0625,
+              -68.75
+            ]
+          }
+        }
+      },
+      "P11_compensating": {
+        "101": {
+          "successes": 4,
+          "n": 64,
+          "report_sha256": "ab986788b4782bea81cd68b6e708695ebad5cc7c8763da457b7448702e5d5ccd",
+          "paired": {
+            "delta_pp": -75.0,
+            "wins": 0,
+            "losses": 48,
+            "ci95_pp": [
+              -84.375,
+              -64.0625
+            ]
+          }
+        }
+      },
+      "Mean": {
+        "101": {
+          "successes": 19,
+          "n": 64,
+          "report_sha256": "4204105da18f29d875a2bc9a8a394d338b92b9946d74446d86b02d57d0570b6a",
+          "paired": {
+            "delta_pp": -51.5625,
+            "wins": 0,
+            "losses": 33,
+            "ci95_pp": [
+              -64.0625,
+              -39.0625
+            ]
+          }
+        },
+        "102": {
+          "successes": 25,
+          "n": 64,
+          "report_sha256": "69575b125c02c4d8b87bacb8b1a7879ddda015d81287e26c7db6273c30084d92",
+          "paired": {
+            "delta_pp": -34.375,
+            "wins": 2,
+            "losses": 24,
+            "ci95_pp": [
+              -46.875,
+              -21.875
+            ]
+          }
+        },
+        "joint": {
+          "common_starts": 64,
+          "tree_successes": [
+            19,
+            25
+          ],
+          "flat_successes": [
+            52,
+            47
+          ],
+          "per_seed": [
+            {
+              "delta_pp": -51.5625,
+              "wins": 0,
+              "losses": 33,
+              "ci95_pp": [
+                -64.0625,
+                -39.0625
+              ]
+            },
+            {
+              "delta_pp": -34.375,
+              "wins": 2,
+              "losses": 24,
+              "ci95_pp": [
+                -46.875,
+                -21.875
+              ]
+            }
+          ],
+          "joint": {
+            "delta_pp": -42.96875,
+            "wins": 2,
+            "losses": 57,
+            "ci95_pp": [
+              -52.34375,
+              -33.59375
+            ]
+          }
+        }
+      }
+    }
+  },
+  "square_shifted_nut_seed101": {
+    "source_sha256": "3c8bdef4f70e18fe131b09f145e1e0f2bdc2c7df4e946707282210a37fe40b34",
+    "result": {
+      "bank_sha256": "6133d5b7f3acd09945073b224e591514ad786d7ee74b21814cc4431c6fb75261",
+      "count": 16,
+      "depths": {
+        "24": {
+          "tree_successes": 7,
+          "progressive_flat_successes": 8,
+          "tree_minus_progressive_flat": {
+            "delta_pp": -6.25,
+            "wins": 3,
+            "losses": 4,
+            "ci95_pp": [
+              -37.5,
+              25.0
+            ]
+          },
+          "reports": [
+            "08347ef6b9b7d0a25c5f530b89315c578424e4b58dab133011dbba6d57fa7ae1",
+            "6486b4b4c846a2342556e3155929a57dcc0444483fbd55afba47a1507f884fcb"
+          ]
+        }
+      }
+    }
+  },
+  "square_shifted_nut_seed102": {
+    "source_sha256": "a8ec658575c7474bef7c9d16bbbeae2f43184fb7fc99a32a107a0190e607d913",
+    "result": {
+      "bank_sha256": "6133d5b7f3acd09945073b224e591514ad786d7ee74b21814cc4431c6fb75261",
+      "count": 16,
+      "depths": {
+        "24": {
+          "tree_successes": 8,
+          "progressive_flat_successes": 8,
+          "tree_minus_progressive_flat": {
+            "delta_pp": 0.0,
+            "wins": 2,
+            "losses": 2,
+            "ci95_pp": [
+              -25.0,
+              25.0
+            ]
+          },
+          "reports": [
+            "da483918417d1c08274fc678e4a00823e0aab5b9e68d07f965d13e066e2db47b",
+            "5c4e91ac5f0841902fb693c395c4d81869590e2aee7bf6ec0685b8deb9e9e70f"
+          ]
+        }
+      }
+    }
   }
 }
