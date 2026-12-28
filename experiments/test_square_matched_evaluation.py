@@ -8,6 +8,7 @@ import unittest
 import k34_model
 from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, reuse_audit_prefix
 from square_libero_joint_sr import libero, paired_sr, square
+from square_continue_matched import END, START, WARM, continuation_lr, schedule
 from square_final_summary import depth_interaction
 from square_temporal_distance_probe import distance_probe_patterns
 from square_temporal_distance_statistics import (
@@ -140,6 +141,21 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
     def test_joint_sr_resamples_starts_and_preserves_cross_seed_cancellation(self):
         result = paired_sr([[1, 0, 1], [0, 1, 0]], [[0, 1, 0], [1, 0, 1]], [0, 0, 1])
         self.assertEqual(result["joint"], dict(delta_pp=0., wins=3, losses=3, ci95_pp=[0., 0.]))
+
+    def test_three_seed_panel_keeps_all_outcomes_on_the_same_start(self):
+        result = paired_sr([[1, 0], [0, 1], [1, 1]], [[0, 1], [1, 0], [0, 0]], [0, 0])
+        self.assertEqual(result["joint"]["ci95_pp"], [100 / 3, 100 / 3])
+        self.assertEqual(len(result["per_seed"]), 3)
+
+    def test_continuation_preserves_batch_prefix_and_restarts_lr_from_final_value(self):
+        import numpy as np
+
+        expected = np.random.default_rng(102).integers(31, size=(START, 4))
+        np.testing.assert_array_equal(schedule(102, 31, 4)[:START], expected)
+        peak, final = 2e-5, 2.000003e-6
+        self.assertEqual(continuation_lr(0, peak, final), final)
+        self.assertAlmostEqual(continuation_lr(WARM, peak, final), peak * .5, delta=1e-16)
+        self.assertEqual(continuation_lr(END - START - 1, peak, final), final)
 
     def test_far_exchange_contrasts_preserve_demo_pairing_between_seeds(self):
         def report(seed, coefficients):

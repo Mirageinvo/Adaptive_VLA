@@ -1,0 +1,891 @@
+{
+  "original_4500": {
+    "training_traces": {
+      "101": {
+        "pilot_sha256": "493795252defa4005e9ade02d86e0de14cfe3fc38289f19775b71341e746c414",
+        "exits": [
+          8,
+          16,
+          24
+        ],
+        "models": {
+          "parents_attn24": {
+            "archived_final_lr": {
+              "expert": 2.000003075707568e-06,
+              "lora": 1.000001537853784e-06,
+              "new": 1.0000015378537838e-05,
+              "heads": 1.0000015378537838e-05
+            },
+            "train_loss_slope_per_1000_updates": [
+              -0.006089084323324684,
+              -0.004971773830005428,
+              -0.004361907307761071
+            ],
+            "recent_train_loss_mean_last100": [
+              0.10193623468279839,
+              0.08328025121241808,
+              0.07689255364239216
+            ],
+            "validation_4500": [
+              0.11465133726596832,
+              0.11452044546604156,
+              0.116204634308815
+            ],
+            "median_global_preclip_grad_norm_last1000": 0.6378105580806732
+          },
+          "progressive_flat_attn24": {
+            "archived_final_lr": {
+              "expert": 2.000003075707568e-06,
+              "lora": 1.000001537853784e-06,
+              "new": 1.0000015378537838e-05,
+              "heads": 1.0000015378537838e-05
+            },
+            "train_loss_slope_per_1000_updates": [
+              -0.006792120969400109,
+              -0.0056151611134943455,
+              -0.00446221153358287
+            ],
+            "recent_train_loss_mean_last100": [
+              0.10173252947628499,
+              0.0825490614771843,
+              0.0788130759075284
+            ],
+            "validation_4500": [
+              0.11523648351430893,
+              0.11707189679145813,
+              0.113504558801651
+            ],
+            "median_global_preclip_grad_norm_last1000": 0.6417661905288696
+          }
+        }
+      },
+      "102": {
+        "pilot_sha256": "7adb10f6337db2af6cc74c34fb4ef4d107f4399fdc0d6be4454d911d2eb68af6",
+        "exits": [
+          8,
+          16,
+          24
+        ],
+        "models": {
+          "parents_attn24": {
+            "archived_final_lr": {
+              "expert": 2.000003075707568e-06,
+              "lora": 1.000001537853784e-06,
+              "new": 1.0000015378537838e-05,
+              "heads": 1.0000015378537838e-05
+            },
+            "train_loss_slope_per_1000_updates": [
+              -0.0023136883500887305,
+              -0.002759615854564034,
+              -0.003288206613150409
+            ],
+            "recent_train_loss_mean_last100": [
+              0.10558757971972227,
+              0.08410159286111593,
+              0.07716690279543399
+            ],
+            "validation_4500": [
+              0.11487583816051483,
+              0.11161617934703827,
+              0.11310534179210663
+            ],
+            "median_global_preclip_grad_norm_last1000": 0.6492071747779846
+          },
+          "progressive_flat_attn24": {
+            "archived_final_lr": {
+              "expert": 2.000003075707568e-06,
+              "lora": 1.000001537853784e-06,
+              "new": 1.0000015378537838e-05,
+              "heads": 1.0000015378537838e-05
+            },
+            "train_loss_slope_per_1000_updates": [
+              -0.0033532933634922834,
+              -0.0030473000049790542,
+              -0.003672541796067419
+            ],
+            "recent_train_loss_mean_last100": [
+              0.10487652741372586,
+              0.08404865495860576,
+              0.0797643206641078
+            ],
+            "validation_4500": [
+              0.11368624866008759,
+              0.11431010067462921,
+              0.11095870286226273
+            ],
+            "median_global_preclip_grad_norm_last1000": 0.6605768501758575
+          }
+        }
+      }
+    },
+    "evidence_limit": "The original manifests contain validation at initialization and completion only. Stepwise history contains sampled training loss and global gradient norm."
+  },
+  "confirm1024_L16_common_prefix": {
+    "role": "interim",
+    "depth": 16,
+    "inputs": {
+      "reports/square_confirm1024_ijcai/seed_101/L16/parents_attn24_L16_sr.json": "fa85b4ad7770fe9d3bf5f28b3fe2451abdead97e5509a154c4ae3c94a06a908b",
+      "reports/square_confirm1024_ijcai/seed_102/L16/parents_attn24_L16_sr.json": "3a84aca9687428e91a17342579cc4348b6c757fe949ef4de9c2fe08b3e2ff726",
+      "reports/square_confirm1024_ijcai/seed_101/L16/progressive_flat_attn24_L16_sr.json": "3db0fc0e63e06b2a4e8fe1ffa1d990b2b77aa0742a3a137a0cfa3d830c037aa3",
+      "reports/square_confirm1024_ijcai/seed_102/L16/progressive_flat_attn24_L16_sr.json": "8bb198017e61bdb4d880a00dd94510c8ec1fdd48b881c25f2650593c29b23262"
+    },
+    "common_starts": 840,
+    "tree_successes": [
+      249,
+      362
+    ],
+    "flat_successes": [
+      348,
+      305
+    ],
+    "per_seed": [
+      {
+        "delta_pp": -11.785714285714285,
+        "wins": 96,
+        "losses": 195,
+        "ci95_pp": [
+          -15.714285714285714,
+          -7.857142857142857
+        ]
+      },
+      {
+        "delta_pp": 6.785714285714286,
+        "wins": 178,
+        "losses": 121,
+        "ci95_pp": [
+          2.8571428571428568,
+          10.714285714285714
+        ]
+      }
+    ],
+    "joint": {
+      "delta_pp": -2.5,
+      "wins": 274,
+      "losses": 316,
+      "ci95_pp": [
+        -5.2976190476190474,
+        0.35714285714285676
+      ]
+    }
+  },
+  "continuation": {
+    "seeds": [
+      101,
+      102
+    ],
+    "architecture": [
+      "parents_attn24",
+      "progressive_flat_attn24"
+    ],
+    "start_step": 4500,
+    "end_step": 9000,
+    "checkpoints": [
+      5500,
+      6500,
+      7500,
+      9000
+    ],
+    "optimizer": "Reinitialized AdamW because checkpoint optimizer state was unavailable.",
+    "lr": "From archived final group LR, ramp to half original peak at 200 updates, then cosine decay back to the original final LR.",
+    "evaluation": "Paired dev64 L16 and L24 at 4500 and all four later milestones on the continuation hardware.",
+    "closed_loop_confirm_bank": "Original 4500-update checkpoints."
+  },
+  "baseline_offline_diagnostics": {
+    "101": {
+      "parents_attn24": {
+        "sha256": "b3480ba8e40d2023002c6e8b977e03339369f2c14f35fee4d9fe04d876dab4dc",
+        "evaluation": {
+          "valid": {
+            "8": {
+              "composite_loss": 0.11465134954778478,
+              "full": {
+                "position_mae": 0.15740796383470296,
+                "rotation_mae": 0.043999100057408216,
+                "gripper_bce": 0.13961836648468307,
+                "gripper_error_rate": 0.05234375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.15413750568404794,
+                "rotation_mae": 0.04246365898870863,
+                "gripper_bce": 0.041290559560081874,
+                "gripper_error_rate": 0.005859375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.15958826968239415,
+                "rotation_mae": 0.04502272876238243,
+                "gripper_bce": 0.20517024082437274,
+                "gripper_error_rate": 0.08333333333333333,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "16": {
+              "composite_loss": 0.11452044465113431,
+              "full": {
+                "position_mae": 0.15558856489757697,
+                "rotation_mae": 0.03830017152552803,
+                "gripper_bce": 0.17587212677408387,
+                "gripper_error_rate": 0.05625,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.14761446695774794,
+                "rotation_mae": 0.03703579834351937,
+                "gripper_bce": 0.08298082192116851,
+                "gripper_error_rate": 0.02734375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.16090463200170133,
+                "rotation_mae": 0.03914308712248587,
+                "gripper_bce": 0.23779967511430064,
+                "gripper_error_rate": 0.07552083333333333,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "24": {
+              "composite_loss": 0.11620463099097833,
+              "full": {
+                "position_mae": 0.15273410677909852,
+                "rotation_mae": 0.039349236991256475,
+                "gripper_bce": 0.20177990330703324,
+                "gripper_error_rate": 0.0640625,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.14646929510248205,
+                "rotation_mae": 0.03699378234644731,
+                "gripper_bce": 0.10018108290751115,
+                "gripper_error_rate": 0.02734375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.15691065001818869,
+                "rotation_mae": 0.040919541381299496,
+                "gripper_bce": 0.26951246143168345,
+                "gripper_error_rate": 0.08854166666666667,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            }
+          },
+          "train": {
+            "8": {
+              "composite_loss": 0.10271698219003156,
+              "full": {
+                "position_mae": 0.14747013666977485,
+                "rotation_mae": 0.037199062993749976,
+                "gripper_bce": 0.10392100116114307,
+                "gripper_error_rate": 0.046875,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.15217641547011831,
+                "rotation_mae": 0.03638310810977904,
+                "gripper_bce": 0.06836289070292878,
+                "gripper_error_rate": 0.029296875,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.14433261436513728,
+                "rotation_mae": 0.037743032638294004,
+                "gripper_bce": 0.1276264113879506,
+                "gripper_error_rate": 0.05859375,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "16": {
+              "composite_loss": 0.08619884634390473,
+              "full": {
+                "position_mae": 0.1312062483901779,
+                "rotation_mae": 0.030804725519071024,
+                "gripper_bce": 0.05207416674729757,
+                "gripper_error_rate": 0.02109375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.13256118066298464,
+                "rotation_mae": 0.0311335541967613,
+                "gripper_bce": 0.040156427137652884,
+                "gripper_error_rate": 0.013671875,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.13030295824218127,
+                "rotation_mae": 0.030585506620506447,
+                "gripper_bce": 0.06001932701966458,
+                "gripper_error_rate": 0.026041666666666668,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "24": {
+              "composite_loss": 0.07960486062802374,
+              "full": {
+                "position_mae": 0.12269931882619858,
+                "rotation_mae": 0.025107884872704746,
+                "gripper_bce": 0.057131100692640754,
+                "gripper_error_rate": 0.0234375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.12432348149983834,
+                "rotation_mae": 0.025915140087211814,
+                "gripper_bce": 0.044939629109649104,
+                "gripper_error_rate": 0.017578125,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.12161654404674967,
+                "rotation_mae": 0.024569714681193646,
+                "gripper_bce": 0.06525875040097162,
+                "gripper_error_rate": 0.02734375,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            }
+          }
+        },
+        "device": "NVIDIA H100 80GB HBM3",
+        "dtype": "torch.float16"
+      },
+      "progressive_flat_attn24": {
+        "sha256": "6c16e85609ae4cd00c27cad4fe5d8ff6eced2b079d805849351320583a065483",
+        "evaluation": {
+          "valid": {
+            "8": {
+              "composite_loss": 0.11523647973081097,
+              "full": {
+                "position_mae": 0.157458404575785,
+                "rotation_mae": 0.045670570153743026,
+                "gripper_bce": 0.1368306446231145,
+                "gripper_error_rate": 0.053125,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.15357259435889623,
+                "rotation_mae": 0.04409041294517616,
+                "gripper_bce": 0.04118503526333939,
+                "gripper_error_rate": 0.005859375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.16004894549647966,
+                "rotation_mae": 0.0467240075296205,
+                "gripper_bce": 0.2005943854777191,
+                "gripper_error_rate": 0.08463541666666667,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "16": {
+              "composite_loss": 0.1170718926587142,
+              "full": {
+                "position_mae": 0.1569569356739521,
+                "rotation_mae": 0.03883887444001933,
+                "gripper_bce": 0.19183157521229077,
+                "gripper_error_rate": 0.0609375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.14980272304577133,
+                "rotation_mae": 0.038069960341090336,
+                "gripper_bce": 0.09547756270244179,
+                "gripper_error_rate": 0.029296875,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.1617264115355081,
+                "rotation_mae": 0.03935148425969399,
+                "gripper_bce": 0.25606757920895734,
+                "gripper_error_rate": 0.08203125,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "24": {
+              "composite_loss": 0.11350455926731229,
+              "full": {
+                "position_mae": 0.15103640618423622,
+                "rotation_mae": 0.03884296814600627,
+                "gripper_bce": 0.18580821421346627,
+                "gripper_error_rate": 0.053125,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.1472273253214856,
+                "rotation_mae": 0.03690216605415723,
+                "gripper_bce": 0.10790232821364043,
+                "gripper_error_rate": 0.02734375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.15357579497827423,
+                "rotation_mae": 0.04013683610699243,
+                "gripper_bce": 0.23774547002055138,
+                "gripper_error_rate": 0.0703125,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            }
+          },
+          "train": {
+            "8": {
+              "composite_loss": 0.10214890079805627,
+              "full": {
+                "position_mae": 0.14589095873137314,
+                "rotation_mae": 0.036186624147618814,
+                "gripper_bce": 0.11116555808512203,
+                "gripper_error_rate": 0.05546875,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.1523482269840315,
+                "rotation_mae": 0.03664447376407528,
+                "gripper_bce": 0.08452598148494417,
+                "gripper_error_rate": 0.04296875,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.14158611320373085,
+                "rotation_mae": 0.0358813909179945,
+                "gripper_bce": 0.12892527419004787,
+                "gripper_error_rate": 0.06380208333333333,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "16": {
+              "composite_loss": 0.08517162295174785,
+              "full": {
+                "position_mae": 0.12990913701554138,
+                "rotation_mae": 0.03031337174276511,
+                "gripper_bce": 0.050724480139570004,
+                "gripper_error_rate": 0.0203125,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.12877681222744286,
+                "rotation_mae": 0.03159842411211381,
+                "gripper_bce": 0.04072249690909757,
+                "gripper_error_rate": 0.017578125,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.13066402031108737,
+                "rotation_mae": 0.029456670234342,
+                "gripper_bce": 0.05739246683459479,
+                "gripper_error_rate": 0.022135416666666668,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "24": {
+              "composite_loss": 0.08056313602719456,
+              "full": {
+                "position_mae": 0.12426692824810744,
+                "rotation_mae": 0.0246719791709135,
+                "gripper_bce": 0.06101211706045433,
+                "gripper_error_rate": 0.0234375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.12344600248616189,
+                "rotation_mae": 0.02472763942205347,
+                "gripper_bce": 0.05200834467814275,
+                "gripper_error_rate": 0.017578125,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.12481421273615625,
+                "rotation_mae": 0.024634872323885147,
+                "gripper_bce": 0.06701463376581766,
+                "gripper_error_rate": 0.02734375,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            }
+          }
+        },
+        "device": "NVIDIA H100 80GB HBM3",
+        "dtype": "torch.float16"
+      }
+    },
+    "102": {
+      "parents_attn24": {
+        "sha256": "573f406a8d79a00492cbd1796e46d85ab3eade2be0c7fdc0c1def91b7c544134",
+        "evaluation": {
+          "valid": {
+            "8": {
+              "composite_loss": 0.11487583490088582,
+              "full": {
+                "position_mae": 0.15718110414842765,
+                "rotation_mae": 0.04076521404397984,
+                "gripper_bce": 0.15911669235065345,
+                "gripper_error_rate": 0.071875,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.15266142622567713,
+                "rotation_mae": 0.03918660332177145,
+                "gripper_bce": 0.05039602944452781,
+                "gripper_error_rate": 0.0234375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.16019422405709824,
+                "rotation_mae": 0.0418176215995724,
+                "gripper_bce": 0.23159713297627604,
+                "gripper_error_rate": 0.10416666666666667,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "16": {
+              "composite_loss": 0.111616185400635,
+              "full": {
+                "position_mae": 0.15287851275255282,
+                "rotation_mae": 0.03845383091829717,
+                "gripper_bce": 0.15963746214338242,
+                "gripper_error_rate": 0.05234375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.1489519230866184,
+                "rotation_mae": 0.03679860953707248,
+                "gripper_bce": 0.06383808309226424,
+                "gripper_error_rate": 0.02734375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.15549623992087114,
+                "rotation_mae": 0.03955731220129463,
+                "gripper_bce": 0.22350371839303307,
+                "gripper_error_rate": 0.06901041666666667,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "24": {
+              "composite_loss": 0.11310534371295944,
+              "full": {
+                "position_mae": 0.14957165184120338,
+                "rotation_mae": 0.03900915333069861,
+                "gripper_bce": 0.18818694802757818,
+                "gripper_error_rate": 0.05703125,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.14303986549687883,
+                "rotation_mae": 0.03647677518893033,
+                "gripper_bce": 0.08663512571456522,
+                "gripper_error_rate": 0.0234375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.1539261783990595,
+                "rotation_mae": 0.04069740483019915,
+                "gripper_bce": 0.2558881668143537,
+                "gripper_error_rate": 0.07942708333333333,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            }
+          },
+          "train": {
+            "8": {
+              "composite_loss": 0.1031004877295345,
+              "full": {
+                "position_mae": 0.1440642053882281,
+                "rotation_mae": 0.03685517557896674,
+                "gripper_bce": 0.1264698555067298,
+                "gripper_error_rate": 0.04921875,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.14420529610166946,
+                "rotation_mae": 0.03693210516939871,
+                "gripper_bce": 0.09434682800872451,
+                "gripper_error_rate": 0.041015625,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.1439701441882385,
+                "rotation_mae": 0.03680388908833265,
+                "gripper_bce": 0.14788520623589343,
+                "gripper_error_rate": 0.0546875,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "16": {
+              "composite_loss": 0.08439024578547105,
+              "full": {
+                "position_mae": 0.12879627303530772,
+                "rotation_mae": 0.03024802793127795,
+                "gripper_bce": 0.048781222167508534,
+                "gripper_error_rate": 0.02109375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.12584450487823537,
+                "rotation_mae": 0.03060463421085539,
+                "gripper_bce": 0.03548726925646406,
+                "gripper_error_rate": 0.015625,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.13076412098275292,
+                "rotation_mae": 0.03001029003644362,
+                "gripper_bce": 0.05764386218862683,
+                "gripper_error_rate": 0.024739583333333332,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "24": {
+              "composite_loss": 0.08034520543878898,
+              "full": {
+                "position_mae": 0.12355098401506742,
+                "rotation_mae": 0.026802256788748004,
+                "gripper_bce": 0.05177337438799441,
+                "gripper_error_rate": 0.01875,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.12357308897965898,
+                "rotation_mae": 0.02807204140117392,
+                "gripper_bce": 0.03495521418290082,
+                "gripper_error_rate": 0.013671875,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.12353624693221515,
+                "rotation_mae": 0.025955733118785754,
+                "gripper_bce": 0.06298548180469273,
+                "gripper_error_rate": 0.022135416666666668,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            }
+          }
+        },
+        "device": "NVIDIA H100 80GB HBM3",
+        "dtype": "torch.float16"
+      },
+      "progressive_flat_attn24": {
+        "sha256": "4d9a307c10ab71c26d668837472c67047cb9896b639431fe3ae0f0f0332a0744",
+        "evaluation": {
+          "valid": {
+            "8": {
+              "composite_loss": 0.11368625570321456,
+              "full": {
+                "position_mae": 0.15613710830609004,
+                "rotation_mae": 0.039673041893790166,
+                "gripper_bce": 0.15792273946935892,
+                "gripper_error_rate": 0.06796875,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.15158726174073914,
+                "rotation_mae": 0.03790122269613979,
+                "gripper_bce": 0.046850334663417925,
+                "gripper_error_rate": 0.01171875,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.1591703418849243,
+                "rotation_mae": 0.04085425484097666,
+                "gripper_bce": 0.2319710176575427,
+                "gripper_error_rate": 0.10546875,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "16": {
+              "composite_loss": 0.11431011045351624,
+              "full": {
+                "position_mae": 0.15439510171612103,
+                "rotation_mae": 0.03794500429648906,
+                "gripper_bce": 0.18155887341436028,
+                "gripper_error_rate": 0.0609375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.14954616975349685,
+                "rotation_mae": 0.03710686878184788,
+                "gripper_bce": 0.07433218845139322,
+                "gripper_error_rate": 0.02734375,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.15762772219669488,
+                "rotation_mae": 0.03850376190772901,
+                "gripper_bce": 0.2530433252013135,
+                "gripper_error_rate": 0.08333333333333333,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "24": {
+              "composite_loss": 0.11095869983546436,
+              "full": {
+                "position_mae": 0.15022040804227194,
+                "rotation_mae": 0.03752998143124084,
+                "gripper_bce": 0.17101415072684176,
+                "gripper_error_rate": 0.0484375,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.1494270790523539,
+                "rotation_mae": 0.03628952226426918,
+                "gripper_bce": 0.09712839870007883,
+                "gripper_error_rate": 0.025390625,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.15074929398381048,
+                "rotation_mae": 0.03835695445175386,
+                "gripper_bce": 0.22027132248695125,
+                "gripper_error_rate": 0.06380208333333333,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            }
+          },
+          "train": {
+            "8": {
+              "composite_loss": 0.10263987915823236,
+              "full": {
+                "position_mae": 0.14555383194237947,
+                "rotation_mae": 0.03584068866136173,
+                "gripper_bce": 0.11949992116988142,
+                "gripper_error_rate": 0.05,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.1448103708680719,
+                "rotation_mae": 0.035790816793451086,
+                "gripper_bce": 0.09359844733330647,
+                "gripper_error_rate": 0.04296875,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.14604947198596266,
+                "rotation_mae": 0.0358739361529135,
+                "gripper_bce": 0.1367675694080693,
+                "gripper_error_rate": 0.0546875,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "16": {
+              "composite_loss": 0.08382122329203412,
+              "full": {
+                "position_mae": 0.12804389242082834,
+                "rotation_mae": 0.0307118214511623,
+                "gripper_bce": 0.04457944097157451,
+                "gripper_error_rate": 0.0171875,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.1250301298374931,
+                "rotation_mae": 0.03221644490258768,
+                "gripper_bce": 0.03067669524736516,
+                "gripper_error_rate": 0.01171875,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.1300530668037633,
+                "rotation_mae": 0.02970873934423758,
+                "gripper_bce": 0.05384793778131325,
+                "gripper_error_rate": 0.020833333333333332,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            },
+            "24": {
+              "composite_loss": 0.08214124117512256,
+              "full": {
+                "position_mae": 0.12547902204096317,
+                "rotation_mae": 0.026903260157754023,
+                "gripper_bce": 0.05963699430722045,
+                "gripper_error_rate": 0.025,
+                "motion_steps": 1280,
+                "gripper_steps": 1280
+              },
+              "prefix": {
+                "position_mae": 0.12359880586154759,
+                "rotation_mae": 0.026749209374732647,
+                "gripper_bce": 0.03937162234342395,
+                "gripper_error_rate": 0.01953125,
+                "motion_steps": 512,
+                "gripper_steps": 512
+              },
+              "tail": {
+                "position_mae": 0.12673249933868647,
+                "rotation_mae": 0.027005960699170828,
+                "gripper_bce": 0.07314724470901031,
+                "gripper_error_rate": 0.028645833333333332,
+                "motion_steps": 768,
+                "gripper_steps": 768
+              }
+            }
+          }
+        },
+        "device": "NVIDIA H100 80GB HBM3",
+        "dtype": "torch.float16"
+      }
+    }
+  }
+}

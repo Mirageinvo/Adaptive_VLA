@@ -7,7 +7,7 @@ import numpy as np
 
 from robomimic_can_replay import sha256, write_json
 from robomimic_measurements import episodes, start_keys
-from square_libero_joint_sr import paired_sr, square_panel
+from square_libero_joint_sr import paired_sr, square, square_panel
 
 
 def matched_training(paths):
@@ -75,8 +75,8 @@ def depth_interaction(tree16, flat16, tree24, flat24, count):
     )
     if not np.isin(low_outcomes, (0, 1)).all() or not np.isin(high_outcomes, (0, 1)).all():
         raise ValueError("Success outcomes must be binary")
-    effects16 = low_outcomes[:2] - low_outcomes[2:]
-    effects24 = high_outcomes[:2] - high_outcomes[2:]
+    effects16 = low_outcomes[:len(seeds)] - low_outcomes[len(seeds):]
+    effects24 = high_outcomes[:len(seeds)] - high_outcomes[len(seeds):]
     interaction = effects16 - effects24
     rng = np.random.default_rng(616)
     boot = np.concatenate([
@@ -107,15 +107,23 @@ def main():
     errors.add_argument("--flat", nargs=2, required=True, type=Path)
     interaction = mode.add_parser("depth-interaction")
     for name in ("tree16", "flat16", "tree24", "flat24"):
-        interaction.add_argument(f"--{name}", nargs=2, required=True, type=Path)
+        interaction.add_argument(f"--{name}", nargs="+", required=True, type=Path)
     interaction.add_argument("--count", type=int, default=1024)
-    for command in (training, errors, interaction):
+    named_depth = mode.add_parser("matched-depth")
+    named_depth.add_argument("--tree", nargs="+", required=True, type=Path)
+    named_depth.add_argument("--flat", nargs="+", required=True, type=Path)
+    named_depth.add_argument("--count", type=int, default=1024)
+    for command in (training, errors, interaction, named_depth):
         command.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     if args.mode == "training":
         result = matched_training(args.manifests)
     elif args.mode == "errors":
         result = discordant_starts(args.tree, args.flat)
+    elif args.mode == "matched-depth":
+        result = square(args.tree, args.flat)
+        if result["common_starts"] != args.count:
+            parser.error("Use the complete registered bank")
     else:
         result = depth_interaction(args.tree16, args.flat16, args.tree24, args.flat24, args.count)
     write_json(args.out, result)

@@ -11,19 +11,20 @@ from robomimic_measurements import episodes, start_keys
 
 
 def paired_sr(tree, flat, strata):
-    """Resample starts within tasks, keeping both models and both seeds together."""
+    """Resample starts within tasks, keeping all training seeds and both models together."""
     tree, flat, strata = np.asarray(tree, dtype=int), np.asarray(flat, dtype=int), np.asarray(strata)
-    if tree.shape != flat.shape or tree.shape != (2, len(strata)) or not len(strata):
-        raise ValueError("Expected the same nonempty panel for both seeds and architectures")
+    if (tree.ndim != 2 or tree.shape != flat.shape or tree.shape[0] < 2
+            or tree.shape[1] != len(strata) or not len(strata)):
+        raise ValueError("Expected the same nonempty panel for all seeds and both architectures")
     if not np.isin(tree, (0, 1)).all() or not np.isin(flat, (0, 1)).all():
         raise ValueError("Rollout outcomes must be binary")
     diff = tree - flat
     rng = np.random.default_rng(616)
-    runs = np.zeros((2, 20000))
+    runs = np.zeros((len(diff), 20000))
     for group in np.unique(strata):
         idx = np.flatnonzero(strata == group)
         draws = rng.choice(idx, size=(20000, len(idx)), replace=True)
-        runs += diff[:, draws].sum(axis=-1)
+        runs += np.stack([row[draws].sum(axis=-1) for row in diff])
     runs *= 100 / len(strata)
 
     def report(delta, draws):
@@ -32,14 +33,17 @@ def paired_sr(tree, flat, strata):
 
     return dict(common_starts=len(strata), tree_successes=tree.sum(axis=1).tolist(),
                 flat_successes=flat.sum(axis=1).tolist(),
-                per_seed=[report(diff[i], runs[i]) for i in range(2)],
+                per_seed=[report(values, samples) for values, samples in zip(diff, runs, strict=True)],
                 joint=report(diff, runs.mean(axis=0)))
 
 
 def square_panel(tree, flat):
+    n = len(tree)
+    if n < 2 or len(flat) != n:
+        raise ValueError("Supply matching Tree and Progressive Flat panels with at least two seeds")
     paths = [*tree, *flat]
     reports = [episodes(p) for p in paths]
-    expected_modes = ("parents_attn24", "parents_attn24", "progressive_flat_attn24", "progressive_flat_attn24")
+    expected_modes = ("parents_attn24",) * n + ("progressive_flat_attn24",) * n
     protocol = ("study_bank_sha256", "study_renderer", "gpu", "simulator_versions", "horizon",
                 "execute", "plan_horizon", "temporal_ensemble", "exit_depth", "query_layers",
                 "readout_geometry_sha256")
@@ -47,17 +51,17 @@ def square_panel(tree, flat):
     keys = start_keys(first_rows, True)
     for (plan, rows), mode in zip(reports, expected_modes, strict=True):
         if plan.get("policy_mode") != mode:
-            raise ValueError("Supply two Tree reports followed by the matching Progressive Flat reports")
+            raise ValueError("Supply Tree reports followed by the matching Progressive Flat reports")
         if (any(plan[k] != first_plan[k] for k in protocol)
                 or not plan["matched_readout"] or start_keys(rows, True) != keys):
             raise ValueError("Square requires the same matched geometry, renderer, bank and physical starts")
-    for i, j in ((0, 2), (1, 3)):
-        if any(reports[i][0][k] != reports[j][0][k]
+    for (left, _), (right, _) in zip(reports[:n], reports[n:], strict=True):
+        if any(left[k] != right[k]
                for k in ("training_seed", "pilot_manifest_sha256", "batch_schedule_sha256")):
             raise ValueError("Square arm reports do not belong to the same training pair")
-    seeds = [r[0]["training_seed"] for r in reports[:2]]
-    if len(set(seeds)) != 2:
-        raise ValueError("Supply two different training seeds")
+    seeds = [r[0]["training_seed"] for r in reports[:n]]
+    if len(set(seeds)) != n:
+        raise ValueError("Supply different training seeds")
     return reports, keys, seeds
 
 
@@ -67,7 +71,7 @@ def square(tree, flat):
     outcomes = [[row["success"] for row in rows] for _, rows in reports]
     return dict(seeds=seeds, depth=first_plan["exit_depth"],
                 inputs={str(p): sha256(p) for p in (*tree, *flat)},
-                **paired_sr(outcomes[:2], outcomes[2:], np.zeros(len(keys))))
+                **paired_sr(outcomes[:len(seeds)], outcomes[len(seeds):], np.zeros(len(keys))))
 
 
 def libero(tree, flat, starts_limit=None, *, depth=16):
