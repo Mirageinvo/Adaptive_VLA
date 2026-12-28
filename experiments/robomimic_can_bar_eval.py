@@ -304,6 +304,13 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
                 progress = TransportProgress(env.base_env)
                 result = rollout(policy, env, obs, plan["horizon"], after_step=progress.step)
                 result["transport_progress"] = progress.phases
+            elif task == "square" and getattr(policy, "record_square_progress", False):
+                from robomimic_square_progress import SquareProgress
+
+                progress = SquareProgress(env)
+                result = rollout(policy, env, obs, plan["horizon"], after_step=progress.step,
+                                 record_termination=True)
+                result["square_progress"] = progress.summary()
             else:
                 result = rollout(policy, env, obs, plan["horizon"], record_termination=getattr(policy, "record_mechanism_plans", False))
         signatures.add(signature)

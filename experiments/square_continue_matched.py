@@ -119,23 +119,38 @@ def verify_reload(args, policy, windows, valid, checkpoint):
             raise RuntimeError(f"Reload changed predictions for {checkpoint}")
 
 
-def publish(args, start_manifest, step, record, extension):
+def publish(args, start_manifest, step, record):
     directory = args.out / f"step_{step:05d}"
-    with lock_output(directory / "pilot.json"):
-        write_json(directory / f"{args.arm}.json", record)
+    directory.mkdir(parents=True, exist_ok=True)
+    with (directory / ".pilot.json.lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        path = directory / f"{args.arm}.json"
+        if record is not None:
+            if path.exists() and read(path) != record:
+                raise ValueError(f"{path}: refusing to replace a different continuation result")
+            if not path.exists():
+                write_json(path, record)
         paths = [directory / f"{mode}.json" for mode in ARMS]
         if all(path.is_file() for path in paths):
             reports = [read(path) for path in paths]
+            if any(r["continuation"]["seed"] != start_manifest["seed"] or r["step"] != step
+                   or r["policy_mode"] != mode for mode, r in zip(ARMS, reports, strict=True)):
+                raise ValueError("Continuation records do not match the requested seed, step and arms")
             for key in ("batch_schedule_sha256", "validation_windows", "dataset_sha256", "bar_weights_sha256",
-                        "readout_geometry_sha256", "query_layers"):
+                        "readout_geometry_sha256", "query_layers", "continuation"):
                 if reports[0][key] != reports[1][key]:
                     raise ValueError(f"Continuation pair differs on {key}")
             manifest = {k: start_manifest[k] for k in (
                 "seed", "warm_updates", "accumulation", "matched_readout", "full", "source_revision",
                 "implementation_sha256")}
             manifest.update(dict(zip(ARMS, reports, strict=True)), status="completed", updates=step,
-                            continuation=extension)
-            write_json(directory / "pilot.json", manifest)
+                            continuation=reports[0]["continuation"])
+            destination = directory / "pilot.json"
+            if not destination.exists() or read(destination) != manifest:
+                for mode, arm in zip(ARMS, reports, strict=True):
+                    if sha256(directory / f"{mode}.pt") != arm["weights_sha256"]:
+                        raise ValueError(f"{directory}: {mode} weights do not match the rollout contract")
+                write_json(destination, manifest)
 
 
 def run(args):
@@ -152,7 +167,8 @@ def run(args):
     floors = source["updates"][-1]["lr"]
     if floors != baseline[ARMS[1] if args.arm == ARMS[0] else ARMS[0]]["updates"][-1]["lr"]:
         raise ValueError("Both arms must start at identical archived final learning rates")
-    config = dict(start_manifest_sha256=sha256(manifest_path), optimizer="fresh AdamW at 4500",
+    config = dict(seed=args.seed, accumulation=baseline["accumulation"], start_update=START,
+                  end_update=END, start_manifest_sha256=sha256(manifest_path), optimizer="fresh AdamW at 4500",
                   initial_lr=floors, peak_scale=PEAK_SCALE, warmup_steps=WARM,
                   final_lr=floors, evaluation_steps=list(MILESTONES),
                   training_code_sha256=sha256(Path(__file__)), device_name=torch.cuda.get_device_name(policy.device),
@@ -174,7 +190,9 @@ def run(args):
     optimizer = k34_train.make_opt(torch, groups, "main")
     scaler = torch.amp.GradScaler("cuda", init_scale=256, enabled=policy.dtype == torch.float16)
     params = [p for group in optimizer.param_groups for p in group["params"]]
-    resume = args.out / f"{args.arm}_resume.pt"
+    state_dir = args.optimizer_dir or args.out
+    state_dir.mkdir(parents=True, exist_ok=True)
+    resume = state_dir / f"{args.arm}_resume.pt"
     step = START
     if resume.exists():
         state = torch.load(resume, map_location="cpu", weights_only=True)
@@ -190,7 +208,7 @@ def run(args):
         scaler.load_state_dict(state["scaler"])
         torch.set_rng_state(state["rng_cpu"])
         torch.cuda.set_rng_state(state["rng_cuda"], policy.device)
-        publish(args, baseline, step, state["record"], config)
+        publish(args, baseline, step, state["record"])
         del state
     trace["updates"] = [row for row in trace["updates"] if row["step"] <= step]
     trace["validation"] = {k: v for k, v in trace["validation"].items() if int(k) <= step}
@@ -221,19 +239,17 @@ def run(args):
             verify_reload(args, policy, windows, valid, checkpoint)
             record = {k: source[k] for k in ("bar_weights_sha256", "dataset_sha256", "validation_windows",
                                             "query_layers", "readout_geometry_sha256", "joint_exit_parity")}
-            record.update(weights_sha256=sha256(checkpoint), reload_parity=True,
+            record.update(policy_mode=args.arm, step=number, continuation=config,
+                          weights_sha256=sha256(checkpoint), reload_parity=True,
                           batch_schedule_sha256=schedule_hash(batches[:number]),
                           validation=trace["validation"][str(number)])
-            if number < END:
-                staging = resume.with_suffix(".tmp")
-                with checkpoint_write_lock(args.out):
-                    torch.save(dict(step=number, config=config, record=record, optimizer=optimizer.state_dict(),
-                                    scaler=scaler.state_dict(), rng_cpu=torch.get_rng_state(),
-                                    rng_cuda=torch.cuda.get_rng_state(policy.device)), staging)
-                    staging.replace(resume)
-            publish(args, baseline, number, record, config)
-            if number == END:
-                resume.unlink(missing_ok=True)
+            staging = resume.with_suffix(".tmp")
+            with checkpoint_write_lock(args.out):
+                torch.save(dict(step=number, config=config, record=record, optimizer=optimizer.state_dict(),
+                                scaler=scaler.state_dict(), rng_cpu=torch.get_rng_state(),
+                                rng_cuda=torch.cuda.get_rng_state(policy.device)), staging)
+                staging.replace(resume)
+            publish(args, baseline, number, record)
             print(f"Saved and reloaded {checkpoint}", flush=True)
 
 
@@ -245,12 +261,19 @@ def main():
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--profile", default="v100")
     parser.add_argument("--dataset", type=Path)
+    parser.add_argument("--optimizer-dir", type=Path, help="Seed-specific storage for the latest optimizer state")
     parser.add_argument("--baseline-only", action="store_true")
     args = parser.parse_args()
     final = args.out / f"step_{END:05d}" / f"{args.arm}.json"
     with lock_output(args.out / f"{args.arm}.training"):
         if args.baseline_only or not final.is_file():
             run(args)
+        else:
+            baseline = read(args.pilot / "pilot.json")
+            record = read(final)
+            if record["continuation"]["start_manifest_sha256"] != sha256(args.pilot / "pilot.json"):
+                raise ValueError("The completed continuation refers to another starting checkpoint")
+            publish(args, baseline, END, None)
 
 
 if __name__ == "__main__":

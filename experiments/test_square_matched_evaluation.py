@@ -6,10 +6,11 @@ from types import SimpleNamespace
 import unittest
 
 import k34_model
-from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, reuse_audit_prefix
+from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, phase_cases, reuse_audit_prefix
 from square_libero_joint_sr import libero, paired_sr, square
-from square_continue_matched import END, START, WARM, continuation_lr, schedule
-from square_final_summary import depth_interaction
+from square_continue_matched import END, START, WARM, continuation_lr, publish, schedule
+from square_final_summary import depth_interaction, matched_training, training_gain
+from robomimic_can_replay import sha256, write_json
 from square_temporal_distance_probe import distance_probe_patterns
 from square_temporal_distance_statistics import (
     ACTION_ARMS, action_additivity_by_demo, analyze_report, compare_far_two_seeds, compare_matched,
@@ -156,6 +157,87 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
         self.assertEqual(continuation_lr(0, peak, final), final)
         self.assertAlmostEqual(continuation_lr(WARM, peak, final), peak * .5, delta=1e-16)
         self.assertEqual(continuation_lr(END - START - 1, peak, final), final)
+
+    def test_continuation_publication_rejects_mixed_launches_and_recovers_missing_manifest(self):
+        start = dict(seed=101, warm_updates=500, accumulation=4, matched_readout=True, full=True,
+                     source_revision="test", implementation_sha256={})
+        shared = dict(seed=101, start_update=4500, start_manifest_sha256="baseline", training_code_sha256="v2")
+        with TemporaryDirectory() as root:
+            out = Path(root)
+            step = out / "step_09000"
+            step.mkdir()
+            records = []
+            for mode in ARMS:
+                weights = step / f"{mode}.pt"
+                weights.write_bytes(mode.encode())
+                records.append(dict(step=9000, policy_mode=mode, continuation=shared,
+                                    batch_schedule_sha256="batches", validation_windows=[0], dataset_sha256="data",
+                                    bar_weights_sha256="bar", readout_geometry_sha256="uniform", query_layers=352,
+                                    weights_sha256=sha256(weights), validation={"valid": {"16": .2}}))
+            tree = SimpleNamespace(out=out, arm=ARMS[0])
+            flat = SimpleNamespace(out=out, arm=ARMS[1])
+            publish(tree, start, 9000, records[0])
+            with self.assertRaisesRegex(ValueError, "differs on continuation"):
+                publish(flat, start, 9000, dict(records[1], continuation=dict(shared, training_code_sha256="other")))
+            manifest = step / "pilot.json"
+            self.assertFalse(manifest.exists())
+            # Simulate both valid receipts written before the shared write was interrupted.
+            write_json(step / f"{ARMS[1]}.json", records[1])
+            publish(flat, start, 9000, None)
+            self.assertEqual(json.loads(manifest.read_text())["continuation"], shared)
+            result = matched_training([manifest])["101"]["continuations"]["9000"]
+            self.assertFalse(result["traces_available"])
+            self.assertEqual(result["variants"]["tree"]["validation"]["9000"], records[0]["validation"])
+
+    def test_training_gain_compares_matched_rollouts_against_exact_parent_manifests(self):
+        with TemporaryDirectory() as root:
+            out = Path(root)
+            paths = {}
+            pilots = {}
+            for seed in (101, 102):
+                for update in (4500, 9000):
+                    p = out / f"pilot_{seed}_{update}.json"
+                    manifest = dict(seed=seed, updates=update, full=True, status="completed", matched_readout=True)
+                    if update == 9000:
+                        manifest["continuation"] = dict(start_manifest_sha256=sha256(pilots[4500][-1]))
+                    for mode in ARMS:
+                        manifest[mode] = dict(weights_sha256=f"{mode}:{seed}:{update}", batch_schedule_sha256=str(update))
+                    write_json(p, manifest)
+                    pilots.setdefault(update, []).append(p)
+                    for mode in ARMS:
+                        report = manifest[mode]
+                        plan = dict(seeds=[800, 801], matched_readout=True, study_bank_sha256="bank",
+                                    study_renderer={}, gpu="gpu", simulator_versions={}, horizon=400, execute=8,
+                                    plan_horizon=20, temporal_ensemble=False, exit_depth=16, query_layers=128,
+                                    readout_geometry_sha256="grid", policy_mode=mode, training_seed=seed,
+                                    pilot_manifest_sha256=sha256(p), checkpoint_sha256=report["weights_sha256"],
+                                    batch_schedule_sha256=report["batch_schedule_sha256"])
+                        rows = [dict(seed=key, state_sha256=str(key), rgb_sha256="rgb", proprio_sha256="p",
+                                     success=int(mode == ARMS[0] and update == 9000)) for key in plan["seeds"]]
+                        arm = out / f"{mode}_{seed}_{update}.json"
+                        write_json(arm, dict(status="completed", plan=plan, episodes=rows))
+                        paths.setdefault((update, mode), []).append(arm)
+            panels = [paths[step, mode] for step in (4500, 9000) for mode in ARMS]
+            result = training_gain(*panels, pilots[4500], pilots[9000], 2)
+            self.assertEqual(result["difference_in_gain"]["joint"], dict(delta_pp=100., ci95_pp=[100., 100.]))
+            with self.assertRaisesRegex(ValueError, "wrong training budget"):
+                training_gain(*panels, pilots[4500], pilots[4500], 2)
+
+    def test_stage_analysis_selects_only_paired_disagreements(self):
+        bank = [dict(seed=i, state_sha256=str(i), rgb_sha256="rgb", proprio_sha256="proprio")
+                for i in range(4)]
+        with TemporaryDirectory() as root:
+            paths = [Path(root) / f"{mode}.json" for mode in ARMS]
+            for path, mode, outcomes in zip(paths, ARMS, ([0, 1, 0, 1], [0, 0, 1, 1]), strict=True):
+                plan = dict(seeds=list(range(4)), policy_mode=mode, study_bank_sha256="bank",
+                            pilot_manifest_sha256="pilot", exit_depth=16)
+                write_json(path, dict(status="completed", plan=plan,
+                                      episodes=[dict(row, success=outcome)
+                                                for row, outcome in zip(bank, outcomes, strict=True)]))
+            starts, labels, archive = phase_cases(paths, bank, "bank", "pilot", 16, 1)
+            self.assertEqual(starts, bank[1:3])
+            self.assertEqual(labels, {"1": "tree_win", "2": "progressive_flat_win"})
+            self.assertEqual([row["success"] for row in archive[ARMS[0]]], [1, 0])
 
     def test_far_exchange_contrasts_preserve_demo_pairing_between_seeds(self):
         def report(seed, coefficients):

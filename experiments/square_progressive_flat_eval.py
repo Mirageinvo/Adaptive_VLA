@@ -1,5 +1,6 @@
 """Closed-loop rollout and paired A/A audit for the matched Square comparison."""
 import argparse
+from collections import Counter
 import hashlib
 import json
 from pathlib import Path
@@ -118,6 +119,31 @@ def reuse_audit_prefix(audit_path, checked, mode, depth, rows, policy, path):
                           prefix_sha256=sha256(paths[0])))
 
 
+def phase_cases(paths, bank, bank_hash, pilot_hash, depth, count):
+    panels = {}
+    keys = start_keys(bank, True)
+    candidates = {}
+    for mode, path in zip(ARMS, paths, strict=True):
+        plan, rows = episodes(path)
+        if (plan["policy_mode"] != mode or plan["study_bank_sha256"] != bank_hash
+                or plan["pilot_manifest_sha256"] != pilot_hash or plan["exit_depth"] != depth
+                or start_keys(rows, True) != keys):
+            raise ValueError("Phase analysis requires completed matching reports on the entire registered bank")
+        panels[mode] = rows
+    a, b = (panels[mode] for mode in ARMS)
+    rng = np.random.default_rng(616)
+    for left, right, label in ((a, b, "tree_win"), (b, a, "progressive_flat_win")):
+        options = [i for i, (hit, miss) in enumerate(zip(left, right, strict=True))
+                   if hit["success"] and not miss["success"]]
+        for i in rng.choice(options, size=min(len(options), count), replace=False):
+            candidates[int(i)] = label
+    if not candidates:
+        raise ValueError("Phase analysis requires discordant outcomes")
+    indices = sorted(candidates)
+    return [bank[i] for i in indices], {str(bank[i]["seed"]): candidates[i] for i in indices}, {
+        mode: [panel[i] for i in indices] for mode, panel in panels.items()}
+
+
 def evaluate(args):
     bank = read(args.bank)
     bank_hash = sha256(args.bank)
@@ -125,6 +151,11 @@ def evaluate(args):
     rows = bank["rows"][:args.count]
     if len(rows) != args.count:
         raise ValueError("Not enough frozen starts for the requested count")
+    phase = args.phase_references
+    if phase:
+        pilot_hash = sha256(args.pilot / "pilot.json")
+        rows, case_labels, archived = phase_cases(phase, bank["rows"], bank_hash, pilot_hash, args.depths[0], args.count)
+        phase_counts = {mode: {} for mode in ARMS}
     audit = read(args.aa) if args.aa else None
     if audit and (audit["bank_sha256"] != bank_hash or audit["pilot_sha256"] != sha256(args.pilot / "pilot.json")):
         raise ValueError("Use the A/A audit for this pair and bank")
@@ -155,6 +186,9 @@ def evaluate(args):
                             readout_geometry_sha256=report["readout_geometry_sha256"])
                 if args.audit:
                     meta["aa_run_id"] = read(path)["plan"]["aa_run_id"] if path.exists() else uuid4().hex
+                if phase:
+                    policy.record_square_progress = True
+                    meta["square_progress_reference_sha256"] = [sha256(p) for p in phase]
                 policy.rollout_metadata = lambda: dict(base_metadata(), **meta)
                 if audit:
                     reuse_audit_prefix(args.aa, checked, mode, depth, rows, policy, path)
@@ -162,10 +196,24 @@ def evaluate(args):
                 _, result = episodes(path)
                 if start_keys(result, True) != start_keys(rows, True):
                     raise ValueError("The rollout did not reproduce the frozen starts")
+                if phase:
+                    from robomimic_square_progress import failure_stage
+
+                    stages = Counter()
+                    for row, reference in zip(result, archived[mode], strict=True):
+                        if any(row[key] != reference[key] for key in AA_FIELDS):
+                            raise ValueError(f"Phase replay differs from the archived rollout at seed {row['seed']}")
+                        stages[failure_stage(row["square_progress"], row["success"])] += 1
+                    phase_counts[mode] = dict(stages)
                 print(mode, f"L{depth}", replica, len(result), sum(row["success"] for row in result), flush=True)
             del policy, base_metadata
             torch.cuda.empty_cache()
-    if args.audit:
+    if phase:
+        freeze_json(args.out / "phase_summary.json", dict(
+            role="retrospective sample of discordant outcomes, not an estimate of population stage frequencies",
+            depth=args.depths[0], bank_sha256=bank_hash, training_seed=contract["seed"],
+            archive_sha256=[sha256(p) for p in phase], case_labels=case_labels, stages=phase_counts))
+    elif args.audit:
         results = {mode: {str(depth): compare_aa(args.out / f"{mode}_L{depth}_a.json",
                                                 args.out / f"{mode}_L{depth}_b.json")
                           for depth in args.depths} for mode in args.arms}
@@ -195,6 +243,7 @@ def main():
     run = parser.add_mutually_exclusive_group(required=True)
     run.add_argument("--audit", action="store_true")
     run.add_argument("--aa", type=Path)
+    run.add_argument("--phase-references", nargs=2, type=Path, metavar=("TREE", "PROGRESSIVE_FLAT"))
     parser.add_argument("--count", type=int, default=16)
     parser.add_argument("--depths", type=int, choices=k34_model.EXITS, nargs="+", default=k34_model.EXITS)
     parser.add_argument("--arms", choices=ARMS, nargs="+", default=ARMS)
@@ -203,6 +252,8 @@ def main():
     args.profile = "v100"
     if args.count < 1:
         parser.error("Use at least one frozen start")
+    if args.phase_references and (len(args.depths) != 1 or args.arms != ARMS):
+        parser.error("For phase replay select exactly one depth and the default pair of arms")
     evaluate(args)
 
 

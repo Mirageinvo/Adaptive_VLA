@@ -10,8 +10,20 @@ from robomimic_measurements import episodes, start_keys
 from square_libero_joint_sr import paired_sr, square, square_panel
 
 
-def matched_training(paths):
+def matched_training(paths, trace_dirs=()):
     result = {}
+    traces = {}
+    for folder in trace_dirs:
+        pair = [folder / f"{mode}_trace.json"
+                for mode in ("parents_attn24", "progressive_flat_attn24")]
+        tree, flat = (json.loads(path.read_text()) for path in pair)
+        config = tree["config"]
+        if config != flat["config"]:
+            raise ValueError("Paired continuation traces use different training contracts")
+        baseline = config["start_manifest_sha256"]
+        if baseline in traces:
+            raise ValueError("Supply only one pair of traces for each starting manifest")
+        traces[baseline] = (pair, (tree, flat))
     for path in paths:
         manifest = json.loads(path.read_text())
         if manifest["status"] != "completed" or not manifest["full"] or not manifest["matched_readout"]:
@@ -21,13 +33,104 @@ def matched_training(paths):
         if any(tree[k] != flat[k] for k in ("batch_schedule_sha256", "validation_windows", "dataset_sha256")):
             raise ValueError("Paired training reports used different batches or validation inputs")
         variants = {}
-        for name, report in (("tree", tree), ("progressive_flat", flat)):
-            variants[name] = dict(initial_validation=report["initial_validation"],
-                                  final_validation=report["final_validation"],
-                                  training_loss=[dict(step=row["step"], loss=row["loss"])
-                                                 for row in report["updates"]])
-        result[seed] = dict(source_sha256=sha256(path), variants=variants)
+        continuation = manifest.get("continuation")
+        trace_pair = None
+        if continuation and continuation["start_manifest_sha256"] in traces:
+            trace_pair = traces[continuation["start_manifest_sha256"]]
+            if any(trace["config"] != continuation for trace in trace_pair[1]):
+                raise ValueError("The continuation traces do not match the checkpoint manifest")
+        for i, (name, report) in enumerate((("tree", tree), ("progressive_flat", flat))):
+            if continuation:
+                if report.get("continuation", continuation) != continuation:
+                    raise ValueError("The checkpoint contains mixed continuation contracts")
+                step = manifest["updates"]
+                validation = {str(step): report["validation"]}
+                trace = trace_pair[1][i] if trace_pair else None
+                rows = []
+                if trace is not None:
+                    validation = {key: value for key, value in trace["validation"].items() if int(key) <= step}
+                    rows = [row for row in trace["updates"] if row["step"] <= step]
+                    start = continuation.get("start_update", 4500)
+                    if ([row["step"] for row in rows] != list(range(start + 1, step + 1))
+                            or validation.get(str(step)) != report["validation"] or str(start) not in validation):
+                        raise ValueError("The trace is incomplete or differs from the published validation")
+                variants[name] = dict(validation=validation, updates=rows)
+            else:
+                variants[name] = dict(initial_validation=report["initial_validation"],
+                                      final_validation=report["final_validation"],
+                                      training_loss=[dict(step=row["step"], loss=row["loss"])
+                                                     for row in report["updates"]])
+        entry = dict(source_sha256=sha256(path), variants=variants)
+        if continuation:
+            entry.update(continuation=continuation, traces_available=trace_pair is not None)
+            if trace_pair:
+                entry["trace_sha256"] = [sha256(p) for p in trace_pair[0]]
+            checkpoints = result.setdefault(seed, {}).setdefault("continuations", {})
+            step = str(manifest["updates"])
+            if step in checkpoints:
+                raise ValueError("Duplicate training checkpoint")
+            checkpoints[step] = entry
+        else:
+            seed_result = result.setdefault(seed, {})
+            if "variants" in seed_result:
+                raise ValueError("Duplicate baseline training checkpoint")
+            seed_result.update(entry)
     return result
+
+
+def training_gain(tree_start, flat_start, tree_end, flat_end, start_pilots, end_pilots, count):
+    initial, keys, seeds = square_panel(tree_start, flat_start)
+    final, other_keys, other_seeds = square_panel(tree_end, flat_end)
+    if keys != other_keys or len(keys) != count or seeds != other_seeds:
+        raise ValueError("Both training budgets must use the complete common bank and seed order")
+    if len(start_pilots) != len(seeds) or len(end_pilots) != len(seeds):
+        raise ValueError("Supply the starting and final training manifest for each seed")
+    fields = ("study_bank_sha256", "study_renderer", "gpu", "simulator_versions", "horizon",
+              "execute", "plan_horizon", "temporal_ensemble", "exit_depth",
+              "query_layers", "readout_geometry_sha256")
+    for panel, paths, step in ((initial, start_pilots, 4500), (final, end_pilots, 9000)):
+        for i, path in enumerate(paths):
+            manifest = json.loads(path.read_text())
+            manifest_hash = sha256(path)
+            if (manifest["status"] != "completed" or not manifest["matched_readout"]
+                    or not manifest["full"] or manifest["seed"] != seeds[i] or manifest["updates"] != step):
+                raise ValueError(f"{path}: wrong training budget or seed")
+            if step == 9000 and manifest["continuation"]["start_manifest_sha256"] != sha256(start_pilots[i]):
+                raise ValueError(f"{path}: continuation belongs to another baseline")
+            for plan, _ in (panel[i], panel[i + len(seeds)]):
+                report = manifest[plan["policy_mode"]]
+                if (plan["pilot_manifest_sha256"] != manifest_hash
+                        or plan["checkpoint_sha256"] != report["weights_sha256"]
+                        or plan["batch_schedule_sha256"] != report["batch_schedule_sha256"]):
+                    raise ValueError(f"{path}: rollout differs from the training manifest")
+    if any(any(a[k] != b[k] for k in fields) for (a, _), (b, _) in zip(initial, final, strict=True)):
+        raise ValueError("The two training budgets use different rollout protocols")
+    before, after = (np.asarray([[r["success"] for r in rows] for _, rows in panel])
+                     for panel in (initial, final))
+    if not np.isin(before, (0, 1)).all() or not np.isin(after, (0, 1)).all():
+        raise ValueError("Success outcomes must be binary")
+    tree, flat = np.split(after.astype(int) - before.astype(int), 2)
+    difference = tree - flat
+    rng = np.random.default_rng(616)
+    draw_indices = rng.integers(count, size=(20000, count))
+
+    def summary(values):
+        draws = values[:, draw_indices].mean(axis=-1)
+        def record(rows, samples):
+            return dict(delta_pp=float(100 * rows.mean()),
+                        ci95_pp=np.quantile(100 * samples, [.025, .975]).tolist())
+        return dict(joint=record(values, draws.mean(axis=0)),
+                    per_seed={str(seed): record(values[i], draws[i]) for i, seed in enumerate(seeds)})
+
+    return dict(role="exploratory", common_starts=count, seeds=seeds, depth=initial[0][0]["exit_depth"],
+                resampling_unit="physical start shared by both budgets, architectures and seeds",
+                bootstrap_draws=len(draw_indices), updates=[4500, 9000], tree_gain=summary(tree),
+                progressive_flat_gain=summary(flat), difference_in_gain=summary(difference),
+                successes={key: dict(tree=values[:len(seeds)].sum(axis=1).tolist(),
+                                     progressive_flat=values[len(seeds):].sum(axis=1).tolist())
+                           for key, values in (("4500", before), ("9000", after))},
+                inputs={str(p): sha256(p) for p in (*tree_start, *flat_start, *tree_end, *flat_end,
+                                                    *start_pilots, *end_pilots)})
 
 
 def discordant_starts(tree, flat, root=None):
@@ -102,6 +205,7 @@ def main():
     mode = parser.add_subparsers(dest="mode", required=True)
     training = mode.add_parser("training")
     training.add_argument("manifests", nargs="+", type=Path)
+    training.add_argument("--trace-dir", action="append", type=Path, default=[])
     errors = mode.add_parser("errors")
     errors.add_argument("--tree", nargs=2, required=True, type=Path)
     errors.add_argument("--flat", nargs=2, required=True, type=Path)
@@ -113,17 +217,24 @@ def main():
     named_depth.add_argument("--tree", nargs="+", required=True, type=Path)
     named_depth.add_argument("--flat", nargs="+", required=True, type=Path)
     named_depth.add_argument("--count", type=int, default=1024)
-    for command in (training, errors, interaction, named_depth):
+    gain = mode.add_parser("training-gain")
+    for name in ("tree-start", "flat-start", "tree-end", "flat-end", "start-pilots", "end-pilots"):
+        gain.add_argument(f"--{name}", nargs="+", required=True, type=Path)
+    gain.add_argument("--count", type=int, default=64)
+    for command in (training, errors, interaction, named_depth, gain):
         command.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
     if args.mode == "training":
-        result = matched_training(args.manifests)
+        result = matched_training(args.manifests, args.trace_dir)
     elif args.mode == "errors":
         result = discordant_starts(args.tree, args.flat)
     elif args.mode == "matched-depth":
         result = square(args.tree, args.flat)
         if result["common_starts"] != args.count:
             parser.error("Use the complete registered bank")
+    elif args.mode == "training-gain":
+        result = training_gain(args.tree_start, args.flat_start, args.tree_end, args.flat_end,
+                               args.start_pilots, args.end_pilots, args.count)
     else:
         result = depth_interaction(args.tree16, args.flat16, args.tree24, args.flat24, args.count)
     write_json(args.out, result)
