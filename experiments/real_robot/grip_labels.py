@@ -121,7 +121,10 @@ def manual_review(labels, intervals):
 def preview_episode(root, item, labels, out):
     indices = [(0, "start")]
     for name, (a, b) in item["phases"].items():
-        indices.append(((a + b) // 2 if a < b else a, name))
+        if name in ("closing_candidate", "release_candidate") and a < b:
+            indices.extend(((a, f"{name} start"), ((a + b) // 2, name), (b, f"{name} end")))
+        else:
+            indices.append(((a + b) // 2 if a < b else a, name))
     indices.append((len(labels) - 1, "end"))
     if len(indices) == 2:
         indices[1:1] = [(len(labels) * i // 5, f"frame_{i}") for i in range(1, 5)]
@@ -171,6 +174,32 @@ def generate(root, split, calibration, *, partitions, reviewed):
     return labels, report, totals
 
 
+def audit_summary(episodes, labels):
+    phases = ("closing_candidate", "release_candidate")
+    summary = {}
+    for partition in sorted({item["partition"] for item in episodes}):
+        selected = [item for item in episodes if item["partition"] == partition]
+        commands = sum(len(labels[item["sha256"]]) for item in selected)
+        labeled = sum(item["open"] + item["close_hold"] for item in selected)
+        transitions = {}
+        for phase in phases:
+            intervals = [labels[item["sha256"]][slice(*item["phases"][phase])]
+                         for item in selected if phase in item["phases"]]
+            unknown = [segment.count(0) for segment in intervals]
+            count = sum(map(len, intervals))
+            transitions[phase] = dict(episodes=len(intervals), commands=count, unknown_commands=sum(unknown),
+                                      unknown_fraction=sum(unknown) / count if count else None,
+                                      unknown_steps_p50_p95=np.percentile(unknown, [50, 95]).tolist()
+                                      if unknown else None)
+        summary[partition] = dict(labeled_fraction=labeled / commands,
+                                  reviewed_episodes=sum(item["reviewed_count"] > 0 for item in selected),
+                                  missing_hold=[item["file"] for item in selected if item["hold_candidates"] == 0],
+                                  ambiguous_hold=[item["file"] for item in selected
+                                                  if item["reason"] == "ambiguous_multiple_holds"],
+                                  transitions=transitions)
+    return summary
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("root", type=Path)
@@ -178,7 +207,7 @@ def main():
     parser.add_argument("--out", required=True, type=Path)
     parser.add_argument("--calibration", type=Path, help="Optional task-specific JSON from train review")
     parser.add_argument("--review", type=Path, help="Reviewed intervals keyed by episode SHA-256")
-    parser.add_argument("--preview-count", type=int, default=12)
+    parser.add_argument("--preview-count", type=int, default=20, help="Sample size before adding anomalous episodes")
     parser.add_argument("--include-test", action="store_true", help="Use the frozen calibration on test too")
     args = parser.parse_args()
     if args.preview_count < 0:
@@ -192,11 +221,14 @@ def main():
     label_path = args.out / "labels.json"
     write_new_json(label_path, labels)
     previews = []
+    dev_budget = min(args.preview_count // 2, totals["dev"]["episodes"])
     for partition in ("train", "dev"):
         selected = [item for item in report if item["partition"] == partition]
         uncertain = sorted(selected, key=lambda item: item["unknown"])
-        indices = np.linspace(0, len(uncertain) - 1, min(args.preview_count // 2, len(uncertain)), dtype=int)
-        for index in indices:
+        budget = args.preview_count - dev_budget if partition == "train" else dev_budget
+        sample = np.linspace(0, len(uncertain) - 1, min(budget, len(uncertain)), dtype=int)
+        anomalies = {i for i, item in enumerate(uncertain) if item["reason"]} if args.preview_count else set()
+        for index in sorted(set(sample) | anomalies):
             item = uncertain[index]
             preview_episode(args.root, item, labels[item["sha256"]], args.out)
             previews.append(item["file"])
@@ -204,6 +236,7 @@ def main():
         task=split["task"], split_sha256=sha256_file(args.split), labels_sha256=sha256_file(label_path),
         method="width-and-motion candidates; lift and physical contact require image review",
         calibration=asdict(calibration), totals=totals, episodes=report, previews=previews,
+        audit=audit_summary(report, labels),
         review_sha256=sha256_file(args.review) if args.review else None))
     print(json.dumps(totals, ensure_ascii=False))
 

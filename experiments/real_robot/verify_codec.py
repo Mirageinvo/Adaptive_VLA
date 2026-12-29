@@ -59,6 +59,24 @@ def assert_replay_matches(observed, archived):
                                    equal_nan=False, err_msg=f"Full-dev replay changed {key}")
 
 
+def load_verified_best(run, split_path):
+    report, split, archive, checkpoint, config_hash, weights_hash = load_best(run, split_path)
+    verification_path = run / "best_verified.json"
+    if not verification_path.is_file():
+        raise ValueError(f"Run full-dev ActionCodec verification first: {verification_path}")
+    verification = json.loads(verification_path.read_text())
+    episodes = split["partitions"]["dev"]
+    expected = dict(status="verified", schema=SCHEMA, task=report["task"], role=report["role"],
+                    best_step=report["best_step"], checkpoint=checkpoint.name, split_sha256=report["split_sha256"],
+                    codec_report_sha256=sha256_file(run / "train.json"), config_sha256=config_hash,
+                    weights_sha256=weights_hash, dev_episodes=len(episodes),
+                    dev_windows=sum((entry["rows"] + EXECUTE - 1) // EXECUTE for entry in episodes))
+    if any(verification.get(key) != value for key, value in expected.items()):
+        raise ValueError("Best ActionCodec verification does not match the frozen full-dev replay contract")
+    assert_replay_matches(verification["reconstruction"], archive)
+    return report, checkpoint, config_hash, weights_hash
+
+
 def verify(root, split_path, run, device, motion_rad):
     report, split, archive, checkpoint, config_hash, weights_hash = load_best(run, split_path)
     if not np.isfinite(motion_rad) or motion_rad <= 0 or report["batch_size"] < 1:

@@ -1,11 +1,14 @@
 """Continue matched Square policies through 9000 and 18000 updates."""
 import argparse
 from contextlib import contextmanager
+import errno
 import gc
 import fcntl
 import hashlib
 import math
+import os
 from pathlib import Path
+from shutil import disk_usage
 from time import perf_counter
 from types import SimpleNamespace
 
@@ -30,10 +33,13 @@ START, END = 4500, 9000
 MILESTONES = (5500, 6500, 7500, 9000)
 LONG_END = 18000
 LONG_MILESTONES = (13500, LONG_END)
+PUBLISHED_STEPS = (*MILESTONES, *LONG_MILESTONES)
+RECOVERY_STEPS = (8500, *range(10000, LONG_END, 1000))
 WARM = 200
 PEAK_SCALE = .5
 LONG_FLOORS = dict(expert=2e-6, lora=1e-6, new=1e-5, heads=1e-5)
 LEGACY_CODE_SHA256 = "d6cc69770e035b95041183a1287434814b7c30e2277c7c64b3b354ae22fb3b76"
+F68FC15_CODE_SHA256 = "b6f7f446fa3f3f1489952f638a48c46898a17a801a14c4224d1435479868f03d"
 
 
 def continuation_lr(index, base, floor, *, updates=END - START):
@@ -167,11 +173,19 @@ def compatible_contracts(left, right, *, legacy_codes=()):
     old, new = set(legacy_codes), sha256(Path(__file__))
     left, right = dict(left), dict(right)
     codes = {left.pop("training_code_sha256", None), right.pop("training_code_sha256", None)}
-    return left == right and len(codes) == 2 and codes <= old | {new} and new in codes
+    return left == right and len(codes) == 2 and codes <= old | {new}
 
 
 def legacy_codes(args):
-    return (LEGACY_CODE_SHA256, *getattr(args, "legacy_code_sha256", ()))
+    return (LEGACY_CODE_SHA256, F68FC15_CODE_SHA256, *getattr(args, "legacy_code_sha256", ()))
+
+
+def write_checkpoint_report(path, report):
+    staging = path.with_suffix(".pending.json")
+    write_json(staging, report)
+    sync_path(staging)
+    staging.replace(path)
+    sync_path(path.parent)
 
 
 def publish(args, start_manifest, step, record):
@@ -184,7 +198,7 @@ def publish(args, start_manifest, step, record):
             if path.exists() and read(path) != record:
                 raise ValueError(f"{path}: refusing to replace a different continuation result")
             if not path.exists():
-                write_json(path, record)
+                write_checkpoint_report(path, record)
         paths = [directory / f"{mode}.json" for mode in ARMS]
         if all(path.is_file() for path in paths):
             reports = [read(path) for path in paths]
@@ -212,7 +226,7 @@ def publish(args, start_manifest, step, record):
                 for mode, arm in zip(ARMS, reports, strict=True):
                     if sha256(directory / f"{mode}.pt") != arm["weights_sha256"]:
                         raise ValueError(f"{directory}: {mode} weights do not match the rollout contract")
-                write_json(destination, manifest)
+                write_checkpoint_report(destination, manifest)
 
 
 def optimizer_for(model, policy):
@@ -232,17 +246,18 @@ def set_learning_rates(optimizer, number, floors):
 
 
 def checkpoint_path(args, step):
-    return args.out / f"step_{step:05d}" / f"{args.arm}.pt"
+    directory = f"recovery_{step:05d}" if step in RECOVERY_STEPS else f"step_{step:05d}"
+    return args.out / directory / f"{args.arm}.pt"
 
 
 def load_resume(args, path, contracts, source, batches):
     state = torch.load(path, map_location="cpu", weights_only=True)
     step, record = state["step"], state["record"]
-    if step not in (*MILESTONES, *LONG_MILESTONES):
+    if step not in (*PUBLISHED_STEPS, *RECOVERY_STEPS):
         raise ValueError("Resume snapshot is outside the allowed checkpoint budgets")
     expected = contracts[str(END if step <= END else LONG_END)]
     if (not compatible_contracts(state["config"], expected,
-                                legacy_codes=legacy_codes(args) if step <= END else ())
+                                legacy_codes=legacy_codes(args))
             or record["continuation"] != state["config"]):
         raise ValueError("Optimizer snapshot has a different protocol")
     if (record["step"] != step or record["policy_mode"] != args.arm
@@ -264,28 +279,75 @@ def restore_runtime(state, optimizer, scaler, device):
     torch.cuda.set_rng_state(state["rng_cuda"], device)
 
 
+def sync_path(path):
+    descriptor = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(descriptor)
+    finally:
+        os.close(descriptor)
+
+
+def tensor_bytes(value):
+    if isinstance(value, torch.Tensor):
+        return value.numel() * value.element_size()
+    if isinstance(value, dict):
+        return sum(tensor_bytes(item) for item in value.values())
+    if isinstance(value, (list, tuple)):
+        return sum(tensor_bytes(item) for item in value)
+    return 0
+
+
+def check_checkpoint_space(weights_dir, optimizer_dir, weights_bytes, optimizer_bytes):
+    required = {}
+    for directory, size in ((weights_dir, weights_bytes), (optimizer_dir, optimizer_bytes)):
+        device = directory.stat().st_dev
+        _, previous = required.get(device, (directory, 0))
+        required[device] = (directory, previous + size)
+    for directory, size in required.values():
+        needed = size + 64 * 1024**2
+        free = disk_usage(directory).free
+        if free < needed:
+            raise OSError(errno.ENOSPC, f"Checkpoint needs {needed} free bytes, found {free}", str(directory))
+
+
 def persist_checkpoint(args, model, optimizer, scaler, device, resume, number, record, trace, fingerprints):
     checkpoint = checkpoint_path(args, number)
     checkpoint.parent.mkdir(parents=True, exist_ok=True)
     if checkpoint.with_suffix(".json").exists():
         raise ValueError(f"{checkpoint}: a published result already exists. Resume its optimizer state first.")
     with checkpoint_write_lock(args.out):
-        save_trainable(model, checkpoint)
-        record["weights_sha256"] = sha256(checkpoint)
-        # Large tensor state is committed before verification; the previous snapshot
-        # remains readable until replace() completes.
+        resume.parent.mkdir(parents=True, exist_ok=True)
+        moments = optimizer.state_dict()
+        weight_bytes = sum(tensor_bytes(p) for p in model.parameters() if p.requires_grad)
+        check_checkpoint_space(checkpoint.parent, resume.parent, weight_bytes, tensor_bytes(moments))
+        weights = checkpoint.with_suffix(".staged")
         staging = resume.with_suffix(".tmp")
-        torch.save(dict(step=number, config=record["continuation"], record=record,
-                        optimizer=optimizer.state_dict(), scaler=scaler.state_dict(),
-                        rng_cpu=torch.get_rng_state(), rng_cuda=torch.cuda.get_rng_state(device),
-                        trace=trace, fingerprints=fingerprints), staging)
-        staging.replace(resume)
-        pin_optimizer(resume, number)
+        try:
+            save_trainable(model, weights)
+            sync_path(weights)
+            record["weights_sha256"] = sha256(weights)
+            torch.save(dict(step=number, config=record["continuation"], record=record,
+                            optimizer=moments, scaler=scaler.state_dict(),
+                            rng_cpu=torch.get_rng_state(), rng_cuda=torch.cuda.get_rng_state(device),
+                            trace=trace, fingerprints=fingerprints), staging)
+            sync_path(staging)
+            weights.replace(checkpoint)
+            sync_path(checkpoint.parent)
+            sync_path(checkpoint.parent.parent)
+            staging.replace(resume)
+            sync_path(resume.parent)
+            sync_path(resume.parent.parent)
+            pin_optimizer(resume, number)
+            rotate_recovery(args, resume)
+        finally:
+            for temporary in (staging, weights, weights.with_suffix(".tmp")):
+                temporary.unlink(missing_ok=True)
 
 
 def pin_optimizer(path, step):
-    if step >= END:
-        destination = path.parent / f"step_{step:05d}" / path.name
+    if step in RECOVERY_STEPS or step >= END:
+        prefix = "recovery" if step in RECOVERY_STEPS else "step"
+        destination = path.parent / f"{prefix}_{step:05d}" / path.name
         destination.parent.mkdir(parents=True, exist_ok=True)
         if not destination.exists():
             # Keep a full optimizer snapshot at each published long-budget
@@ -293,6 +355,20 @@ def pin_optimizer(path, step):
             destination.hardlink_to(path)
         elif not destination.samefile(path):
             raise ValueError(f"{destination}: refusing to replace the archived optimizer")
+        sync_path(destination.parent)
+        sync_path(path.parent)
+
+
+def rotate_recovery(args, resume):
+    archived = [step for step in RECOVERY_STEPS
+                if (resume.parent / f"recovery_{step:05d}" / resume.name).is_file()]
+    for step in archived[:-2]:
+        weights = checkpoint_path(args, step)
+        snapshot = resume.parent / weights.parent.name / resume.name
+        snapshot.unlink()
+        weights.unlink(missing_ok=True)
+        sync_path(snapshot.parent)
+        sync_path(weights.parent)
 
 
 def verify_and_publish(args, baseline, state, policy, windows, valid):
@@ -303,7 +379,8 @@ def verify_and_publish(args, baseline, state, policy, windows, valid):
             if prediction_hashes(policy, windows, valid) != state["fingerprints"]:
                 raise RuntimeError(f"Reload changed predictions for {path}")
         record["reload_parity"] = True
-    publish(args, baseline, state["step"], record)
+    if state["step"] in PUBLISHED_STEPS:
+        publish(args, baseline, state["step"], record)
     print(f"Saved and reloaded {path}", flush=True)
 
 
@@ -315,8 +392,7 @@ def recover_trace(trace, state, configs, args):
         trace = state["trace"]
     stages = trace.get("stage_contracts", {str(END): trace["config"]})
     for name, old in stages.items():
-        if not compatible_contracts(old, configs[name],
-                                    legacy_codes=legacy_codes(args) if name == str(END) else ()):
+        if not compatible_contracts(old, configs[name], legacy_codes=legacy_codes(args)):
             raise ValueError("Continuation trace uses a different protocol")
     trace["updates"] = [row for row in trace["updates"] if row["step"] <= step]
     trace["validation"] = {k: v for k, v in trace["validation"].items() if int(k) <= step}
@@ -384,6 +460,7 @@ def run(args):
     if state:
         if state_path == resume:
             pin_optimizer(resume, step)
+            rotate_recovery(args, resume)
         restore_trainable(policy.model, checkpoint_path(args, step))
         verify_and_publish(args, baseline, state, policy, windows, valid)
         write_json(trace_path, trace)
@@ -394,7 +471,7 @@ def run(args):
         restore_runtime(state, optimizer, scaler, device)
     del state
     phases = None
-    milestones = {*MILESTONES, *LONG_MILESTONES}
+    snapshot_steps = {*PUBLISHED_STEPS, *RECOVERY_STEPS}
     clock = perf_counter()
     last_logged = step
     torch.cuda.reset_peak_memory_stats(device)
@@ -434,7 +511,7 @@ def run(args):
         if report_progress:
             write_json(trace_path, trace)
             clock, last_logged = perf_counter(), number
-        if number not in milestones:
+        if number not in snapshot_steps:
             continue
 
         checkpoint = checkpoint_path(args, number)
@@ -446,6 +523,9 @@ def run(args):
                       batch_schedule_sha256=schedule_hash(batches[:number]),
                       validation=trace["validation"][str(number)])
         persist_checkpoint(args, model, optimizer, scaler, device, resume, number, record, trace, fingerprints)
+        if number in RECOVERY_STEPS:
+            print(f"Saved recovery checkpoint {checkpoint}", flush=True)
+            continue
         # All aliases holding GPU parameters or AdamW moments must be released
         # before constructing the checkpoint verification instance.
         del model, params, policy, optimizer, scaler
@@ -473,7 +553,7 @@ def main():
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--profile", default="v100")
     parser.add_argument("--dataset", type=Path)
-    parser.add_argument("--optimizer-dir", type=Path, help="Seed-specific storage for the latest optimizer state")
+    parser.add_argument("--optimizer-dir", type=Path, help="Seed-specific persistent disk for optimizer snapshots")
     parser.add_argument("--resume-from", type=Path, help="Import a verified optimizer snapshot, e.g. legacy step 9000")
     parser.add_argument("--legacy-code-sha256", action="append", default=[],
                         help="An additional verified pre-migration runner SHA-256")

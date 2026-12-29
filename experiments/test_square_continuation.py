@@ -74,6 +74,37 @@ class SquareContinuationTest(unittest.TestCase):
         self.assertFalse(continuation.compatible_contracts(short, dict(legacy, training_code_sha256="other"),
                                                            **options))
 
+    def test_recovery_recreates_optimizer_directory_and_keeps_two_generations(self):
+        with TemporaryDirectory() as folder:
+            args = SimpleNamespace(out=Path(folder) / "weights", arm=continuation.ARMS[0])
+            resume = Path(folder) / "optimizer" / f"{args.arm}_resume.pt"
+            model = torch.nn.Linear(1, 1)
+            optimizer = torch.optim.AdamW(model.parameters())
+            scaler = torch.amp.GradScaler("cuda", enabled=False)
+            args.out.mkdir()
+
+            def save(step):
+                continuation.persist_checkpoint(args, model, optimizer, scaler, torch.device("cpu"),
+                                                resume, step, {"continuation": {}}, {}, [])
+
+            with patch("torch.cuda.get_rng_state", return_value=torch.tensor([1], dtype=torch.uint8)):
+                for step in (9000, 10000, 11000, 12000):
+                    save(step)
+                last_hash = sha256(resume)
+                with patch.object(continuation, "disk_usage", return_value=SimpleNamespace(free=0)):
+                    with self.assertRaisesRegex(OSError, "Checkpoint needs"):
+                        save(13000)
+
+            self.assertEqual(sha256(resume), last_hash)
+            self.assertEqual(torch.load(resume, weights_only=True)["step"], 12000)
+            self.assertFalse(continuation.checkpoint_path(args, 13000).exists())
+            self.assertFalse(continuation.checkpoint_path(args, 10000).exists())
+            self.assertFalse((resume.parent / "recovery_10000" / resume.name).exists())
+            for step in (9000, 11000, 12000):
+                directory = "step" if step == 9000 else "recovery"
+                self.assertTrue((resume.parent / f"{directory}_{step:05d}" / resume.name).is_file())
+                self.assertTrue(continuation.checkpoint_path(args, step).is_file())
+
 
 if __name__ == "__main__":
     unittest.main()

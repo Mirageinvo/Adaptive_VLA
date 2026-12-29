@@ -13,7 +13,7 @@ import torch
 import numpy as np
 
 from . import bar, tree
-from .data import SCHEMA, sha256_file
+from .data import HORIZON, SCHEMA, sha256_file
 from .resume import atomic_json, save_training_state
 from .test_data import TASK, make_episode
 
@@ -84,15 +84,30 @@ class ResumeTests(unittest.TestCase):
 
     def test_bar_interrupted_validation_rollforward(self):
         codec = self.root / "codec"
-        checkpoint = codec / "step_001"
+        checkpoint = codec / "step_000001"
         checkpoint.mkdir(parents=True)
         dummy_weights = checkpoint / "model.safetensors"
         dummy_weights.write_bytes(b"fixture")
-        atomic_json(checkpoint / "config.json", {})
+        atomic_json(checkpoint / "config.json", dict(model_type="action_codec", n_tokens=48, n_quantizers=3,
+                    vq_type="rvq", vq_codebook_size=2048, vq_quantizer_dropout=0,
+                    embodiment_config={"piper_right_30hz": {"action_dim": 7, "freq": 30, "duration": HORIZON / 30}}))
+        metrics = dict(valid_prefix_commands=5, unique_codes=[1, 1, 1], prefix_mae=[.1] * 7, prefix_rmse=[.2] * 7)
+        weights_hash = sha256_file(dummy_weights)
+        config_hash = sha256_file(checkpoint / "config.json")
         atomic_json(codec / "train.json", dict(schema=SCHEMA, task=TASK, vocab=2048, horizon=20, execute=8,
                      role="training", reload_verified=True, split_sha256=sha256_file(self.split),
                      center=[0] * 7, scale=[1] * 7, best_step=1,
-                     evaluations=[dict(step=1, checkpoint=checkpoint.name, weights_sha256=sha256_file(dummy_weights))]))
+                     evaluations=[dict(metrics, step=1, checkpoint=checkpoint.name, weights_sha256=weights_hash)]))
+        verification = dict(status="verified", schema=SCHEMA, task=TASK, role="training", best_step=1,
+                            checkpoint=checkpoint.name, split_sha256=sha256_file(self.split),
+                            codec_report_sha256=sha256_file(codec / "train.json"), dev_windows=1, dev_episodes=1,
+                            config_sha256=config_hash, weights_sha256=weights_hash, reconstruction=metrics)
+        with self.assertRaisesRegex(ValueError, "full-dev ActionCodec verification"):
+            bar.load_verified_best(codec, self.split)
+        atomic_json(codec / "best_verified.json", verification | {"dev_windows": 2})
+        with self.assertRaisesRegex(ValueError, "frozen full-dev"):
+            bar.load_verified_best(codec, self.split)
+        atomic_json(codec / "best_verified.json", verification)
         model = SmallBAR()
 
         def fake_loss(net, processor, rvq, rows, *args):
@@ -153,14 +168,15 @@ class ResumeTests(unittest.TestCase):
                     device="cpu", batch_size=1, accumulation=2, eval_every=1, final_steps=2, warmup=2,
                     joint_steps=2, schedule=None, dev_count=1, seed=101, lr=.02, head_lr=.03, wandb_config=None)
 
-        def losses(net, processor, rows, config, labels, device, dtype, depths):
+        def losses(net, processor, rows, config, labels, device, dtype, depths, *, phases=None):
             if net.training:
                 factor = torch.rand(()) + random.random()
             else:
                 factor = torch.tensor(1.0)
             value = torch.tensor([float(rows[0]["start"]) / 10])
             heads = {8: net.readout8, 16: net.readout16, 24: net.readout}
-            return torch.stack([(heads[d](value).mean() * net.bar.weight * factor).square() for d in depths])
+            result = torch.stack([(heads[d](value).mean() * net.bar.weight * factor).square() for d in depths])
+            return result if phases is None else (result, {})
 
         full, resumed = self.root / "full_tree", self.root / "resumed_tree"
         with patch("robomimic_bar_fitcheck.bar_model", side_effect=lambda *args: copy.deepcopy(base_bar)), \
@@ -190,6 +206,32 @@ class ResumeTests(unittest.TestCase):
             self.assertEqual({id(p) for p in active}, ids)
             self.assertEqual({id(p) for p in optimizer.param_groups[0]["params"]}, ids)
             self.assertTrue(all(p.grad is None for p in net.parameters()))
+
+    def test_validation_covers_short_demonstrations_and_masks_unknown_intent(self):
+        class Development(list):
+            bounds = [50, 51, 52, 150]
+
+        indices = tree.validation_indices(Development(range(150)), 8)
+        self.assertEqual(len(indices), 8)
+        self.assertTrue({50, 51} <= set(indices))
+        net = SmallTree()
+        with torch.no_grad():
+            net.readout.weight.zero_()
+            net.readout.bias.fill_(1)
+        row = dict(start=0, valid=np.arange(20) < 4, target=np.zeros((20, 7), dtype=np.float32),
+                   episode_sha256="demo")
+        config = dict(action_center=[0] * 7, action_scale=[1] * 7)
+        phases = {"demo": {"closing_candidate": (0, 2), "hold_carry": (2, 4)}}
+        with patch.object(tree, "model_inputs", return_value=({}, torch.ones(1, 14))):
+            _, scores = tree.validate_tree(net, None, [row], [0], config, {"demo": [0, 0, 1, -1]},
+                                           torch.device("cpu"), torch.float32, (24,), phases)
+        prefix = scores["24"]["prefix"]
+        self.assertEqual(prefix["commands"], 4)
+        self.assertEqual(prefix["labeled_gripper_commands"], 2)
+        self.assertAlmostEqual(prefix["joint_mae_rad"], 1)
+        self.assertAlmostEqual(prefix["joint_rmse_rad"], 1)
+        self.assertAlmostEqual(prefix["gripper_accuracy"], .5)
+        self.assertIsNone(scores["24"]["closing_candidate"]["gripper_bce"])
 
     def test_interrupted_serialization_keeps_previous_weights_and_optimizer(self):
         model = SmallBAR()

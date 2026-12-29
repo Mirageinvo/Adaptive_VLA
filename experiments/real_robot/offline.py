@@ -15,7 +15,7 @@ from .data import EXECUTE, HORIZON, SCHEMA, TASKS, Windows, sha256_file, write_n
 from .observe import Observation, ObservationRunner, Plan
 from .policy import checked_affine, decode_tree, make_tree
 from .tree import model_inputs
-from .verify_codec import load_best
+from .verify_codec import load_verified_best
 
 
 def require_hash(path, digest):
@@ -69,13 +69,9 @@ class ReplayPolicy:
 
         if args.codec_run is None:
             raise ValueError("BAR inference requires --codec-run")
-        report, _split, _archive, checkpoint, config_hash, weights_hash = load_best(args.codec_run, args.split)
+        report, checkpoint, config_hash, weights_hash = load_verified_best(args.codec_run, args.split)
         verified_path = args.codec_run / "best_verified.json"
-        verification = json.loads(verified_path.read_text())
-        if (verification["status"] != "verified" or verification["best_step"] != report["best_step"]
-                or verification["codec_report_sha256"] != sha256_file(args.codec_run / "train.json")
-                or verification["split_sha256"] != self.bar_config["split_sha256"]
-                or verification["weights_sha256"] != weights_hash or verification["config_sha256"] != config_hash
+        if (report["split_sha256"] != self.bar_config["split_sha256"]
                 or self.bar_config["codec_weights_sha256"] != weights_hash
                 or self.bar_config["codec_config_sha256"] != config_hash):
             raise ValueError("BAR requires its best ActionCodec and the matching full-dev verification")

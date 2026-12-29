@@ -13,7 +13,7 @@ import h5py
 import numpy as np
 import torch
 
-from .data import EXECUTE, HORIZON, SCHEMA, Windows, sha256_file
+from .data import EXECUTE, HORIZON, SCHEMA, Windows
 from .codec import fit_action_scale, normalize
 from .policy import checked_affine, prepare_bar_observation
 from .resume import (atomic_json, best_path, load_training_state, publish_weights,
@@ -22,6 +22,7 @@ from .resume import (atomic_json, best_path, load_training_state, publish_weight
                      save_weights, training_directory, validation_state, verify_config)
 from .schedule import Budget, Validation, load_budget
 from .tracking import TrainingCurves
+from .verify_codec import load_verified_best
 
 
 def state_stats(windows):
@@ -114,6 +115,8 @@ def train(args):
 def train_bar(args, split, curves):
     from robomimic_bar_fitcheck import CODEC, bar_model, bar_processor, snapshot_file_hashes
 
+    if args.schedule is not None and not args.schedule.is_file():
+        raise FileNotFoundError(args.schedule)
     budget = load_budget(args.schedule or args.out.parent / "bar_schedule.json", Budget(args.steps, args.eval_every))
     if min(args.batch_size, args.accumulation, args.dev_batches) < 1 or args.lr <= 0:
         raise ValueError("Positive counts and learning rate are required")
@@ -124,16 +127,9 @@ def train_bar(args, split, curves):
     torch.manual_seed(args.seed)
     random.seed(args.seed)
     sampler = np.random.default_rng(args.seed)
-    report = json.loads((args.codec_run / "train.json").read_text())
-    if (report["schema"] != SCHEMA or split["task"] != report["task"]
-            or report["split_sha256"] != sha256_file(args.split) or report["vocab"] != 2048
-            or report["horizon"] != HORIZON or report["execute"] != EXECUTE
-            or report["role"] != "training" or not report["reload_verified"]):
+    report, codec_path, codec_config_hash, codec_weights_hash = load_verified_best(args.codec_run, args.split)
+    if report["vocab"] != 2048 or report["role"] != "training" or not report["reload_verified"]:
         raise ValueError("Use a reloaded, full-vocabulary PiPER codec trained on the same split")
-    best = next(rec for rec in report["evaluations"] if rec["step"] == report["best_step"])
-    codec_path = args.codec_run / best["checkpoint"]
-    if sha256_file(codec_path / "model.safetensors") != best["weights_sha256"]:
-        raise ValueError("Codec weights do not match the training report")
 
     sys.path.insert(0, str(CODEC))
     from actioncodec import ActionCodec
@@ -153,8 +149,8 @@ def train_bar(args, split, curves):
     model.vlm.vision_model.eval()
     indices = np.linspace(0, len(development) - 1, min(len(development), args.dev_batches), dtype=int)
     params = dict(schema=SCHEMA, task=split["task"], split_sha256=report["split_sha256"],
-                  horizon=HORIZON, execute=EXECUTE, codec_weights_sha256=best["weights_sha256"],
-                  codec_config_sha256=sha256_file(codec_path / "config.json"),
+                  horizon=HORIZON, execute=EXECUTE, codec_weights_sha256=codec_weights_hash,
+                  codec_config_sha256=codec_config_hash,
                   source_model=str(args.base), source_files_sha256=snapshot_file_hashes(args.base),
                   action_center=report["center"], action_scale=report["scale"],
                   state_center=center.tolist(), state_scale=scale.tolist(), steps=budget.steps, budget=asdict(budget),
@@ -263,7 +259,7 @@ def main():
     parser.add_argument("--schedule", type=Path, help="JSON training budget (default: bar_schedule.json beside the run)")
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--batch-size", type=int, default=1)
-    parser.add_argument("--accumulation", type=int, default=4)
+    parser.add_argument("--accumulation", type=int, default=8)
     parser.add_argument("--dev-batches", type=int, default=128)
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--seed", type=int, default=101)

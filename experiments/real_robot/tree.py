@@ -40,7 +40,7 @@ def model_inputs(processor, rows, config, device, dtype):
     return batch, torch.as_tensor(np.stack([row["state"] for row in rows]), device=device)
 
 
-def losses(model, processor, rows, config, labels, device, dtype, depths):
+def losses(model, processor, rows, config, labels, device, dtype, depths, *, phases=None):
     from robomimic_bar_fitcheck import POSITION_OFFSET
 
     batch, state = model_inputs(processor, rows, config, device, dtype)
@@ -62,7 +62,60 @@ def losses(model, processor, rows, config, labels, device, dtype, depths):
         values = [tree_loss(outputs[depth], target, valid, grip,
                             config["action_center"][:6], config["action_scale"][:6])[0].mean()
                   for depth in depths]
-    return torch.stack(values)
+    objective = torch.stack(values)
+    if phases is None:
+        return objective
+    command_indices = rows[0]["start"] + np.arange(EXECUTE)
+    regions = {"prefix": valid[0, :EXECUTE]}
+    for name, (start, stop) in phases.items():
+        phase = torch.as_tensor((command_indices >= start) & (command_indices < stop), device=device)
+        regions[name] = regions["prefix"] & phase
+    metrics = {}
+    for depth in depths:
+        prediction = outputs[depth]
+        plan = decode_tree(prediction, config["action_center"][:6], config["action_scale"][:6])
+        error = plan["joints_rad"][0, :EXECUTE] - target[0, :EXECUTE, :6]
+        intent = grip[0, :EXECUTE]
+        logits = prediction["grip_logit"][0, :EXECUTE].float()
+        bce = torch.nn.functional.binary_cross_entropy_with_logits(logits, (intent > 0).float(), reduction="none")
+        for name, mask in regions.items():
+            has_intent = mask & (intent != 0)
+            joint = error[mask]
+            totals = torch.stack((joint.abs().sum(), joint.square().sum(), mask.sum(),
+                                  bce[has_intent].sum(), ((logits > 0) == (intent > 0))[has_intent].sum(),
+                                  has_intent.sum()))
+            metrics[depth, name] = totals.cpu().numpy()
+    return objective, metrics
+
+
+def validation_indices(development, count):
+    bounds = zip((0, *development.bounds[:-1]), development.bounds, strict=True)
+    anchors = {(start + stop - 1) // 2 for start, stop in bounds}
+    if count < len(anchors):
+        raise ValueError("Tree validation must cover every dev demonstration")
+    remaining = np.asarray([i for i in range(len(development)) if i not in anchors], dtype=int)
+    extra = np.linspace(0, len(remaining) - 1, min(count - len(anchors), len(remaining)), dtype=int)
+    return sorted(anchors | set(remaining[extra].tolist()))
+
+
+@torch.no_grad()
+def validate_tree(model, processor, development, indices, config, labels, device, dtype, depths, phase_map):
+    objectives, accumulated = [], {}
+    for index in indices:
+        row = development[index]
+        objective, values = losses(model, processor, [row], config, labels, device, dtype, depths,
+                                   phases=phase_map.get(row["episode_sha256"], {}))
+        objectives.append(objective.cpu().numpy())
+        for key, value in values.items():
+            accumulated.setdefault(key, np.zeros(6, dtype=np.float64))[:] += value
+    metrics = {}
+    for (depth, region), (absolute, squared, steps, bce, correct, labeled) in accumulated.items():
+        metrics.setdefault(str(depth), {})[region] = dict(
+            joint_mae_rad=absolute / (6 * steps) if steps else None,
+            joint_rmse_rad=float(np.sqrt(squared / (6 * steps))) if steps else None,
+            gripper_bce=bce / labeled if labeled else None, gripper_accuracy=correct / labeled if labeled else None,
+            commands=int(steps), labeled_gripper_commands=int(labeled))
+    return np.mean(objectives, axis=0), metrics
 
 
 def train(args):
@@ -110,7 +163,20 @@ def train_tree(args, split, curves):
         raise ValueError("Train labels must include both open and close/hold")
     windows = Windows(args.root, split, "train")
     development = Windows(args.root, split, "dev", stride=EXECUTE)
-    dev_ids = np.linspace(0, len(development) - 1, min(args.dev_count, len(development)), dtype=int)
+    dev_ids = validation_indices(development, args.dev_count)
+    label_hash = sha256_file(args.labels)
+    explicit_report = getattr(args, "grip_report", None)
+    if explicit_report is not None and not explicit_report.is_file():
+        raise FileNotFoundError(explicit_report)
+    report_path = explicit_report or args.labels.with_name("report.json")
+    phase_map = {}
+    if report_path.is_file():
+        report = json.loads(report_path.read_text())
+        if (report["labels_sha256"] != label_hash or report["split_sha256"] != sha256_file(args.split)):
+            raise ValueError("Grip phase report does not match the labels and frozen split")
+        phase_map = {row["sha256"]: {name: row["phases"][name] for name in
+                     ("closing_candidate", "hold_carry", "release_candidate") if name in row["phases"]}
+                     for row in report["episodes"] if row["partition"] == "dev"}
     torch.manual_seed(args.seed)
     random.seed(args.seed)
     sampler = np.random.default_rng(args.seed)
@@ -126,7 +192,6 @@ def train_tree(args, split, curves):
     trainable = {id(parameter) for parameter in model.parameters() if parameter.requires_grad}
     heads = {id(parameter) for parameter in model.heads_params()}
     names = [key for key, p in model.named_parameters() if id(p) in trainable]
-    label_hash = sha256_file(args.labels)
     audit_row = development[dev_ids[0]]
 
     @torch.no_grad()
@@ -154,7 +219,8 @@ def train_tree(args, split, curves):
                   bar_config_sha256=sha256_file(args.bar_run / "train.json"),
                   bar_weights_sha256=config["weights_sha256"], labels_sha256=label_hash,
                   seed=args.seed, batch_size=args.batch_size, accumulation=args.accumulation,
-                  dtype=str(dtype), dev_indices=dev_ids.tolist(),
+                  dtype=str(dtype), dev_indices=dev_ids,
+                  grip_report_sha256=sha256_file(report_path) if report_path.is_file() else None,
                   stages={name: dict(budget=asdict(budget), lr=lr, depths=list(depths))
                           for name, budget, depths, _active, lr in stages})
     config_sha = verify_config(args.out / "config.json", params, resume=args.resume)
@@ -219,19 +285,20 @@ def train_tree(args, split, curves):
             if not evaluate_now:
                 continue
             model.eval()
-            with torch.no_grad():
-                evaluated = [losses(model, processor, [development[i]], config, labels, device, dtype, depths)
-                             .cpu().numpy() for i in dev_ids]
-            mean_validation = np.mean(evaluated, axis=0)
+            mean_validation, dev_metrics = validate_tree(model, processor, development, dev_ids, config, labels,
+                                                         device, dtype, depths, phase_map)
             curves.log(global_step, {**curve_metrics, **{f"dev/L{depth}_loss": float(value)
-                                  for depth, value in zip(depths, mean_validation, strict=True)}})
+                                  for depth, value in zip(depths, mean_validation, strict=True)},
+                                  **{f"dev/L{depth}/{region}/{metric}": value
+                                     for depth, regions in dev_metrics.items() for region, measured in regions.items()
+                                     for metric, value in measured.items() if value is not None}})
             improved, plateau = validation.update(step, float(mean_validation.mean()))
             previous_best = best_ref
             if improved:
                 best_ref = save_best(args.out, name, step, model, names)
                 best = mean_validation.tolist()
             record = dict(stage=name, step=step, global_step=global_step, best_step=validation.best_step,
-                          validation=mean_validation.tolist())
+                          validation=mean_validation.tolist(), dev_metrics=dev_metrics)
             history.append(record)
             last_step = step
             stop_reason = "validation_plateau" if plateau else "budget_reached" if step == budget.steps else None
@@ -285,11 +352,12 @@ def main():
     parser.add_argument("--warmup", type=int, required=True)
     parser.add_argument("--joint-steps", type=int, required=True)
     parser.add_argument("--batch-size", type=int, default=1)
-    parser.add_argument("--accumulation", type=int, default=4)
+    parser.add_argument("--accumulation", type=int, default=8)
     parser.add_argument("--eval-every", type=int, default=1000)
     parser.add_argument("--schedule", type=Path, help="JSON stage budgets (default: tree_schedule.json beside the run)")
     parser.add_argument("--resume", action="store_true")
-    parser.add_argument("--dev-count", type=int, default=32)
+    parser.add_argument("--dev-count", type=int, default=128)
+    parser.add_argument("--grip-report", type=Path, help="Grip labels report with per-demonstration phase intervals")
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--head-lr", type=float, default=3e-4)
