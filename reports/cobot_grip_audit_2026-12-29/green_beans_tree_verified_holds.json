@@ -1,0 +1,20 @@
+{
+  "source_labels_sha256": "1c40b69db6ead0ba2c4c008635d09da0706842d23d76e0030801b5ab33f56ff5",
+  "split_sha256": "7b1775ee2f9afe8de18b86ad77168900e626e0dda5ee617707fc9f24fda14a02",
+  "episodes": {
+    "cc97d97a09661b3106a06f658ad7070469ab448b0b6b56da27f4e2cfd44708e1": [
+      {
+        "start": 150,
+        "stop": 299,
+        "label": -1
+      }
+    ],
+    "19654b10685186d9ac80d62654f06aab86b196ecd6537df09ec7f4b261ec8709": [
+      {
+        "start": 318,
+        "stop": 378,
+        "label": -1
+      }
+    ]
+  }
+}

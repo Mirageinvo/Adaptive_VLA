@@ -98,6 +98,32 @@ def validation_indices(development, count):
     return sorted(anchors | set(remaining[extra].tolist()))
 
 
+def tree_training_indices(windows, split_path, exclusions_path):
+    if exclusions_path is None:
+        return np.arange(len(windows))
+    exclusions = json.loads(exclusions_path.read_text())
+    if exclusions["split_sha256"] != sha256_file(split_path):
+        raise ValueError("Tree training exclusions require the original frozen split")
+    ranges = exclusions["episodes"]
+    if set(ranges) - {entry["sha256"] for entry in windows.episodes}:
+        raise ValueError("Exclusions may refer only to training episodes")
+    keep = np.ones(len(windows), dtype=bool)
+    for first, entry in zip((0, *windows.bounds[:-1]), windows.episodes, strict=True):
+        for interval in ranges.get(entry["sha256"], ()):
+            start, stop = interval["start"], interval["stop"]
+            if type(start) is not int or type(stop) is not int or not 0 <= start < stop <= entry["rows"]:
+                raise ValueError("Invalid exclusion interval in Tree training episode")
+            # A window is excluded if its observation or any valid H20 target overlaps.
+            first_overlap = max(0, start - HORIZON + 1)
+            lo = (first_overlap + windows.stride - 1) // windows.stride
+            hi = (stop + windows.stride - 1) // windows.stride
+            keep[first + lo:first + hi] = False
+    indices = np.flatnonzero(keep)
+    if not len(indices):
+        raise ValueError("Tree training exclusions removed every window")
+    return indices
+
+
 @torch.no_grad()
 def validate_tree(model, processor, development, indices, config, labels, device, dtype, depths, phase_map):
     objectives, accumulated = [], {}
@@ -147,6 +173,14 @@ def train_tree(args, split, curves):
         raise RuntimeError("CUDA is unavailable")
     dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
     config = json.loads((args.bar_run / "train.json").read_text())
+    pilot = getattr(args, "pilot", False)
+    pause = getattr(args, "pause_after_validation", None)
+    if (config.get("run_role", "selected_final") == "milestone") != pilot:
+        raise ValueError("The integration pilot requires an intermediate BAR; full training requires the selected BAR")
+    if pilot and (config.get("milestone_step") != 20000 or args.final_steps + args.warmup + args.joint_steps > 1000):
+        raise ValueError("Use the 20k BAR and at most 1000 updates for the Tree integration pilot")
+    if pause is not None and (not pilot or pause < 1):
+        raise ValueError("Only the integration pilot can pause at a positive validation step")
     source_weights = args.bar_run / "bar_weights.pt"
     if (config["schema"] != SCHEMA or config["task"] != split["task"]
             or not config["reload_verified"] or config["split_sha256"] != sha256_file(args.split)
@@ -162,6 +196,8 @@ def train_tree(args, split, curves):
     if not {-1, 1} <= {v for entry in split["partitions"]["train"] for v in labels[entry["sha256"]]}:
         raise ValueError("Train labels must include both open and close/hold")
     windows = Windows(args.root, split, "train")
+    exclusions_path = getattr(args, "train_exclusions", None)
+    train_ids = tree_training_indices(windows, args.split, exclusions_path)
     development = Windows(args.root, split, "dev", stride=EXECUTE)
     dev_ids = validation_indices(development, args.dev_count)
     label_hash = sha256_file(args.labels)
@@ -205,6 +241,8 @@ def train_tree(args, split, curves):
         return [sha256(tensor.cpu().contiguous().numpy().tobytes()).hexdigest() for tensor in decoded.values()]
 
     schedule = args.schedule or args.out.parent / "tree_schedule.json"
+    if args.schedule is not None and not args.schedule.is_file():
+        raise FileNotFoundError(args.schedule)
     overrides = json.loads(schedule.read_text()) if schedule.is_file() else {}
     defaults = [
         ("final_only", Budget(args.final_steps, args.eval_every), (24,), trainable - heads, args.lr),
@@ -215,6 +253,12 @@ def train_tree(args, split, curves):
         raise ValueError("Unknown Tree stage in the training schedule")
     stages = [(name, Budget(**(asdict(default) | overrides.get(name, {}))), depths, active, lr)
               for name, default, depths, active, lr in defaults]
+    if pilot and sum(budget.steps for _, budget, _, _, _ in stages) > 1000:
+        raise ValueError("The Tree integration pilot schedule exceeds 1000 updates")
+    if pause is not None:
+        first_budget = stages[0][1]
+        if pause >= first_budget.steps or not first_budget.due(pause):
+            raise ValueError("Pause must be a scheduled validation before the end of the first pilot stage")
     params = dict(schema=SCHEMA, task=split["task"], split_sha256=sha256_file(args.split),
                   bar_config_sha256=sha256_file(args.bar_run / "train.json"),
                   bar_weights_sha256=config["weights_sha256"], labels_sha256=label_hash,
@@ -223,6 +267,10 @@ def train_tree(args, split, curves):
                   grip_report_sha256=sha256_file(report_path) if report_path.is_file() else None,
                   stages={name: dict(budget=asdict(budget), lr=lr, depths=list(depths))
                           for name, budget, depths, _active, lr in stages})
+    if exclusions_path is not None:
+        params.update(train_exclusions_sha256=sha256_file(exclusions_path), training_windows=len(train_ids))
+    if pilot:
+        params["tree_run_role"] = "integration_pilot"
     config_sha = verify_config(args.out / "config.json", params, resume=args.resume)
     state = load_training_state(args.out, config_sha) if args.resume else None
     progress = state["progress"] if state else None
@@ -262,7 +310,7 @@ def train_tree(args, split, curves):
             optimizer.zero_grad(set_to_none=True)
             updates = []
             for _ in range(args.accumulation):
-                rows = [windows[int(i)] for i in sampler.integers(len(windows), size=args.batch_size)]
+                rows = [windows[int(i)] for i in train_ids[sampler.integers(len(train_ids), size=args.batch_size)]]
                 exit_losses = losses(model, processor, rows, config, labels, device, dtype, depths)
                 loss = exit_losses.mean()
                 if not torch.isfinite(loss):
@@ -308,6 +356,9 @@ def train_tree(args, split, curves):
             save_training_state(args.out, config_sha, position, model, names, optimizer, sampler, device)
             release_superseded_best(args.out, previous_best, best_ref)
             atomic_json(args.out / f"{name}_eval_{step:06d}.json", record)
+            if global_step == pause:
+                print(f"Tree pilot paused after saving optimizer and RNG at step {global_step}", flush=True)
+                return
             if stop_reason:
                 break
             model.train(name != "heads")
@@ -332,6 +383,7 @@ def train_tree(args, split, curves):
             publish_weights(last, args.out / "tree_last.pt")
         atomic_json(args.out / f"{name}.json", dict(
             config, bar_weights_sha256=config["weights_sha256"], labels_sha256=label_hash,
+            tree_run_role="integration_pilot" if pilot else "full_training",
             stage=name, depths=depths, steps=budget.steps, budget=asdict(budget), seed=args.seed, lr=lr,
             batch_size=args.batch_size, accumulation=args.accumulation,
             best_step=validation.best_step, last_step=last_step, global_step=global_step, stop_reason=stop_reason,
@@ -358,6 +410,9 @@ def main():
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--dev-count", type=int, default=128)
     parser.add_argument("--grip-report", type=Path, help="Grip labels report with per-demonstration phase intervals")
+    parser.add_argument("--train-exclusions", type=Path, help="Reviewed train intervals excluded from Tree windows")
+    parser.add_argument("--pilot", action="store_true", help="Integration-only pilot from a verified 20k BAR")
+    parser.add_argument("--pause-after-validation", type=int, help="Pause the pilot after committing a validation snapshot")
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--head-lr", type=float, default=3e-4)

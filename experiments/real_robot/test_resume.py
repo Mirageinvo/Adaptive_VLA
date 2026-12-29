@@ -12,7 +12,7 @@ from unittest.mock import patch
 import torch
 import numpy as np
 
-from . import bar, tree
+from . import bar, bar_milestones, tree
 from .data import HORIZON, SCHEMA, sha256_file
 from .resume import atomic_json, save_training_state
 from .test_data import TASK, make_episode
@@ -194,6 +194,23 @@ class ResumeTests(unittest.TestCase):
             filename = f"tree_{stage}.pt"
             torch.testing.assert_close(torch.load(full / filename, weights_only=True),
                                        torch.load(resumed / filename, weights_only=True), atol=0, rtol=0)
+        source_report = bar_run / "train.json"
+        atomic_json(source_report, json.loads(source_report.read_text()) |
+                    {"run_role": "milestone", "milestone_step": 20000})
+        pilot_full, pilot_paused = self.root / "pilot_full", self.root / "pilot_paused"
+        with (
+            patch("robomimic_bar_fitcheck.bar_model", side_effect=lambda *args: copy.deepcopy(base_bar)),
+            patch("robomimic_bar_fitcheck.bar_processor", return_value=None),
+            patch.object(tree, "make_tree", side_effect=lambda *args, **kwargs: SmallTree()),
+            patch.object(tree, "losses", new=losses),
+            patch.object(tree, "model_inputs", return_value=({}, torch.ones(1, 14))),
+        ):
+            tree.train(SimpleNamespace(**args, out=pilot_full, resume=False, pilot=True))
+            tree.train(SimpleNamespace(**args, out=pilot_paused, resume=False, pilot=True, pause_after_validation=1))
+            self.assertTrue((pilot_paused / "final_only_eval_000001.json").is_file())
+            self.assertFalse((pilot_paused / "joint.json").exists())
+            tree.train(SimpleNamespace(**args, out=pilot_paused, resume=True, pilot=True))
+        self.assert_states_equal(pilot_full, pilot_paused)
 
     def test_clipping_parameters_across_stage_changes(self):
         net = SmallTree()
@@ -232,6 +249,43 @@ class ResumeTests(unittest.TestCase):
         self.assertAlmostEqual(prefix["joint_rmse_rad"], 1)
         self.assertAlmostEqual(prefix["gripper_accuracy"], .5)
         self.assertIsNone(scores["24"]["closing_candidate"]["gripper_bce"])
+
+    def test_exclusion_removes_overlapping_windows_on_the_original_split(self):
+        exclusion = self.root / "exclusions.json"
+        entry = self.partitions["train"][0]
+        atomic_json(exclusion, dict(split_sha256=sha256_file(self.split),
+                    episodes={entry["sha256"]: [dict(start=25, stop=27)]}))
+
+        class Development(list):
+            stride = 1
+            bounds = [35]
+            episodes = [dict(entry, rows=35)]
+
+        selected = tree.tree_training_indices(Development(range(35)), self.split, exclusion)
+        np.testing.assert_array_equal(selected, [*range(6), *range(27, 35)])
+
+    def test_exact_bar_milestone_capture_and_rollover_rejection(self):
+        run, output = self.root / "bar", self.root / "captured"
+        run.mkdir()
+        config = run / "config.json"
+        atomic_json(config, {"task": TASK})
+        model = SmallBAR()
+        optimizer = torch.optim.AdamW(model.parameters(), lr=.01)
+        sampler = np.random.default_rng(101)
+        result = dict(step=5000, best_step=4000, reload_probe=.125)
+        atomic_json(run / "eval_005000.json", result)
+        save_training_state(run, sha256_file(config), dict(stage="bar", step=5000, history=[result]),
+                            model, ["weight"], optimizer, sampler, torch.device("cpu"))
+        with patch.object(bar_milestones, "disk_usage", return_value=SimpleNamespace(free=40 * 1024**3)):
+            self.assertTrue(bar_milestones.capture(run, 5000, output))
+        path = output / "step_005000"
+        self.assertFalse((path / "train.json").exists())
+        self.assertEqual(json.loads((path / "capture.json").read_text())["evaluation"], result)
+        torch.testing.assert_close(torch.load(path / "bar_weights.pt", weights_only=True)["weight"], model.weight)
+        save_training_state(run, sha256_file(config), dict(stage="bar", step=6000, history=[result]),
+                            model, ["weight"], optimizer, sampler, torch.device("cpu"))
+        with self.assertRaisesRegex(ValueError, "rolled over to 6000"):
+            bar_milestones.capture(run, 5000, self.root / "rolled_over")
 
     def test_interrupted_serialization_keeps_previous_weights_and_optimizer(self):
         model = SmallBAR()

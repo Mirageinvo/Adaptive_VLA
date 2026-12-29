@@ -1,0 +1,13 @@
+{
+  "task": "pick_place_green_beans",
+  "split_sha256": "7b1775ee2f9afe8de18b86ad77168900e626e0dda5ee617707fc9f24fda14a02",
+  "episodes": {
+    "5a39c6edf4806fdd19928e3cd29470db5046561c0d3af450dbf9769484256855": [
+      {
+        "start": 0,
+        "stop": 221,
+        "reason": "Human resets the scene; the robot never grasps or transports in this episode."
+      }
+    ]
+  }
+}

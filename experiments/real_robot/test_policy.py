@@ -33,6 +33,22 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(score["by_direction"]["close"]["mean_absolute_ms"], 100)
         self.assertAlmostEqual(score["by_direction"]["open"]["median_signed_ms"], -2000 / 30)
 
+    def test_width_grip_events_and_audited_hold(self):
+        width = np.full(50, .090)
+        width[8:22] = .066
+        width[22:] = .080
+        target = np.full_like(width, .066)
+        rows = [{"grip_width_prediction": width[i:i + 8], "grip_width_target": target[i:i + 8]}
+                for i in range(0, len(width), 8)]
+        events = [{"action_index": 8, "direction": "close"}, {"action_index": 38, "direction": "open"}]
+        score = timing_summary({"fixture": rows}, {"fixture": events}, mode="width_m",
+                               hold_intervals={"fixture": [16, 33]})
+        self.assertEqual(score["by_direction"]["close"]["median_signed_commands"], 0)
+        self.assertEqual(score["by_direction"]["open"]["missed_in_tolerance"], 1)
+        self.assertEqual(score["premature_release"], {"episodes": 1, "reviewed_episodes": 1})
+        self.assertEqual(score["hold_consistency"]["reviewed_commands"], 17)
+        self.assertEqual(score["hold_consistency"]["consistent_commands"], 6)
+
     def test_observation_only_prefix_and_rejections(self):
         task = "pick_place_green_beans"
         observation = Observation("demo", 0, task, 0, MODEL_CAMERAS,

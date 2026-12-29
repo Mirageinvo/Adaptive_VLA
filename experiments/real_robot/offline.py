@@ -165,26 +165,55 @@ def summarize(records, grip_mode):
     return metrics
 
 
-def grip_switch_timing(probability, events):
+GRIP_STABLE_STEPS = 3
+WIDTH_SWITCH_MM = 2.
+
+
+def grip_changes(signal, mode):
+    values = np.asarray(signal, dtype=float)
+    if values.ndim != 1 or not np.isfinite(values).all():
+        raise ValueError("Expected a finite sequence of grip predictions")
+    n = GRIP_STABLE_STEPS
+    if mode == "open_probability":
+        opening = values >= .5
+        return [(int(i), "open" if opening[i] else "close")
+                for i in np.flatnonzero(opening[1:] != opening[:-1]) + 1
+                if n <= i <= len(opening) - n and np.all(opening[i - n:i] != opening[i])
+                and np.all(opening[i:i + n] == opening[i])]
+    if mode != "width_m":
+        raise ValueError(f"Unsupported grip representation: {mode}")
+    changes = []
+    width_mm = 1000 * values
+    for i in range(n, len(width_mm) - n + 1):
+        before = width_mm[i-n:i]
+        after = width_mm[i:i+n] - np.median(before)
+        if np.ptp(before) > 1.4:
+            continue
+        if np.all(after >= WIDTH_SWITCH_MM):
+            direction = "open"
+        elif np.all(after <= -WIDTH_SWITCH_MM):
+            direction = "close"
+        else:
+            continue
+        if not changes or changes[-1][1] != direction or i - changes[-1][0] >= EXECUTE:
+            changes.append((i, direction))
+    return changes
+
+
+def grip_switch_timing(signal, events, *, mode="open_probability", changes=None):
     """Match reviewed onsets to sustained switches in the concatenated R8 plans."""
-    opening = np.asarray(probability) >= .5
-    stable_steps = 3
-    changes = [(i, "open" if opening[i] else "close")
-               for i in np.flatnonzero(opening[1:] != opening[:-1]) + 1
-               if stable_steps <= i <= len(opening) - stable_steps
-               and np.all(opening[i - stable_steps:i] != opening[i])
-               and np.all(opening[i:i + stable_steps] == opening[i])]
+    remaining = list(grip_changes(signal, mode) if changes is None else changes)
     observed = []
     previous = -1
     for event in events:
         index, direction = event["action_index"], event["direction"]
-        if type(index) is not int or not previous < index < len(opening) or direction not in ("open", "close"):
+        if type(index) is not int or not previous < index < len(signal) or direction not in ("open", "close"):
             raise ValueError("Grip events need distinct ordered action indices and open/close directions")
         previous = index
-        candidates = [(i, kind) for i, kind in changes if kind == direction and abs(i - index) <= EXECUTE]
+        candidates = [(i, kind) for i, kind in remaining if kind == direction and abs(i - index) <= EXECUTE]
         if candidates:
             candidate = min(candidates, key=lambda item: (abs(item[0] - index), item[0]))
-            changes.remove(candidate)
+            remaining.remove(candidate)
             predicted = int(candidate[0])
         else:
             predicted = None
@@ -193,13 +222,39 @@ def grip_switch_timing(probability, events):
     return observed
 
 
-def timing_summary(rows, events):
-    results = {}
+def timing_summary(rows, events, *, mode="open_probability", hold_intervals=None):
+    hold_intervals = hold_intervals or {}
+    if set(hold_intervals) - set(events):
+        raise ValueError("Hold intervals require reviewed events in the same episode")
+    results, hold, phase_errors = {}, {}, {}
     for digest, reference in events.items():
         if digest not in rows or not reference:
             raise ValueError("Grip events must identify nonempty annotations in the selected partition")
-        probability = np.concatenate([entry["grip"] for entry in rows[digest]])
-        results[digest] = grip_switch_timing(probability, reference)
+        key = "grip" if mode == "open_probability" else "grip_width_prediction"
+        signal = np.concatenate([entry[key] for entry in rows[digest]])
+        changes = grip_changes(signal, mode)
+        results[digest] = grip_switch_timing(signal, reference, mode=mode, changes=changes)
+        if digest not in hold_intervals:
+            continue
+        start, stop = hold_intervals[digest]
+        close = next((event["action_index"] for event in reference if event["direction"] == "close"), None)
+        release = next((event["action_index"] for event in reference if event["direction"] == "open"), None)
+        if (type(start) is not int or type(stop) is not int or close is None or release is None
+                or not 0 <= close < start < stop <= release < len(signal)):
+            raise ValueError("Expected a reviewed hold strictly between closing and release")
+        if mode == "open_probability":
+            held = signal[start:stop] < .5
+        else:
+            measured = np.concatenate([entry["grip_width_target"] for entry in rows[digest]])
+            held = np.abs(signal[start:stop] - measured[start:stop]) * 1000 <= WIDTH_SWITCH_MM
+        hold[digest] = dict(commands=len(held), consistent_commands=int(held.sum()),
+                            premature_open_indices=[i for i, direction in changes
+                                                    if direction == "open" and start <= i < stop])
+        if "joint" in rows[digest][0]:
+            joint = np.concatenate([entry["joint"] for entry in rows[digest]])
+            for phase, selected in (("close", joint[close:start]), ("hold", joint[start:stop]),
+                                    ("open", joint[release:release + EXECUTE])):
+                phase_errors.setdefault(phase, []).append({"joint": selected})
     by_direction = {}
     hz = ATTRS["fps_target"]
     for direction in ("close", "open"):
@@ -208,10 +263,20 @@ def timing_summary(rows, events):
         matched = np.asarray([value for value in offsets if value is not None], dtype=float)
         by_direction[direction] = dict(reviewed=len(offsets), matched=len(matched),
                                        missed_in_tolerance=len(offsets) - len(matched),
+                                       median_signed_commands=float(np.median(matched)) if len(matched) else None,
+                                       mean_absolute_commands=float(np.abs(matched).mean()) if len(matched) else None,
                                        median_signed_ms=float(np.median(matched) * 1000 / hz) if len(matched) else None,
                                        mean_absolute_ms=float(np.abs(matched).mean() * 1000 / hz) if len(matched) else None)
-    return dict(tolerance_commands=EXECUTE, stable_commands=3, nominal_hz=hz,
-                by_direction=by_direction, per_episode=results)
+    commands = sum(x["commands"] for x in hold.values())
+    consistent = sum(x["consistent_commands"] for x in hold.values())
+    return dict(tolerance_commands=EXECUTE, stable_commands=GRIP_STABLE_STEPS, nominal_hz=hz,
+                grip_mode=mode, width_threshold_mm=WIDTH_SWITCH_MM if mode == "width_m" else None,
+                by_direction=by_direction, per_episode=results,
+                premature_release=dict(episodes=sum(bool(x["premature_open_indices"]) for x in hold.values()),
+                                       reviewed_episodes=len(hold)),
+                hold_consistency=dict(reviewed_commands=commands, consistent_commands=consistent,
+                                      rate=consistent / commands if commands else None, per_episode=hold),
+                phase_joint_errors={phase: joint_errors(values, "joint") for phase, values in phase_errors.items()})
 
 
 def replay(args):
@@ -220,8 +285,8 @@ def replay(args):
     events_path = getattr(args, "grip_events", None)
     events = None
     if events_path is not None:
-        if args.policy != "tree" or args.max_windows:
-            raise ValueError("Grip timing requires Tree and full consecutive R8 replay")
+        if args.policy not in ("tree", "bar") or args.max_windows:
+            raise ValueError("Grip timing requires BAR or Tree and full consecutive R8 replay")
         events = json.loads(events_path.read_text())
         if events["split_sha256"] != split_hash or events["partition"] != args.partition:
             raise ValueError("Reviewed grip events belong to a different split or partition")
@@ -257,6 +322,8 @@ def replay(args):
         record = dict(joint=joint_error, moving=joint_error[moving])
         if predictor.grip_mode == "width_m":
             record["grip"] = grip[:n] - target[:, 6]
+            if events is not None:
+                record.update(grip_width_prediction=grip[:n], grip_width_target=target[:, 6])
         else:
             start = sample["start"]
             record["grip"] = grip[:n]
@@ -274,7 +341,8 @@ def replay(args):
                 per_episode={digest: summarize(records, predictor.grip_mode) for digest, records in rows.items()})
     if events is not None:
         result["grip_events_sha256"] = sha256_file(events_path)
-        result["metrics"]["gripper_switch_timing"] = timing_summary(rows, events["episodes"])
+        result["metrics"]["gripper_switch_timing"] = timing_summary(
+            rows, events["episodes"], mode=predictor.grip_mode, hold_intervals=events.get("hold_intervals"))
     return result
 
 
@@ -293,7 +361,7 @@ def main():
     parser.add_argument("--stage", choices=("final_only", "joint"))
     parser.add_argument("--depth", type=int, choices=(8, 16, 24))
     parser.add_argument("--labels", type=Path)
-    parser.add_argument("--grip-events", type=Path, help="Reviewed grip onsets for full Tree replay")
+    parser.add_argument("--grip-events", type=Path, help="Reviewed grip onsets for full BAR or Tree replay")
     parser.add_argument("--motion-rad", type=float, default=0.01)
     parser.add_argument("--max-latency-s", type=float, default=30)
     parser.add_argument("--max-windows", type=int, default=0, help="Uniform subset for a smoke test")
@@ -301,8 +369,8 @@ def main():
     if (args.max_windows < 0 or not np.isfinite(args.motion_rad) or args.motion_rad <= 0
             or not np.isfinite(args.max_latency_s) or args.max_latency_s <= 0):
         parser.error("Positive motion and latency bounds are required, and max-windows must be nonnegative")
-    if args.grip_events and (args.policy != "tree" or args.max_windows):
-        parser.error("--grip-events requires a full Tree replay")
+    if args.grip_events and (args.policy not in ("bar", "tree") or args.max_windows):
+        parser.error("--grip-events requires a full BAR or Tree replay")
     if args.out.exists():
         raise FileExistsError(args.out)
     result = replay(args)
