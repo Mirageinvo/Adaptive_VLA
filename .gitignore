@@ -10,3 +10,7 @@ logs/
 
 # данные монтируются или качаются отдельно
 data/
+
+# локальные доступы к лабе — не публиковать
+calvin_hicora/NETBIRD_CONNECT.md
+.cursor/rules/netbird-lab-connect.mdc
