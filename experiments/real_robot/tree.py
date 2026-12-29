@@ -137,9 +137,10 @@ def validate_tree(model, processor, development, indices, config, labels, device
     metrics = {}
     for (depth, region), (absolute, squared, steps, bce, correct, labeled) in accumulated.items():
         metrics.setdefault(str(depth), {})[region] = dict(
-            joint_mae_rad=absolute / (6 * steps) if steps else None,
+            joint_mae_rad=float(absolute / (6 * steps)) if steps else None,
             joint_rmse_rad=float(np.sqrt(squared / (6 * steps))) if steps else None,
-            gripper_bce=bce / labeled if labeled else None, gripper_accuracy=correct / labeled if labeled else None,
+            gripper_bce=float(bce / labeled) if labeled else None,
+            gripper_accuracy=float(correct / labeled) if labeled else None,
             commands=int(steps), labeled_gripper_commands=int(labeled))
     return np.mean(objectives, axis=0), metrics
 

@@ -111,6 +111,7 @@ if [[ -n "$exclusions" ]]; then test -s "$exclusions"; fi
 if [[ "$section" == full ]]; then
     printf '%s waiting for selected BAR\n' "$(date -Is)"
     wait_file "$bar/train.json"
+    wait_file "$out/tree_integration_20000/joint.json"
     train_tree "$bar" "$out/tree_full" --schedule "$out/full_schedule.json" \
         --final-steps 48000 --warmup 1000 --joint-steps 24000
     replay_dir="$out/full_dev"
@@ -153,8 +154,9 @@ fi
 
 printf '%s waiting for BAR 5000 / 10000 / 20000\n' "$(date -Is)"
 
-wait_file "$out/bar_milestones/step_005000/capture.json"
-"$python" - "$out/bar_milestones/step_005000/capture.json" "$out/bar_5000_errors.json" <<'PY'
+if [[ ! -s "$out/bar_5000_errors.json" ]]; then
+    wait_file "$out/bar_milestones/step_005000/capture.json"
+    "$python" - "$out/bar_milestones/step_005000/capture.json" "$out/bar_5000_errors.json" <<'PY'
 import json
 from pathlib import Path
 import sys
@@ -163,10 +165,13 @@ path, out = map(Path, sys.argv[1:])
 capture = json.loads(path.read_text())
 atomic_json(out, capture["evaluation"])
 PY
+fi
 
-bar10="$out/bar_milestones/step_010000"
-seal "$bar10"
-replay_gpu "$out/bar_10000_offline.json" --policy bar --bar-run "$bar10"
+if [[ ! -s "$out/bar_10000_offline.json" ]]; then
+    bar10="$out/bar_milestones/step_010000"
+    seal "$bar10"
+    replay_gpu "$out/bar_10000_offline.json" --policy bar --bar-run "$bar10"
+fi
 
 bar20="$out/bar_milestones/step_020000"
 seal "$bar20"

@@ -180,7 +180,11 @@ class ResumeTests(unittest.TestCase):
             value = torch.tensor([float(rows[0]["start"]) / 10])
             heads = {8: net.readout8, 16: net.readout16, 24: net.readout}
             result = torch.stack([(heads[d](value).mean() * net.bar.weight * factor).square() for d in depths])
-            return result if phases is None else (result, {})
+            if phases is None:
+                return result
+            # Include the same NumPy totals as real validation in every resume path.
+            return result, {(d, "prefix"): np.array([3., 2., 4., 1., 2., 3.], dtype=np.float32)
+                            for d in depths}
 
         full, resumed = self.root / "full_tree", self.root / "resumed_tree"
         with patch("robomimic_bar_fitcheck.bar_model", side_effect=lambda *args: copy.deepcopy(base_bar)), \
@@ -252,6 +256,10 @@ class ResumeTests(unittest.TestCase):
             _, scores = tree.validate_tree(net, None, [row], [0], config, {"demo": [0, 0, 1, -1]},
                                            torch.device("cpu"), torch.float32, (24,), phases)
         prefix = scores["24"]["prefix"]
+        # JSON accepts np.float64, but weights_only loading rejects its pickle.
+        for metrics in scores["24"].values():
+            for value in metrics.values():
+                self.assertIn(type(value), (int, float, type(None)))
         self.assertEqual(prefix["commands"], 4)
         self.assertEqual(prefix["labeled_gripper_commands"], 2)
         self.assertAlmostEqual(prefix["joint_mae_rad"], 1)
