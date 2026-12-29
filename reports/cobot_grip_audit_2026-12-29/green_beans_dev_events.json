@@ -1,0 +1,148 @@
+{
+  "task": "pick_place_green_beans",
+  "split_sha256": "7b1775ee2f9afe8de18b86ad77168900e626e0dda5ee617707fc9f24fda14a02",
+  "partition": "dev",
+  "episodes": {
+    "7112226ec7e0383c161cb423b22675bfc1ec89c99f0d65ead068d12c715ac933": [
+      {
+        "action_index": 138,
+        "direction": "close",
+        "width_before_mm": 74.0,
+        "width_at_index_mm": 69.3
+      },
+      {
+        "action_index": 237,
+        "direction": "open",
+        "width_before_mm": 66.5,
+        "width_at_index_mm": 68.7
+      }
+    ],
+    "550e38b5415624fce88a9954384f1a374c119ec919deed53b2fdcf0feea347d1": [
+      {
+        "action_index": 128,
+        "direction": "close",
+        "width_before_mm": 77.2,
+        "width_at_index_mm": 74.3
+      },
+      {
+        "action_index": 212,
+        "direction": "open",
+        "width_before_mm": 66.9,
+        "width_at_index_mm": 70.2
+      }
+    ],
+    "55dfe02b18f72384a85127410097f494d91c3df47e174d1a297069bec68dc0ea": [
+      {
+        "action_index": 103,
+        "direction": "close",
+        "width_before_mm": 99.6,
+        "width_at_index_mm": 96.7
+      },
+      {
+        "action_index": 184,
+        "direction": "open",
+        "width_before_mm": 66.8,
+        "width_at_index_mm": 70.3
+      }
+    ],
+    "76aa685d9109c1f0ecb2f7df74c904379c586527a9ca0b8d63768f221d282239": [
+      {
+        "action_index": 169,
+        "direction": "close",
+        "width_before_mm": 86.6,
+        "width_at_index_mm": 83.7
+      },
+      {
+        "action_index": 316,
+        "direction": "open",
+        "width_before_mm": 67.05,
+        "width_at_index_mm": 69.8
+      }
+    ],
+    "4f1f9b4e88a4a5a53eb03131aea9128734bd4d4a143703f8fd3b2c58541f983b": [
+      {
+        "action_index": 115,
+        "direction": "close",
+        "width_before_mm": 99.5,
+        "width_at_index_mm": 95.0
+      },
+      {
+        "action_index": 276,
+        "direction": "open",
+        "width_before_mm": 66.7,
+        "width_at_index_mm": 68.8
+      }
+    ],
+    "c7350a743e3a5badc47c8a3f9be61f9748855b4e145882db4b1934b136a3fd4b": [
+      {
+        "action_index": 79,
+        "direction": "close",
+        "width_before_mm": 99.5,
+        "width_at_index_mm": 96.2
+      },
+      {
+        "action_index": 207,
+        "direction": "open",
+        "width_before_mm": 62.0,
+        "width_at_index_mm": 65.8
+      }
+    ],
+    "569896c4089e849a9bc7667dd004a7d3ad864f43c97f45363a6c44526f47ba75": [
+      {
+        "action_index": 118,
+        "direction": "close",
+        "width_before_mm": 99.5,
+        "width_at_index_mm": 96.7
+      },
+      {
+        "action_index": 261,
+        "direction": "open",
+        "width_before_mm": 65.6,
+        "width_at_index_mm": 71.5
+      }
+    ],
+    "96b3706fbf3ec8f77f5e6e2d2004f899f92bf25b1d8adcb66c4675fc99f93bcb": [
+      {
+        "action_index": 91,
+        "direction": "close",
+        "width_before_mm": 94.7,
+        "width_at_index_mm": 91.4
+      },
+      {
+        "action_index": 199,
+        "direction": "open",
+        "width_before_mm": 66.8,
+        "width_at_index_mm": 68.8
+      }
+    ],
+    "26cc01963cccd319fbc7d4859594cac6671b4d1e2c30ccad64a669b0f339a37c": [
+      {
+        "action_index": 226,
+        "direction": "close",
+        "width_before_mm": 70.2,
+        "width_at_index_mm": 68.1
+      },
+      {
+        "action_index": 304,
+        "direction": "open",
+        "width_before_mm": 67.1,
+        "width_at_index_mm": 70.9
+      }
+    ],
+    "7e138f8c3ecd922555d087b1cb81f463e1a63b1d8b776bba4f7791fc50319b9d": [
+      {
+        "action_index": 121,
+        "direction": "close",
+        "width_before_mm": 84.6,
+        "width_at_index_mm": 80.9
+      },
+      {
+        "action_index": 278,
+        "direction": "open",
+        "width_before_mm": 67.1,
+        "width_at_index_mm": 70.2
+      }
+    ]
+  },
+  "event_definition": "First sustained 2 mm measured width change in the visually checked transition, sustained for at least three commands. Index t refers to action[t]."
+}

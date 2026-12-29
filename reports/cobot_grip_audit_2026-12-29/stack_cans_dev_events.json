@@ -1,0 +1,120 @@
+{
+  "task": "stack_cans",
+  "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+  "partition": "dev",
+  "episodes": {
+    "042cd6ba507261ea54a376f1b5994d1d2fdfc190738e6f1b29a41ed5d01b3e79": [
+      {
+        "action_index": 279,
+        "direction": "close",
+        "width_before_mm": 99.6,
+        "width_at_index_mm": 95.4
+      },
+      {
+        "action_index": 476,
+        "direction": "open",
+        "width_before_mm": 66.5,
+        "width_at_index_mm": 69.2
+      }
+    ],
+    "eff80c81bc66a032be896d9389e63053d65ce43d78849efe782e9ac6b3b684f5": [
+      {
+        "action_index": 307,
+        "direction": "close",
+        "width_before_mm": 99.6,
+        "width_at_index_mm": 96.0
+      },
+      {
+        "action_index": 554,
+        "direction": "open",
+        "width_before_mm": 65.6,
+        "width_at_index_mm": 69.0
+      }
+    ],
+    "e538f6a48e5980d414563ade172ff55ef659a5c3089c2e9704c8f7318f154864": [
+      {
+        "action_index": 201,
+        "direction": "close",
+        "width_before_mm": 94.1,
+        "width_at_index_mm": 90.5
+      },
+      {
+        "action_index": 443,
+        "direction": "open",
+        "width_before_mm": 66.8,
+        "width_at_index_mm": 69.3
+      }
+    ],
+    "576da7b322f7c4ecf1897f4e97929ff61697d53b49caaaa10bd13ab69f634d0d": [
+      {
+        "action_index": 264,
+        "direction": "close",
+        "width_before_mm": 99.6,
+        "width_at_index_mm": 97.5
+      },
+      {
+        "action_index": 480,
+        "direction": "open",
+        "width_before_mm": 66.0,
+        "width_at_index_mm": 68.6
+      }
+    ],
+    "ab7f431002ae20abf23851c96ce65ae4f658f357a0c6b5d2eadc47f6d30a7e0e": [
+      {
+        "action_index": 245,
+        "direction": "close",
+        "width_before_mm": 99.5,
+        "width_at_index_mm": 97.4
+      },
+      {
+        "action_index": 457,
+        "direction": "open",
+        "width_before_mm": 66.1,
+        "width_at_index_mm": 68.7
+      }
+    ],
+    "d3b94ce552d0b6394d855b5dfdda85ff9a397193738644f27709f81f00d1245e": [
+      {
+        "action_index": 288,
+        "direction": "close",
+        "width_before_mm": 89.5,
+        "width_at_index_mm": 86.4
+      },
+      {
+        "action_index": 564,
+        "direction": "open",
+        "width_before_mm": 66.3,
+        "width_at_index_mm": 69.7
+      }
+    ],
+    "78b763ea21cd58128424d91d9c11f1dddbee12d57ef986523b2fa3171aca2e80": [
+      {
+        "action_index": 202,
+        "direction": "close",
+        "width_before_mm": 89.6,
+        "width_at_index_mm": 86.8
+      },
+      {
+        "action_index": 424,
+        "direction": "open",
+        "width_before_mm": 66.2,
+        "width_at_index_mm": 68.3
+      }
+    ],
+    "171845e73a073bb124b01fdad9c58b25bb657a238b1532f4bbe335dea718b3c5": [
+      {
+        "action_index": 260,
+        "direction": "close",
+        "width_before_mm": 95.1,
+        "width_at_index_mm": 91.8
+      },
+      {
+        "action_index": 428,
+        "direction": "open",
+        "width_before_mm": 65.9,
+        "width_at_index_mm": 68.8
+      }
+    ]
+  },
+  "event_definition": "First sustained 2 mm measured width change in the visually checked transition, sustained for at least three commands. Index t refers to action[t]."
+}

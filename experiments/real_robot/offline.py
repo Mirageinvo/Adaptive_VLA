@@ -11,7 +11,7 @@ import numpy as np
 import torch
 
 from .bar import bar_plan
-from .data import EXECUTE, HORIZON, SCHEMA, TASKS, Windows, sha256_file, write_new_json
+from .data import ATTRS, EXECUTE, HORIZON, SCHEMA, TASKS, Windows, sha256_file, write_new_json
 from .observe import Observation, ObservationRunner, Plan
 from .policy import checked_affine, decode_tree, make_tree
 from .tree import model_inputs
@@ -165,8 +165,68 @@ def summarize(records, grip_mode):
     return metrics
 
 
+def grip_switch_timing(probability, events):
+    """Match reviewed onsets to sustained switches in the concatenated R8 plans."""
+    opening = np.asarray(probability) >= .5
+    stable_steps = 3
+    changes = [(i, "open" if opening[i] else "close")
+               for i in np.flatnonzero(opening[1:] != opening[:-1]) + 1
+               if stable_steps <= i <= len(opening) - stable_steps
+               and np.all(opening[i - stable_steps:i] != opening[i])
+               and np.all(opening[i:i + stable_steps] == opening[i])]
+    observed = []
+    previous = -1
+    for event in events:
+        index, direction = event["action_index"], event["direction"]
+        if type(index) is not int or not previous < index < len(opening) or direction not in ("open", "close"):
+            raise ValueError("Grip events need distinct ordered action indices and open/close directions")
+        previous = index
+        candidates = [(i, kind) for i, kind in changes if kind == direction and abs(i - index) <= EXECUTE]
+        if candidates:
+            candidate = min(candidates, key=lambda item: (abs(item[0] - index), item[0]))
+            changes.remove(candidate)
+            predicted = int(candidate[0])
+        else:
+            predicted = None
+        observed.append(dict(event, predicted_action_index=predicted,
+                             offset_commands=predicted - index if predicted is not None else None))
+    return observed
+
+
+def timing_summary(rows, events):
+    results = {}
+    for digest, reference in events.items():
+        if digest not in rows or not reference:
+            raise ValueError("Grip events must identify nonempty annotations in the selected partition")
+        probability = np.concatenate([entry["grip"] for entry in rows[digest]])
+        results[digest] = grip_switch_timing(probability, reference)
+    by_direction = {}
+    hz = ATTRS["fps_target"]
+    for direction in ("close", "open"):
+        offsets = [entry["offset_commands"] for episode in results.values() for entry in episode
+                   if entry["direction"] == direction]
+        matched = np.asarray([value for value in offsets if value is not None], dtype=float)
+        by_direction[direction] = dict(reviewed=len(offsets), matched=len(matched),
+                                       missed_in_tolerance=len(offsets) - len(matched),
+                                       median_signed_ms=float(np.median(matched) * 1000 / hz) if len(matched) else None,
+                                       mean_absolute_ms=float(np.abs(matched).mean() * 1000 / hz) if len(matched) else None)
+    return dict(tolerance_commands=EXECUTE, stable_commands=3, nominal_hz=hz,
+                by_direction=by_direction, per_episode=results)
+
+
 def replay(args):
     split = json.loads(args.split.read_text())
+    split_hash = sha256_file(args.split)
+    events_path = getattr(args, "grip_events", None)
+    events = None
+    if events_path is not None:
+        if args.policy != "tree" or args.max_windows:
+            raise ValueError("Grip timing requires Tree and full consecutive R8 replay")
+        events = json.loads(events_path.read_text())
+        if events["split_sha256"] != split_hash or events["partition"] != args.partition:
+            raise ValueError("Reviewed grip events belong to a different split or partition")
+        if not events["episodes"]:
+            raise ValueError("Grip timing requires at least one reviewed event")
     dataset = Windows(args.root, split, args.partition, stride=EXECUTE)
     predictor = ReplayPolicy(args, split)
     runner = ObservationRunner(predictor, session_id="offline_replay", task=split["task"],
@@ -203,15 +263,19 @@ def replay(args):
             record["intent"] = np.asarray(labels[digest][start:start + n]) if args.labels else np.zeros(n)
         rows.setdefault(digest, []).append(record)
     all_rows = [entry for episode in rows.values() for entry in episode]
-    return dict(status="completed", scope="offline_observations_only", task=split["task"],
+    result = dict(status="completed", scope="offline_observations_only", task=split["task"],
                 partition=args.partition, windows=len(indices), policy=args.policy,
                 checkpoint_id=predictor.digest, horizon=HORIZON, execute=EXECUTE,
-                split_sha256=sha256_file(args.split), grip_mode=predictor.grip_mode,
+                split_sha256=split_hash, grip_mode=predictor.grip_mode,
                 motion_rad_per_command=args.motion_rad, paths_verified=predictor.manifest,
                 labels_sha256=sha256_file(args.labels) if args.labels else None,
                 latency_ms=dict(p50=float(np.median(latency)), p95=float(np.percentile(latency, 95))),
                 metrics=summarize(all_rows, predictor.grip_mode),
                 per_episode={digest: summarize(records, predictor.grip_mode) for digest, records in rows.items()})
+    if events is not None:
+        result["grip_events_sha256"] = sha256_file(events_path)
+        result["metrics"]["gripper_switch_timing"] = timing_summary(rows, events["episodes"])
+    return result
 
 
 def main():
@@ -229,6 +293,7 @@ def main():
     parser.add_argument("--stage", choices=("final_only", "joint"))
     parser.add_argument("--depth", type=int, choices=(8, 16, 24))
     parser.add_argument("--labels", type=Path)
+    parser.add_argument("--grip-events", type=Path, help="Reviewed grip onsets for full Tree replay")
     parser.add_argument("--motion-rad", type=float, default=0.01)
     parser.add_argument("--max-latency-s", type=float, default=30)
     parser.add_argument("--max-windows", type=int, default=0, help="Uniform subset for a smoke test")
@@ -236,6 +301,8 @@ def main():
     if (args.max_windows < 0 or not np.isfinite(args.motion_rad) or args.motion_rad <= 0
             or not np.isfinite(args.max_latency_s) or args.max_latency_s <= 0):
         parser.error("Positive motion and latency bounds are required, and max-windows must be nonnegative")
+    if args.grip_events and (args.policy != "tree" or args.max_windows):
+        parser.error("--grip-events requires a full Tree replay")
     if args.out.exists():
         raise FileExistsError(args.out)
     result = replay(args)

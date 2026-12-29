@@ -1,0 +1,1672 @@
+{
+  "green_beans": {
+    "task": "pick_place_green_beans",
+    "split_sha256": "7b1775ee2f9afe8de18b86ad77168900e626e0dda5ee617707fc9f24fda14a02",
+    "original_labels_sha256": "e3df9546c5f31940da9d29987fe80f319b0259297849866fe80a95620d313055",
+    "overview_count": 33,
+    "closeup_count": 23,
+    "original_flagged_count": 16,
+    "dev_episodes": 10,
+    "dev_events": 20,
+    "checked_turns": 61,
+    "reviewed_episodes": {
+      "episode_56.hdf5": {
+        "episode_sha256": "721926f3d3d5fec664e44f7c7450dd1a966b5e364463bc2da294aca8735df250",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 139,
+            "direction": "close",
+            "width_before_mm": 84.1,
+            "width_at_index_mm": 79.1
+          },
+          {
+            "action_index": 276,
+            "direction": "open",
+            "width_before_mm": 66.7,
+            "width_at_index_mm": 72.3
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 139,
+            "stop": 145,
+            "label": -1
+          },
+          {
+            "start": 276,
+            "stop": 284,
+            "label": 1
+          }
+        ]
+      },
+      "episode_50.hdf5": {
+        "episode_sha256": "b6cf29d7a2c6fad00029974bc859b6073d66f086d3484742dce5cb61e3fe527d",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 132,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 95.5
+          },
+          {
+            "action_index": 266,
+            "direction": "open",
+            "width_before_mm": 66.7,
+            "width_at_index_mm": 68.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 132,
+            "stop": 140,
+            "label": -1
+          },
+          {
+            "start": 266,
+            "stop": 273,
+            "label": 1
+          }
+        ]
+      },
+      "episode_141.hdf5": {
+        "episode_sha256": "de20ca6c556d8b06e5b752fe5996648ba5978f371eb2503b90e158251102ae39",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 105,
+            "direction": "close",
+            "width_before_mm": 97.4,
+            "width_at_index_mm": 94.5
+          },
+          {
+            "action_index": 253,
+            "direction": "open",
+            "width_before_mm": 66.7,
+            "width_at_index_mm": 70.4
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 105,
+            "stop": 113,
+            "label": -1
+          },
+          {
+            "start": 253,
+            "stop": 261,
+            "label": 1
+          }
+        ]
+      },
+      "episode_40.hdf5": {
+        "episode_sha256": "5a39c6edf4806fdd19928e3cd29470db5046561c0d3af450dbf9769484256855",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [],
+        "applied_intervals": []
+      },
+      "episode_162.hdf5": {
+        "episode_sha256": "b0f7597b0c58cd5227922499609cf44e8930bd75817699bc8ad38025653e073e",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 115,
+            "direction": "close",
+            "width_before_mm": 97.3,
+            "width_at_index_mm": 94.7
+          },
+          {
+            "action_index": 241,
+            "direction": "open",
+            "width_before_mm": 66.4,
+            "width_at_index_mm": 72.4
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 115,
+            "stop": 123,
+            "label": -1
+          },
+          {
+            "start": 241,
+            "stop": 249,
+            "label": 1
+          }
+        ]
+      },
+      "episode_64.hdf5": {
+        "episode_sha256": "19654b10685186d9ac80d62654f06aab86b196ecd6537df09ec7f4b261ec8709",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 286,
+            "direction": "close",
+            "width_before_mm": 76.1,
+            "width_at_index_mm": 71.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 286,
+            "stop": 294,
+            "label": -1
+          }
+        ]
+      },
+      "episode_15.hdf5": {
+        "episode_sha256": "77f247de58140844453ff401fe4e71af1e78c56d559342f3a067cbd9fe780114",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 89,
+            "direction": "close",
+            "width_before_mm": 87.6,
+            "width_at_index_mm": 84.0
+          },
+          {
+            "action_index": 179,
+            "direction": "open",
+            "width_before_mm": 66.8,
+            "width_at_index_mm": 69.3
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 89,
+            "stop": 97,
+            "label": -1
+          },
+          {
+            "start": 179,
+            "stop": 187,
+            "label": 1
+          }
+        ]
+      },
+      "episode_104.hdf5": {
+        "episode_sha256": "63452db9bbbfaeb072481d65647d462cbb789f7b62a54ca4227be9c4944387b0",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 243,
+            "direction": "close",
+            "width_before_mm": 69.5,
+            "width_at_index_mm": 67.5
+          },
+          {
+            "action_index": 410,
+            "direction": "open",
+            "width_before_mm": 67.4,
+            "width_at_index_mm": 69.9
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 243,
+            "stop": 251,
+            "label": -1
+          },
+          {
+            "start": 410,
+            "stop": 418,
+            "label": 1
+          }
+        ]
+      },
+      "episode_36.hdf5": {
+        "episode_sha256": "178bcb2bae75e729d43a0caae143ee246229ba7102f2e3d412770e10af40e306",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 184,
+            "direction": "close",
+            "width_before_mm": 82.9,
+            "width_at_index_mm": 79.8
+          },
+          {
+            "action_index": 376,
+            "direction": "open",
+            "width_before_mm": 66.7,
+            "width_at_index_mm": 70.1
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 184,
+            "stop": 192,
+            "label": -1
+          },
+          {
+            "start": 376,
+            "stop": 384,
+            "label": 1
+          }
+        ]
+      },
+      "episode_25.hdf5": {
+        "episode_sha256": "b84aaeb87a0de0d2efd84bdbfcb3140bf319d608d6a7b677038812305b5657c5",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 106,
+            "direction": "close",
+            "width_before_mm": 93.7,
+            "width_at_index_mm": 91.2
+          },
+          {
+            "action_index": 241,
+            "direction": "open",
+            "width_before_mm": 66.7,
+            "width_at_index_mm": 70.2
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 106,
+            "stop": 114,
+            "label": -1
+          },
+          {
+            "start": 241,
+            "stop": 249,
+            "label": 1
+          }
+        ]
+      },
+      "episode_133.hdf5": {
+        "episode_sha256": "e8c540e0602c53b69dae9beb9c6e8162d7c5629d8a91926dee6cd07804d1834c",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 183,
+            "direction": "close",
+            "width_before_mm": 93.3,
+            "width_at_index_mm": 91.2
+          },
+          {
+            "action_index": 271,
+            "direction": "open",
+            "width_before_mm": 65.7,
+            "width_at_index_mm": 70.1
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 183,
+            "stop": 191,
+            "label": -1
+          },
+          {
+            "start": 271,
+            "stop": 279,
+            "label": 1
+          }
+        ]
+      },
+      "episode_190.hdf5": {
+        "episode_sha256": "89ccb69398f854683113ed7b67857a332ab2775edf15ab8c0cb5bc3507634a6e",
+        "partition": "train",
+        "original_reason": "ambiguous_multiple_holds",
+        "accepted_events": [
+          {
+            "action_index": 111,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 93.2
+          },
+          {
+            "action_index": 228,
+            "direction": "open",
+            "width_before_mm": 66.4,
+            "width_at_index_mm": 68.4
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 111,
+            "stop": 119,
+            "label": -1
+          },
+          {
+            "start": 228,
+            "stop": 236,
+            "label": 1
+          }
+        ]
+      },
+      "episode_58.hdf5": {
+        "episode_sha256": "2177e67d174cdb3fa9c29df746c7aa547c852061b931ec463a8c1fe100dcc9a8",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 134,
+            "direction": "close",
+            "width_before_mm": 91.0,
+            "width_at_index_mm": 88.4
+          },
+          {
+            "action_index": 254,
+            "direction": "open",
+            "width_before_mm": 67.0,
+            "width_at_index_mm": 69.4
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 134,
+            "stop": 142,
+            "label": -1
+          },
+          {
+            "start": 254,
+            "stop": 262,
+            "label": 1
+          }
+        ]
+      },
+      "episode_84.hdf5": {
+        "episode_sha256": "9b771d0dd970f54248bfa06ce2fec538a12ed46d7581e93a797031ecaaa72708",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 125,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 95.2
+          },
+          {
+            "action_index": 252,
+            "direction": "open",
+            "width_before_mm": 66.9,
+            "width_at_index_mm": 69.5
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 125,
+            "stop": 133,
+            "label": -1
+          },
+          {
+            "start": 252,
+            "stop": 260,
+            "label": 1
+          }
+        ]
+      },
+      "episode_21.hdf5": {
+        "episode_sha256": "a4c3f7f66c1b7d3a2e4a30dc74e6f16a6068ef7f88f124acbab65a3d6a85daa9",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 132,
+            "direction": "close",
+            "width_before_mm": 82.0,
+            "width_at_index_mm": 79.4
+          },
+          {
+            "action_index": 236,
+            "direction": "open",
+            "width_before_mm": 66.9,
+            "width_at_index_mm": 69.1
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 132,
+            "stop": 140,
+            "label": -1
+          },
+          {
+            "start": 236,
+            "stop": 244,
+            "label": 1
+          }
+        ]
+      },
+      "episode_124.hdf5": {
+        "episode_sha256": "b1a7183986fdba84611ab752446a20cf81692a2ffecae41f6713795c6671792b",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 211,
+            "direction": "close",
+            "width_before_mm": 77.5,
+            "width_at_index_mm": 75.0
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 211,
+            "stop": 219,
+            "label": -1
+          }
+        ]
+      },
+      "episode_87.hdf5": {
+        "episode_sha256": "2f3ff0804f6dc306d5927b3afe424734dcedbd30a0d97169515e3605e5005df2",
+        "partition": "train",
+        "original_reason": "ambiguous_multiple_holds",
+        "accepted_events": [
+          {
+            "action_index": 104,
+            "direction": "close",
+            "width_before_mm": 94.9,
+            "width_at_index_mm": 90.0
+          },
+          {
+            "action_index": 223,
+            "direction": "open",
+            "width_before_mm": 66.8,
+            "width_at_index_mm": 69.2
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 104,
+            "stop": 112,
+            "label": -1
+          },
+          {
+            "start": 223,
+            "stop": 231,
+            "label": 1
+          }
+        ]
+      },
+      "episode_100.hdf5": {
+        "episode_sha256": "3f8174b8f1445b4ad1076bd9813326f06b4428891e1a1fe0854915125556897d",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 112,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 97.1
+          },
+          {
+            "action_index": 237,
+            "direction": "open",
+            "width_before_mm": 66.3,
+            "width_at_index_mm": 70.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 112,
+            "stop": 119,
+            "label": -1
+          },
+          {
+            "start": 237,
+            "stop": 245,
+            "label": 1
+          }
+        ]
+      },
+      "episode_116.hdf5": {
+        "episode_sha256": "90ffb85ac61a4b1fb365a81ea194d187c0acc72b409b0d7264607eed14226ef0",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 159,
+            "direction": "close",
+            "width_before_mm": 78.7,
+            "width_at_index_mm": 75.1
+          },
+          {
+            "action_index": 364,
+            "direction": "open",
+            "width_before_mm": 66.7,
+            "width_at_index_mm": 70.0
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 159,
+            "stop": 167,
+            "label": -1
+          },
+          {
+            "start": 364,
+            "stop": 372,
+            "label": 1
+          }
+        ]
+      },
+      "episode_89.hdf5": {
+        "episode_sha256": "a1f96c5aa2a12d979da7803232c1a3ecbfbb3257368c9dc48dc803a176bde3ff",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 121,
+            "direction": "close",
+            "width_before_mm": 96.3,
+            "width_at_index_mm": 93.8
+          },
+          {
+            "action_index": 273,
+            "direction": "open",
+            "width_before_mm": 66.6,
+            "width_at_index_mm": 70.5
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 121,
+            "stop": 129,
+            "label": -1
+          },
+          {
+            "start": 273,
+            "stop": 281,
+            "label": 1
+          }
+        ]
+      },
+      "episode_32.hdf5": {
+        "episode_sha256": "678919937d8ea1a257af03533a3411b69249bb7820905e396c942719a33f4077",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 145,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 96.9
+          },
+          {
+            "action_index": 311,
+            "direction": "open",
+            "width_before_mm": 66.8,
+            "width_at_index_mm": 69.1
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 145,
+            "stop": 153,
+            "label": -1
+          },
+          {
+            "start": 311,
+            "stop": 319,
+            "label": 1
+          }
+        ]
+      },
+      "episode_39.hdf5": {
+        "episode_sha256": "cc97d97a09661b3106a06f658ad7070469ab448b0b6b56da27f4e2cfd44708e1",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 134,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 96.4
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 134,
+            "stop": 142,
+            "label": -1
+          }
+        ]
+      },
+      "episode_61.hdf5": {
+        "episode_sha256": "27a5c9ee46e1e72839a14c6b49047a4cf243928a12983fdc72f0714cfbd14475",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 110,
+            "direction": "close",
+            "width_before_mm": 91.0,
+            "width_at_index_mm": 87.3
+          },
+          {
+            "action_index": 225,
+            "direction": "open",
+            "width_before_mm": 66.8,
+            "width_at_index_mm": 68.9
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 110,
+            "stop": 116,
+            "label": -1
+          },
+          {
+            "start": 225,
+            "stop": 233,
+            "label": 1
+          }
+        ]
+      },
+      "episode_24.hdf5": {
+        "episode_sha256": "7112226ec7e0383c161cb423b22675bfc1ec89c99f0d65ead068d12c715ac933",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 138,
+            "direction": "close",
+            "width_before_mm": 74.0,
+            "width_at_index_mm": 69.3
+          },
+          {
+            "action_index": 237,
+            "direction": "open",
+            "width_before_mm": 66.5,
+            "width_at_index_mm": 68.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 138,
+            "stop": 142,
+            "label": -1
+          },
+          {
+            "start": 237,
+            "stop": 240,
+            "label": 1
+          }
+        ]
+      },
+      "episode_22.hdf5": {
+        "episode_sha256": "550e38b5415624fce88a9954384f1a374c119ec919deed53b2fdcf0feea347d1",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 128,
+            "direction": "close",
+            "width_before_mm": 77.2,
+            "width_at_index_mm": 74.3
+          },
+          {
+            "action_index": 212,
+            "direction": "open",
+            "width_before_mm": 66.9,
+            "width_at_index_mm": 70.2
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 128,
+            "stop": 133,
+            "label": -1
+          },
+          {
+            "start": 212,
+            "stop": 219,
+            "label": 1
+          }
+        ]
+      },
+      "episode_132.hdf5": {
+        "episode_sha256": "55dfe02b18f72384a85127410097f494d91c3df47e174d1a297069bec68dc0ea",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 103,
+            "direction": "close",
+            "width_before_mm": 99.6,
+            "width_at_index_mm": 96.7
+          },
+          {
+            "action_index": 184,
+            "direction": "open",
+            "width_before_mm": 66.8,
+            "width_at_index_mm": 70.3
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 103,
+            "stop": 111,
+            "label": -1
+          },
+          {
+            "start": 184,
+            "stop": 192,
+            "label": 1
+          }
+        ]
+      },
+      "episode_13.hdf5": {
+        "episode_sha256": "76aa685d9109c1f0ecb2f7df74c904379c586527a9ca0b8d63768f221d282239",
+        "partition": "dev",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 169,
+            "direction": "close",
+            "width_before_mm": 86.6,
+            "width_at_index_mm": 83.7
+          },
+          {
+            "action_index": 316,
+            "direction": "open",
+            "width_before_mm": 67.05,
+            "width_at_index_mm": 69.8
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 169,
+            "stop": 177,
+            "label": -1
+          },
+          {
+            "start": 316,
+            "stop": 324,
+            "label": 1
+          }
+        ]
+      },
+      "episode_192.hdf5": {
+        "episode_sha256": "4f1f9b4e88a4a5a53eb03131aea9128734bd4d4a143703f8fd3b2c58541f983b",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 115,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 95.0
+          },
+          {
+            "action_index": 276,
+            "direction": "open",
+            "width_before_mm": 66.7,
+            "width_at_index_mm": 68.8
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 115,
+            "stop": 123,
+            "label": -1
+          },
+          {
+            "start": 276,
+            "stop": 284,
+            "label": 1
+          }
+        ]
+      },
+      "episode_53.hdf5": {
+        "episode_sha256": "c7350a743e3a5badc47c8a3f9be61f9748855b4e145882db4b1934b136a3fd4b",
+        "partition": "dev",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 79,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 96.2
+          },
+          {
+            "action_index": 207,
+            "direction": "open",
+            "width_before_mm": 62.0,
+            "width_at_index_mm": 65.8
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 79,
+            "stop": 87,
+            "label": -1
+          },
+          {
+            "start": 207,
+            "stop": 215,
+            "label": 1
+          }
+        ]
+      },
+      "episode_179.hdf5": {
+        "episode_sha256": "569896c4089e849a9bc7667dd004a7d3ad864f43c97f45363a6c44526f47ba75",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 118,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 96.7
+          },
+          {
+            "action_index": 261,
+            "direction": "open",
+            "width_before_mm": 65.6,
+            "width_at_index_mm": 71.5
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 118,
+            "stop": 125,
+            "label": -1
+          },
+          {
+            "start": 261,
+            "stop": 269,
+            "label": 1
+          }
+        ]
+      },
+      "episode_3.hdf5": {
+        "episode_sha256": "96b3706fbf3ec8f77f5e6e2d2004f899f92bf25b1d8adcb66c4675fc99f93bcb",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 91,
+            "direction": "close",
+            "width_before_mm": 94.7,
+            "width_at_index_mm": 91.4
+          },
+          {
+            "action_index": 199,
+            "direction": "open",
+            "width_before_mm": 66.8,
+            "width_at_index_mm": 68.8
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 91,
+            "stop": 98,
+            "label": -1
+          },
+          {
+            "start": 199,
+            "stop": 203,
+            "label": 1
+          }
+        ]
+      },
+      "episode_67.hdf5": {
+        "episode_sha256": "26cc01963cccd319fbc7d4859594cac6671b4d1e2c30ccad64a669b0f339a37c",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 226,
+            "direction": "close",
+            "width_before_mm": 70.2,
+            "width_at_index_mm": 68.1
+          },
+          {
+            "action_index": 304,
+            "direction": "open",
+            "width_before_mm": 67.1,
+            "width_at_index_mm": 70.9
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 226,
+            "stop": 229,
+            "label": -1
+          },
+          {
+            "start": 304,
+            "stop": 312,
+            "label": 1
+          }
+        ]
+      },
+      "episode_55.hdf5": {
+        "episode_sha256": "7e138f8c3ecd922555d087b1cb81f463e1a63b1d8b776bba4f7791fc50319b9d",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 121,
+            "direction": "close",
+            "width_before_mm": 84.6,
+            "width_at_index_mm": 80.9
+          },
+          {
+            "action_index": 278,
+            "direction": "open",
+            "width_before_mm": 67.1,
+            "width_at_index_mm": 70.2
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 121,
+            "stop": 128,
+            "label": -1
+          },
+          {
+            "start": 278,
+            "stop": 284,
+            "label": 1
+          }
+        ]
+      }
+    },
+    "review_intervals_sha256": "66884769c5a9651ce45d4eb2f752ed27d59459fe249834d8d97eb50ca8bc9517",
+    "dev_events_sha256": "7f7fcfcd05db9b185de2496377188cbfe927c7062ba4c410e99f7680947f04d5",
+    "reviewed_labels_sha256": "1c40b69db6ead0ba2c4c008635d09da0706842d23d76e0030801b5ab33f56ff5",
+    "reviewed_labels_cluster": "aicenter1",
+    "reviewed_labels_dir": "reports/cobot_square_18k_2026-12-29/green_grip_reviewed",
+    "added_commands": {
+      "train": 322,
+      "dev": 133
+    }
+  },
+  "stack_cans": {
+    "task": "stack_cans",
+    "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+    "original_labels_sha256": "e06d0df009643b41c2c39df91635d1a24fd99d383ff509d47cbe70391f575fec",
+    "overview_count": 22,
+    "closeup_count": 12,
+    "original_flagged_count": 4,
+    "dev_episodes": 8,
+    "dev_events": 16,
+    "checked_turns": 42,
+    "reviewed_episodes": {
+      "episode_23.hdf5": {
+        "episode_sha256": "22e1e7322a4ca2093a088c589f6f728dbf1dff031634dd8dec9ae525a2a0c464",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 300,
+            "direction": "close",
+            "width_before_mm": 99.6,
+            "width_at_index_mm": 97.4
+          },
+          {
+            "action_index": 612,
+            "direction": "open",
+            "width_before_mm": 66.0,
+            "width_at_index_mm": 68.8
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 300,
+            "stop": 308,
+            "label": -1
+          },
+          {
+            "start": 612,
+            "stop": 620,
+            "label": 1
+          }
+        ]
+      },
+      "episode_50.hdf5": {
+        "episode_sha256": "a6b9942419629f5c388ef737b9f6ce12ae935d60383380483ae798e481803106",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 228,
+            "direction": "close",
+            "width_before_mm": 90.7,
+            "width_at_index_mm": 87.6
+          },
+          {
+            "action_index": 383,
+            "direction": "open",
+            "width_before_mm": 66.4,
+            "width_at_index_mm": 69.5
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 228,
+            "stop": 236,
+            "label": -1
+          },
+          {
+            "start": 383,
+            "stop": 391,
+            "label": 1
+          }
+        ]
+      },
+      "episode_15.hdf5": {
+        "episode_sha256": "27b52ef4ec2bd7fb9ff277380c82acb4c0469df261e2c34440a0ebda48efde60",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 213,
+            "direction": "close",
+            "width_before_mm": 89.1,
+            "width_at_index_mm": 86.5
+          },
+          {
+            "action_index": 429,
+            "direction": "open",
+            "width_before_mm": 66.3,
+            "width_at_index_mm": 68.3
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 213,
+            "stop": 221,
+            "label": -1
+          },
+          {
+            "start": 429,
+            "stop": 436,
+            "label": 1
+          }
+        ]
+      },
+      "episode_4.hdf5": {
+        "episode_sha256": "d52c5c164601b865e74fbe0deaa1732c56f612b6f292a51d2365bb0c04ca68e8",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 225,
+            "direction": "close",
+            "width_before_mm": 76.8,
+            "width_at_index_mm": 73.8
+          },
+          {
+            "action_index": 436,
+            "direction": "open",
+            "width_before_mm": 66.2,
+            "width_at_index_mm": 68.6
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 225,
+            "stop": 233,
+            "label": -1
+          },
+          {
+            "start": 436,
+            "stop": 444,
+            "label": 1
+          }
+        ]
+      },
+      "episode_74.hdf5": {
+        "episode_sha256": "75f316309936afa09371e305ead5b69edbd4095548f040ab6554d00bbe398256",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 265,
+            "direction": "close",
+            "width_before_mm": 95.3,
+            "width_at_index_mm": 92.7
+          },
+          {
+            "action_index": 469,
+            "direction": "open",
+            "width_before_mm": 66.0,
+            "width_at_index_mm": 68.8
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 265,
+            "stop": 273,
+            "label": -1
+          },
+          {
+            "start": 469,
+            "stop": 474,
+            "label": 1
+          }
+        ]
+      },
+      "episode_17.hdf5": {
+        "episode_sha256": "3468767beceaff67d8147927b41872a636eec94fd72eefc2d7b36f083e78deb2",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 220,
+            "direction": "close",
+            "width_before_mm": 91.5,
+            "width_at_index_mm": 88.6
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 220,
+            "stop": 228,
+            "label": -1
+          }
+        ]
+      },
+      "episode_55.hdf5": {
+        "episode_sha256": "2fccd230b188490ed2cba7060d9ddd983a3c9a0af33923f408a96b5d5e62dd52",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 298,
+            "direction": "close",
+            "width_before_mm": 99.6,
+            "width_at_index_mm": 95.4
+          },
+          {
+            "action_index": 542,
+            "direction": "open",
+            "width_before_mm": 66.3,
+            "width_at_index_mm": 69.1
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 298,
+            "stop": 306,
+            "label": -1
+          },
+          {
+            "start": 542,
+            "stop": 549,
+            "label": 1
+          }
+        ]
+      },
+      "episode_64.hdf5": {
+        "episode_sha256": "14adb5c5abec264bd3df24fa4e3a6724846c0fa5cabc00b4d2968bebb26bdfbb",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 283,
+            "direction": "close",
+            "width_before_mm": 99.6,
+            "width_at_index_mm": 96.0
+          },
+          {
+            "action_index": 494,
+            "direction": "open",
+            "width_before_mm": 66.8,
+            "width_at_index_mm": 69.0
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 283,
+            "stop": 291,
+            "label": -1
+          },
+          {
+            "start": 494,
+            "stop": 500,
+            "label": 1
+          }
+        ]
+      },
+      "episode_45.hdf5": {
+        "episode_sha256": "48f56f3435ab92ab1ad641b8eb18ed979dfc3811347e3d5d3c48146c8608a8f6",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 203,
+            "direction": "close",
+            "width_before_mm": 69.1,
+            "width_at_index_mm": 66.6
+          },
+          {
+            "action_index": 396,
+            "direction": "open",
+            "width_before_mm": 66.2,
+            "width_at_index_mm": 68.3
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 203,
+            "stop": 205,
+            "label": -1
+          },
+          {
+            "start": 396,
+            "stop": 401,
+            "label": 1
+          }
+        ]
+      },
+      "episode_37.hdf5": {
+        "episode_sha256": "4cfd4396553105385ba90e7c58317cafe8d0f6f4b258c545df3943de819dab3a",
+        "partition": "train",
+        "original_reason": "no_stable_moving_hold_between_wider_openings",
+        "accepted_events": [
+          {
+            "action_index": 211,
+            "direction": "close",
+            "width_before_mm": 79.5,
+            "width_at_index_mm": 77.3
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 211,
+            "stop": 219,
+            "label": -1
+          }
+        ]
+      },
+      "episode_16.hdf5": {
+        "episode_sha256": "36e37ca17d7971a27a9334a1296c1bc3fa5518313935b8112bc375f64739b6a1",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 257,
+            "direction": "close",
+            "width_before_mm": 88.2,
+            "width_at_index_mm": 85.5
+          },
+          {
+            "action_index": 508,
+            "direction": "open",
+            "width_before_mm": 66.0,
+            "width_at_index_mm": 68.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 257,
+            "stop": 265,
+            "label": -1
+          },
+          {
+            "start": 508,
+            "stop": 513,
+            "label": 1
+          }
+        ]
+      },
+      "episode_25.hdf5": {
+        "episode_sha256": "337129373e7fb00cc4f2a106cf57bdbdbf971896745d5ad20e65f3841ec4eb62",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 271,
+            "direction": "close",
+            "width_before_mm": 91.4,
+            "width_at_index_mm": 88.1
+          },
+          {
+            "action_index": 520,
+            "direction": "open",
+            "width_before_mm": 66.4,
+            "width_at_index_mm": 68.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 271,
+            "stop": 279,
+            "label": -1
+          },
+          {
+            "start": 520,
+            "stop": 526,
+            "label": 1
+          }
+        ]
+      },
+      "episode_11.hdf5": {
+        "episode_sha256": "6825df96e9fecf1f47e56f696871133aa9561cddfcfe69e68ba95671f80574e5",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 220,
+            "direction": "close",
+            "width_before_mm": 93.8,
+            "width_at_index_mm": 91.7
+          },
+          {
+            "action_index": 453,
+            "direction": "open",
+            "width_before_mm": 66.7,
+            "width_at_index_mm": 68.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 220,
+            "stop": 228,
+            "label": -1
+          },
+          {
+            "start": 453,
+            "stop": 457,
+            "label": 1
+          }
+        ]
+      },
+      "episode_19.hdf5": {
+        "episode_sha256": "2c3bc234140386ad4a8fc9caf0d889256d78bb50594243a021901b3f9aa0c490",
+        "partition": "train",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 340,
+            "direction": "close",
+            "width_before_mm": 90.2,
+            "width_at_index_mm": 87.6
+          },
+          {
+            "action_index": 608,
+            "direction": "open",
+            "width_before_mm": 67.0,
+            "width_at_index_mm": 69.5
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 340,
+            "stop": 348,
+            "label": -1
+          },
+          {
+            "start": 608,
+            "stop": 612,
+            "label": 1
+          }
+        ]
+      },
+      "episode_66.hdf5": {
+        "episode_sha256": "042cd6ba507261ea54a376f1b5994d1d2fdfc190738e6f1b29a41ed5d01b3e79",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 279,
+            "direction": "close",
+            "width_before_mm": 99.6,
+            "width_at_index_mm": 95.4
+          },
+          {
+            "action_index": 476,
+            "direction": "open",
+            "width_before_mm": 66.5,
+            "width_at_index_mm": 69.2
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 279,
+            "stop": 287,
+            "label": -1
+          },
+          {
+            "start": 476,
+            "stop": 482,
+            "label": 1
+          }
+        ]
+      },
+      "episode_60.hdf5": {
+        "episode_sha256": "eff80c81bc66a032be896d9389e63053d65ce43d78849efe782e9ac6b3b684f5",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 307,
+            "direction": "close",
+            "width_before_mm": 99.6,
+            "width_at_index_mm": 96.0
+          },
+          {
+            "action_index": 554,
+            "direction": "open",
+            "width_before_mm": 65.6,
+            "width_at_index_mm": 69.0
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 307,
+            "stop": 315,
+            "label": -1
+          },
+          {
+            "start": 554,
+            "stop": 562,
+            "label": 1
+          }
+        ]
+      },
+      "episode_10.hdf5": {
+        "episode_sha256": "e538f6a48e5980d414563ade172ff55ef659a5c3089c2e9704c8f7318f154864",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 201,
+            "direction": "close",
+            "width_before_mm": 94.1,
+            "width_at_index_mm": 90.5
+          },
+          {
+            "action_index": 443,
+            "direction": "open",
+            "width_before_mm": 66.8,
+            "width_at_index_mm": 69.3
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 201,
+            "stop": 209,
+            "label": -1
+          },
+          {
+            "start": 443,
+            "stop": 451,
+            "label": 1
+          }
+        ]
+      },
+      "episode_70.hdf5": {
+        "episode_sha256": "576da7b322f7c4ecf1897f4e97929ff61697d53b49caaaa10bd13ab69f634d0d",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 264,
+            "direction": "close",
+            "width_before_mm": 99.6,
+            "width_at_index_mm": 97.5
+          },
+          {
+            "action_index": 480,
+            "direction": "open",
+            "width_before_mm": 66.0,
+            "width_at_index_mm": 68.6
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 264,
+            "stop": 272,
+            "label": -1
+          },
+          {
+            "start": 480,
+            "stop": 488,
+            "label": 1
+          }
+        ]
+      },
+      "episode_3.hdf5": {
+        "episode_sha256": "ab7f431002ae20abf23851c96ce65ae4f658f357a0c6b5d2eadc47f6d30a7e0e",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 245,
+            "direction": "close",
+            "width_before_mm": 99.5,
+            "width_at_index_mm": 97.4
+          },
+          {
+            "action_index": 457,
+            "direction": "open",
+            "width_before_mm": 66.1,
+            "width_at_index_mm": 68.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 245,
+            "stop": 253,
+            "label": -1
+          },
+          {
+            "start": 457,
+            "stop": 465,
+            "label": 1
+          }
+        ]
+      },
+      "episode_75.hdf5": {
+        "episode_sha256": "d3b94ce552d0b6394d855b5dfdda85ff9a397193738644f27709f81f00d1245e",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 288,
+            "direction": "close",
+            "width_before_mm": 89.5,
+            "width_at_index_mm": 86.4
+          },
+          {
+            "action_index": 564,
+            "direction": "open",
+            "width_before_mm": 66.3,
+            "width_at_index_mm": 69.7
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 288,
+            "stop": 296,
+            "label": -1
+          },
+          {
+            "start": 564,
+            "stop": 572,
+            "label": 1
+          }
+        ]
+      },
+      "episode_52.hdf5": {
+        "episode_sha256": "78b763ea21cd58128424d91d9c11f1dddbee12d57ef986523b2fa3171aca2e80",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 202,
+            "direction": "close",
+            "width_before_mm": 89.6,
+            "width_at_index_mm": 86.8
+          },
+          {
+            "action_index": 424,
+            "direction": "open",
+            "width_before_mm": 66.2,
+            "width_at_index_mm": 68.3
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 202,
+            "stop": 210,
+            "label": -1
+          },
+          {
+            "start": 424,
+            "stop": 432,
+            "label": 1
+          }
+        ]
+      },
+      "episode_8.hdf5": {
+        "episode_sha256": "171845e73a073bb124b01fdad9c58b25bb657a238b1532f4bbe335dea718b3c5",
+        "partition": "dev",
+        "original_reason": null,
+        "accepted_events": [
+          {
+            "action_index": 260,
+            "direction": "close",
+            "width_before_mm": 95.1,
+            "width_at_index_mm": 91.8
+          },
+          {
+            "action_index": 428,
+            "direction": "open",
+            "width_before_mm": 65.9,
+            "width_at_index_mm": 68.8
+          }
+        ],
+        "applied_intervals": [
+          {
+            "start": 260,
+            "stop": 268,
+            "label": -1
+          },
+          {
+            "start": 428,
+            "stop": 436,
+            "label": 1
+          }
+        ]
+      }
+    },
+    "review_intervals_sha256": "f70f5c1ffda40a4d6e8f323d6c8781b1a69f831bf0606b68541e59d9540b0516",
+    "dev_events_sha256": "0b82060ef7d6b1925bf2aa4edf1dcb6cf50a34b4947285ac53c8aff0e0b76117",
+    "reviewed_labels_sha256": "a9c817745778edeeba7d9ae3b9076991be7c46eec84a62f42576212734c24c46",
+    "reviewed_labels_cluster": "aicenter3",
+    "reviewed_labels_dir": "reports/cobot_square_18k_2026-12-29/stack_cans/grip_reviewed",
+    "added_commands": {
+      "train": 179,
+      "dev": 126
+    }
+  }
+}

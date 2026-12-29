@@ -14,10 +14,25 @@ import k34_model
 from .policy import decode_tree, make_tree, tree_loss
 from .data import MODEL_CAMERAS
 from .observe import Observation, ObservationRunner, Plan
+from .offline import timing_summary
 from .tree import losses
 
 
 class PolicyTests(unittest.TestCase):
+    def test_grip_switch_timing_uses_ordered_prefixes_and_skips_jitter(self):
+        probability = np.ones(40)
+        probability[4] = 0
+        probability[11:28] = 0
+        rows = [{"grip": probability[i:i + 8]} for i in range(0, len(probability), 8)]
+        events = [{"action_index": 8, "direction": "close"},
+                  {"action_index": 30, "direction": "open"},
+                  {"action_index": 38, "direction": "close"}]
+        score = timing_summary({"fixture": rows}, {"fixture": events})
+        self.assertEqual([x["offset_commands"] for x in score["per_episode"]["fixture"]], [3, -2, None])
+        self.assertEqual(score["by_direction"]["close"]["missed_in_tolerance"], 1)
+        self.assertEqual(score["by_direction"]["close"]["mean_absolute_ms"], 100)
+        self.assertAlmostEqual(score["by_direction"]["open"]["median_signed_ms"], -2000 / 30)
+
     def test_observation_only_prefix_and_rejections(self):
         task = "pick_place_green_beans"
         observation = Observation("demo", 0, task, 0, MODEL_CAMERAS,
