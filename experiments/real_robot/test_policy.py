@@ -14,7 +14,7 @@ import k34_model
 from .policy import decode_tree, make_tree, tree_loss
 from .data import MODEL_CAMERAS
 from .observe import Observation, ObservationRunner, Plan
-from .offline import timing_summary
+from .offline import grip_changes, timing_summary
 from .tree import losses
 
 
@@ -48,6 +48,24 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(score["premature_release"], {"episodes": 1, "reviewed_episodes": 1})
         self.assertEqual(score["hold_consistency"]["reviewed_commands"], 17)
         self.assertEqual(score["hold_consistency"]["consistent_commands"], 6)
+
+    def test_width_grip_detects_steady_ramps_in_both_directions(self):
+        for speed in (.25, .5, .75, 1., 1.5, 2.25):
+            for sign, label in ((1, "open"), (-1, "close")):
+                with self.subTest(speed=speed, direction=label):
+                    ramp = np.minimum(np.arange(1, 1 + int(np.ceil(9 / speed))) * speed, 9)
+                    width = 66 + sign * np.r_[np.zeros(12), ramp, np.full(15, 9)]
+                    threshold = 12 + int(np.flatnonzero(ramp >= 2)[0])
+                    self.assertEqual(grip_changes(width / 1000, "width_m"), [(threshold, label)])
+
+    def test_width_grip_ignores_jitter_and_deduplicates_staged_opening(self):
+        noise = np.tile([-.4, .3, .6, -.3, .1], 5)
+        impulse = np.r_[noise, 2.8, 3.1, noise]
+        self.assertEqual(grip_changes((66 + impulse) / 1000, "width_m"), [])
+        # The first narrow step stays below threshold. The widening then pauses
+        # briefly before continuing, and constitutes one opening event.
+        width = np.r_[np.full(12, 66), np.full(4, 67.2), np.full(5, 69), np.full(13, 75)]
+        self.assertEqual(grip_changes(width / 1000, "width_m"), [(16, "open")])
 
     def test_observation_only_prefix_and_rejections(self):
         task = "pick_place_green_beans"

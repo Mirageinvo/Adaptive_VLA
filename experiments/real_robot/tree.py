@@ -381,8 +381,13 @@ def train_tree(args, split, curves):
         publish_weights(selected, weights)
         if name == "joint":
             publish_weights(last, args.out / "tree_last.pt")
+        inputs = {key: config[key] for key in
+                  ("source_model", "source_files_sha256", "state_center", "state_scale", "action_center", "action_scale")
+                  if key in config}
         atomic_json(args.out / f"{name}.json", dict(
-            config, bar_weights_sha256=config["weights_sha256"], labels_sha256=label_hash,
+            params, **inputs, horizon=HORIZON, execute=EXECUTE, training_windows=len(train_ids),
+            train_exclusions_sha256=params.get("train_exclusions_sha256"),
+            bar_parent_best_step=config.get("best_step"),
             tree_run_role="integration_pilot" if pilot else "full_training",
             stage=name, depths=depths, steps=budget.steps, budget=asdict(budget), seed=args.seed, lr=lr,
             batch_size=args.batch_size, accumulation=args.accumulation,

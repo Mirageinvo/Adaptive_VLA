@@ -1,0 +1,308 @@
+{
+  "scope": "raw measured gripper width on reviewed dev demonstrations",
+  "nominal_hz": 30,
+  "tasks": {
+    "green_beans": {
+      "task": "pick_place_green_beans",
+      "split_sha256": "7b1775ee2f9afe8de18b86ad77168900e626e0dda5ee617707fc9f24fda14a02",
+      "review_sha256": "bb07204831d7d064118b95c26e3f743bb11b34b544e6844650390e7929a9f5f6",
+      "checkout": "code_0b458249be7a",
+      "tolerance_commands": 8,
+      "summary": {
+        "legacy": {
+          "matched": 17,
+          "total": 20,
+          "mean_absolute_commands": 0.0,
+          "max_absolute_commands": 0,
+          "exact": 17
+        },
+        "anchored": {
+          "matched": 20,
+          "total": 20,
+          "mean_absolute_commands": 0.15,
+          "max_absolute_commands": 1,
+          "exact": 17
+        }
+      },
+      "episodes": {
+        "episode_24.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 138,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 237,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_22.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 128,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": -1
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 212,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_132.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 103,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 184,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_13.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 169,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 316,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 1
+          }
+        ],
+        "episode_192.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 115,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 276,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_53.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 79,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 207,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_179.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 118,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 261,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_3.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 91,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 199,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 1
+          }
+        ],
+        "episode_67.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 226,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 304,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_55.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 121,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 278,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          }
+        ]
+      }
+    },
+    "stack_cans": {
+      "task": "stack_cans",
+      "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+      "review_sha256": "fe223c8a4f6a612625a054554043d9d5a0564a66fd93c0bb73646f4522ccc8da",
+      "checkout": "code_0b458249be7a",
+      "tolerance_commands": 8,
+      "summary": {
+        "legacy": {
+          "matched": 3,
+          "total": 16,
+          "mean_absolute_commands": 0.0,
+          "max_absolute_commands": 0,
+          "exact": 3
+        },
+        "anchored": {
+          "matched": 16,
+          "total": 16,
+          "mean_absolute_commands": 0.1875,
+          "max_absolute_commands": 2,
+          "exact": 14
+        }
+      },
+      "episodes": {
+        "episode_66.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 279,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 476,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_60.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 307,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 554,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_10.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 201,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 443,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 1
+          }
+        ],
+        "episode_70.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 264,
+            "legacy_offset_commands": 0,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 480,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_3.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 245,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 457,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 2
+          }
+        ],
+        "episode_75.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 288,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 564,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_52.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 202,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 424,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          }
+        ],
+        "episode_8.hdf5": [
+          {
+            "direction": "close",
+            "reference_action_index": 260,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          },
+          {
+            "direction": "open",
+            "reference_action_index": 428,
+            "legacy_offset_commands": null,
+            "anchored_offset_commands": 0
+          }
+        ]
+      }
+    }
+  }
+}

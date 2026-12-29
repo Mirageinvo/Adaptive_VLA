@@ -25,6 +25,10 @@ flock -n 9
 exec >>"$out/queue_$section.log" 2>&1
 trap 'printf "%s failed at line %s\n" "$(date -Is)" "$LINENO"' ERR
 deadline=$((SECONDS + 7 * 24 * 3600))
+gpu_uuid=$(nvidia-smi --id="${TREE_GPU_INDEX:-0}" --query-gpu=uuid --format=csv,noheader)
+[[ "$gpu_uuid" =~ ^GPU-[a-f0-9-]+$ ]]
+export CUDA_VISIBLE_DEVICES="$gpu_uuid"
+printf 'Queue maps CUDA cuda:0 to %s\n' "$gpu_uuid"
 
 wait_file() {
     while [[ ! -s "$1" ]]; do
@@ -39,7 +43,7 @@ wait_file() {
 wait_gpu() {
     local gpu free
     while (( SECONDS < deadline )); do
-        gpu=$(nvidia-smi --id="${TREE_GPU_INDEX:-0}" --query-gpu=memory.free --format=csv,noheader,nounits)
+        gpu=$(nvidia-smi --id="$gpu_uuid" --query-gpu=memory.free --format=csv,noheader,nounits)
         read -r _ _ _ free _ _ < <(df -PB1 "$out" | tail -1)
         if (( gpu >= 35000 && free >= 38000000000 )); then
             return 0
@@ -58,7 +62,7 @@ seal() {
             flock 8
             wait_gpu
             "$python" -u -m experiments.real_robot.bar_milestones verify \
-                "$episodes" "$split" "$base" "$codec" "$directory"
+                "$episodes" "$split" "$base" "$codec" "$directory" --device cuda:0
         ) 8>"$out/.evaluation-gpu.lock"
     fi
 }
@@ -80,7 +84,20 @@ train_tree() {
         "$python" -u -m experiments.real_robot.tree "$episodes" "$split" \
             --bar-run "$source" --base "$base" --labels "$reviewed/labels.json" \
             --grip-report "$reviewed/report.json" --out "$target" --wandb-config "$wandb" \
-            --batch-size 1 --accumulation 8 --dev-count 128 "${extra[@]}" "$@"
+            --batch-size 1 --accumulation 8 --dev-count 128 --device cuda:0 "${extra[@]}" "$@"
+    ) 8>"$out/.evaluation-gpu.lock"
+}
+
+replay_gpu() {
+    local target=$1
+    shift
+    [[ ! -s "$target" ]] || return 0
+    (
+        flock 8
+        wait_gpu
+        "$python" -u -m experiments.real_robot.offline "$episodes" "$split" --partition dev \
+            --device cuda:0 --base "$base" --codec-run "$codec" \
+            --grip-events "$reviewed/dev_events_with_hold.json" --out "$target" "$@"
     ) 8>"$out/.evaluation-gpu.lock"
 }
 
@@ -96,7 +113,34 @@ if [[ "$section" == full ]]; then
     wait_file "$bar/train.json"
     train_tree "$bar" "$out/tree_full" --schedule "$out/full_schedule.json" \
         --final-steps 48000 --warmup 1000 --joint-steps 24000
-    printf '%s selected BAR and full Tree completed\n' "$(date -Is)"
+    replay_dir="$out/full_dev"
+    mkdir -p "$replay_dir"
+    if [[ ! -s "$replay_dir/hold.json" ]]; then
+        "$python" -u -m experiments.real_robot.offline "$episodes" "$split" --partition dev \
+            --policy hold --device cpu --out "$replay_dir/hold.json"
+    fi
+    replay_gpu "$replay_dir/bar.json" --policy bar --bar-run "$bar"
+    for depth in 8 16 24; do
+        replay_gpu "$replay_dir/tree_L$depth.json" --policy tree --bar-run "$bar" \
+            --tree-run "$out/tree_full" --stage joint --depth "$depth" --labels "$reviewed/labels.json"
+    done
+    "$python" - "$replay_dir" <<'PY'
+import json
+from pathlib import Path
+import sys
+from experiments.real_robot.resume import atomic_json
+root = Path(sys.argv[1])
+names = ("hold", "bar", "tree_L8", "tree_L16", "tree_L24")
+reports = {name: json.loads((root / f"{name}.json").read_text()) for name in names}
+fields = ("evaluation_bank_sha256", "split_sha256", "windows", "partition", "horizon", "execute",
+          "motion_rad_per_command")
+values = {tuple(row[key] for key in fields) for row in reports.values()}
+if len(values) != 1:
+    raise ValueError("Full dev replay used different observations or movement masks")
+atomic_json(root / "summary.json", dict(zip(fields, next(iter(values)), strict=True),
+                                        policies={name: row["metrics"] for name, row in reports.items()}))
+PY
+    printf '%s selected BAR, full Tree and paired dev completed\n' "$(date -Is)"
     exit 0
 fi
 
@@ -115,15 +159,7 @@ PY
 
 bar10="$out/bar_milestones/step_010000"
 seal "$bar10"
-if [[ ! -s "$out/bar_10000_offline.json" ]]; then
-    (
-        flock 8
-        wait_gpu
-        "$python" -u -m experiments.real_robot.offline "$episodes" "$split" --policy bar \
-            --bar-run "$bar10" --base "$base" --codec-run "$codec" \
-            --grip-events "$reviewed/dev_events_with_hold.json" --out "$out/bar_10000_offline.json"
-    ) 8>"$out/.evaluation-gpu.lock"
-fi
+replay_gpu "$out/bar_10000_offline.json" --policy bar --bar-run "$bar10"
 
 bar20="$out/bar_milestones/step_020000"
 seal "$bar20"

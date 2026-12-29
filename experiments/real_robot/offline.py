@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 from contextlib import nullcontext
+from hashlib import sha256
 import json
 from pathlib import Path
 import sys
@@ -167,6 +168,8 @@ def summarize(records, grip_mode):
 
 GRIP_STABLE_STEPS = 3
 WIDTH_SWITCH_MM = 2.
+WIDTH_ANCHOR_SPREAD_MM = 1.4
+WIDTH_SETTLED_SPREAD_MM = .6
 
 
 def grip_changes(signal, mode):
@@ -182,21 +185,41 @@ def grip_changes(signal, mode):
                 and np.all(opening[i:i + n] == opening[i])]
     if mode != "width_m":
         raise ValueError(f"Unsupported grip representation: {mode}")
-    changes = []
-    width_mm = 1000 * values
-    for i in range(n, len(width_mm) - n + 1):
-        before = width_mm[i-n:i]
-        after = width_mm[i:i+n] - np.median(before)
-        if np.ptp(before) > 1.4:
+    return width_changes(1000 * values)
+
+
+def width_changes(width_mm):
+    """Detect cumulative jaw movement from a fixed plateau, with hysteresis."""
+    changes, anchor, active, confirmed_at = [], None, 0, 0
+    n = GRIP_STABLE_STEPS
+    # Avoid representation noise at exactly 2 mm after conversion from metres.
+    threshold = WIDTH_SWITCH_MM - 1e-9
+    for end in range(n - 1, len(width_mm)):
+        block = width_mm[end - n + 1:end + 1]
+        center = np.median(block)
+        if anchor is None:
+            if np.ptp(block) <= WIDTH_ANCHOR_SPREAD_MM:
+                anchor = center
             continue
-        if np.all(after >= WIDTH_SWITCH_MM):
-            direction = "open"
-        elif np.all(after <= -WIDTH_SWITCH_MM):
-            direction = "close"
-        else:
-            continue
-        if not changes or changes[-1][1] != direction or i - changes[-1][0] >= EXECUTE:
-            changes.append((i, direction))
+        delta = block - anchor
+        direction = 0
+        if np.all(delta >= threshold):
+            direction = 1
+        elif np.all(delta <= -threshold):
+            direction = -1
+        if direction and direction != active:
+            changes.append((end - n + 1, "open" if direction > 0 else "close"))
+            anchor, active, confirmed_at = center, direction, end
+        elif active > 0:
+            anchor = max(anchor, center)
+        elif active < 0:
+            anchor = min(anchor, center)
+        # Track the extreme after confirmation to allow a reversal. Only rearm
+        # movement in the same direction after a settled plateau, not mid-ramp.
+        if active and end - confirmed_at >= EXECUTE:
+            plateau = width_mm[end - EXECUTE + 1:end + 1]
+            if np.ptp(plateau) <= WIDTH_SETTLED_SPREAD_MM:
+                anchor, active = np.median(plateau), 0
     return changes
 
 
@@ -271,6 +294,7 @@ def timing_summary(rows, events, *, mode="open_probability", hold_intervals=None
     consistent = sum(x["consistent_commands"] for x in hold.values())
     return dict(tolerance_commands=EXECUTE, stable_commands=GRIP_STABLE_STEPS, nominal_hz=hz,
                 grip_mode=mode, width_threshold_mm=WIDTH_SWITCH_MM if mode == "width_m" else None,
+                switch_detector="anchored_width_v2" if mode == "width_m" else "stable_intent_v1",
                 by_direction=by_direction, per_episode=results,
                 premature_release=dict(episodes=sum(bool(x["premature_open_indices"]) for x in hold.values()),
                                        reviewed_episodes=len(hold)),
@@ -306,6 +330,7 @@ def replay(args):
             if intent.shape != (episode["rows"],) or not np.isin(intent, [-1, 0, 1]).all():
                 raise ValueError(f"Invalid grip labels for {episode['file']}")
     rows, latency = {}, []
+    bank = sha256()
     for obs_id, index in enumerate(indices):
         sample = dataset[int(index)]
         start_ns = monotonic_ns()
@@ -319,6 +344,7 @@ def replay(args):
         moving = (np.abs(target[:, :6] - previous[:, :6]).max(axis=-1) > args.motion_rad)
         joint_error = arm[:n] - target[:, :6]
         digest = sample["episode_sha256"]
+        bank.update(f"{digest}:{sample['start']}:{n}\n".encode())
         record = dict(joint=joint_error, moving=joint_error[moving])
         if predictor.grip_mode == "width_m":
             record["grip"] = grip[:n] - target[:, 6]
@@ -333,7 +359,7 @@ def replay(args):
     result = dict(status="completed", scope="offline_observations_only", task=split["task"],
                 partition=args.partition, windows=len(indices), policy=args.policy,
                 checkpoint_id=predictor.digest, horizon=HORIZON, execute=EXECUTE,
-                split_sha256=split_hash, grip_mode=predictor.grip_mode,
+                split_sha256=split_hash, evaluation_bank_sha256=bank.hexdigest(), grip_mode=predictor.grip_mode,
                 motion_rad_per_command=args.motion_rad, paths_verified=predictor.manifest,
                 labels_sha256=sha256_file(args.labels) if args.labels else None,
                 latency_ms=dict(p50=float(np.median(latency)), p95=float(np.percentile(latency, 95))),

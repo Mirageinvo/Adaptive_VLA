@@ -159,7 +159,8 @@ class ResumeTests(unittest.TestCase):
         torch.save({"weight": base_bar.weight.detach()}, base_weights)
         atomic_json(bar_run / "train.json", dict(schema=SCHEMA, task=TASK, reload_verified=True,
                      split_sha256=sha256_file(self.split), weights_sha256=sha256_file(base_weights),
-                     source_files_sha256={}, action_center=[0] * 7, action_scale=[1] * 7,
+                     source_files_sha256={}, dev_indices=[99], dev_loss=9.9,
+                     action_center=[0] * 7, action_scale=[1] * 7,
                      state_center=[0] * 14, state_scale=[1] * 14))
         label_path = self.root / "labels.json"
         atomic_json(label_path, {e["sha256"]: [-1, 1, 0, -1, 1]
@@ -167,6 +168,9 @@ class ResumeTests(unittest.TestCase):
         args = dict(root=self.data, split=self.split, bar_run=bar_run, base=self.base, labels=label_path,
                     device="cpu", batch_size=1, accumulation=2, eval_every=1, final_steps=2, warmup=2,
                     joint_steps=2, schedule=None, dev_count=1, seed=101, lr=.02, head_lr=.03, wandb_config=None)
+        exclusions = self.root / "empty_tree_exclusions.json"
+        atomic_json(exclusions, dict(split_sha256=sha256_file(self.split), episodes={}))
+        args["train_exclusions"] = exclusions
 
         def losses(net, processor, rows, config, labels, device, dtype, depths, *, phases=None):
             if net.training:
@@ -190,6 +194,11 @@ class ResumeTests(unittest.TestCase):
                 tree.train(SimpleNamespace(**args, out=resumed, resume=False))
             tree.train(SimpleNamespace(**args, out=resumed, resume=True))
         self.assert_states_equal(full, resumed)
+        final_report = json.loads((full / "joint.json").read_text())
+        self.assertEqual(final_report["dev_indices"], [0])
+        self.assertEqual(final_report["train_exclusions_sha256"], sha256_file(exclusions))
+        self.assertEqual(final_report["training_windows"], 5)
+        self.assertNotIn("dev_loss", final_report)
         for stage in ("final_only", "heads", "joint"):
             filename = f"tree_{stage}.pt"
             torch.testing.assert_close(torch.load(full / filename, weights_only=True),
