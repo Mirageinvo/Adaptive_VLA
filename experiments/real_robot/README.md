@@ -19,6 +19,25 @@
 
 ## Воспроизведение
 
+Для завершённого кодека независимо перепроверяем лучший шаг на полном dev тем же размером батча. Команда создаёт JSON с хешами весов, конфига и разбиения. Для MAE/RMSE используется полный префикс, дополнительно сравниваются hold и команды с движением любого сустава более 0,01 рад относительно предыдущей цели. Для старых отчётов сравниваются сохранённые метрики и контракт конфига, новый SHA-256 конфига закрепляется в JSON.
+
+```bash
+python -m experiments.real_robot.verify_codec "$episodes" "$split" \
+  --codec-run "$codec_run" --device cuda:0 --out "$codec_run/best_verified.json"
+```
+
+### Разметка захвата и офлайн-проверка
+
+```bash
+python -m experiments.real_robot.grip_labels "$episodes" "$split" --out "$grip_run"
+PYTHONPATH=experiments python -m experiments.real_robot.offline "$episodes" "$split" \
+  --policy hold --partition dev --max-windows 8 --device cpu --out "$grip_run/hold_smoke.json"
+```
+
+`labels.json` передаётся Tree. `report.json` хранит количество открытых, закрытых и неизвестных команд по эпизодам. Кадры и CSV для просмотра включают начальное закрытие, подход, удержание, переход отпускания и отвод. Границы рассчитаны из ширины и движения в записи, физический контакт подтверждается кадрами. Пропуски между надёжными интервалами получают метку 0. Опция `--review` принимает JSON со списками исправлений `start`, `stop`, `label` под ключами SHA-256 эпизодов. Интервалы используют индексы строк действий с невключаемой правой границей. По умолчанию анализируются train/dev.
+
+Для BAR в офлайн-оценке нужны `--policy bar --base … --bar-run … --codec-run …` со сверенным `best_verified.json`. Для Tree передать `--policy tree --base … --bar-run … --tree-run … --stage final_only|joint --depth …` и, при измерении классификации захвата, `--labels …`. Приёмник в памяти проверяет H20/R8, сторону, камеры и свежесть снимка. Измеренная ширина BAR в метрах и вероятность открытия Tree хранятся в разных полях формата.
+
 Запускать загрузку данных и обучение из корня Adaptive_VLA на выбранном кластере. Для данных нужны `numpy`, `h5py`, `Pillow` и `huggingface_hub`. Для ActionCodec нужны также PyTorch, `transformers`, `einops`, `vector-quantize-pytorch` и `safetensors`. Для BAR используется PEFT и снимок совместимых весов `ZibinDong/SmolVLM2-2.2B-ActionCodec-BAR-LIBERO`.
 
 Кластерная очередь от 29 декабря запущена в `reports/cobot_magic_2026-12-29/` на `aicenteritl`, физическая A100 №0. `run_codec_cluster.sh` параллельно скачивает оба снимка и проверяет их. Для каждого набора фиксируется отдельное разбиение, seed 101. Бюджеты обучения заданы в `codec_schedule.json`, `bar_schedule.json` и `tree_schedule.json` рядом с папкой запуска. Состояние очереди находится в `status.txt`, подготовка и обучение каждого набора — в его `prepare.log` и `codec.log`. Следующий этап BAR использует проверенный результат кодека.

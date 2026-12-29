@@ -308,7 +308,7 @@ def evaluate_policy(policy, env_metadata, bank, plan, out, compare_bc):
                 from robomimic_square_progress import SquareProgress
 
                 progress = SquareProgress(env)
-                result = rollout(policy, env, obs, plan["horizon"], after_step=progress.step,
+                result = rollout(policy, env, obs, plan["horizon"], after_action=progress.step,
                                  record_termination=True)
                 result["square_progress"] = progress.summary()
             else:

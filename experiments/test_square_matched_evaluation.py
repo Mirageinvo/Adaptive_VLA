@@ -6,6 +6,7 @@ from types import SimpleNamespace
 import unittest
 
 import k34_model
+from robomimic_square_progress import ContactHistory
 from square_progressive_flat_eval import ARMS, MatchedPolicy, compare_aa, phase_cases, reuse_audit_prefix
 from square_libero_joint_sr import libero, paired_sr, square
 from square_continue_matched import END, START, WARM, continuation_lr, publish, schedule
@@ -19,6 +20,21 @@ from square_temporal_distance_statistics import (
 
 
 class MatchedSquareEvaluationTest(unittest.TestCase):
+    def test_square_contact_requires_sustained_loss_and_tracks_regrasp(self):
+        timeline = ContactHistory(release_steps=3)
+        timeline.update(0, True, .01, .04)
+        timeline.update(1, False, .01, .04, True)
+        timeline.update(2, True, .01, .04)
+        self.assertEqual(timeline.events, [])
+        for index in range(3, 6):
+            timeline.update(index, False, .01, .04, opening=index == 3)
+        self.assertEqual(timeline.events, [dict(kind="commanded_release_near_peg", step=3, confirmed_at=5)])
+        timeline.update(6, True, .1, .04)
+        for index in range(7, 10):
+            timeline.update(index, False, .1, .04)
+        self.assertEqual(timeline.events[-2:], [dict(kind="regrasp", step=6),
+                                                dict(kind="loss_away_from_peg", step=7, confirmed_at=9)])
+
     def test_joint_square_rejects_two_reports_from_the_tree_architecture(self):
         plan = dict(seeds=[101], policy_mode="parents_attn24", matched_readout=True,
                     study_bank_sha256="bank", study_renderer={}, gpu="GPU", simulator_versions={},
@@ -166,6 +182,11 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
             out = Path(root)
             step = out / "step_09000"
             step.mkdir()
+            baseline = out / "base.json"
+            base_arm = dict(initial_validation=[], final_validation=[], updates=[], batch_schedule_sha256="batches",
+                            validation_windows=[0], dataset_sha256="data")
+            write_json(baseline, dict(start, status="completed", updates=4500, **dict.fromkeys(ARMS, base_arm)))
+            shared["start_manifest_sha256"] = sha256(baseline)
             records = []
             for mode in ARMS:
                 weights = step / f"{mode}.pt"
@@ -185,9 +206,17 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
             write_json(step / f"{ARMS[1]}.json", records[1])
             publish(flat, start, 9000, None)
             self.assertEqual(json.loads(manifest.read_text())["continuation"], shared)
-            result = matched_training([manifest])["101"]["continuations"]["9000"]
+            with self.assertRaisesRegex(ValueError, "starting manifest"):
+                matched_training([manifest])
+            result = matched_training([baseline, manifest])["101"]["continuations"]["9000"]
             self.assertFalse(result["traces_available"])
             self.assertEqual(result["variants"]["tree"]["validation"]["9000"], records[0]["validation"])
+            for arm in ARMS:
+                write_json(out / f"{arm}_trace.json", dict(
+                    config=shared, validation={"4500": {}, "9000": records[0]["validation"]},
+                    updates=[dict(step=4502)]))
+            with self.assertRaisesRegex(ValueError, "nonconsecutive"):
+                matched_training([baseline, manifest], [out])
 
     def test_training_gain_compares_matched_rollouts_against_exact_parent_manifests(self):
         with TemporaryDirectory() as root:
@@ -219,7 +248,8 @@ class MatchedSquareEvaluationTest(unittest.TestCase):
                         paths.setdefault((update, mode), []).append(arm)
             panels = [paths[step, mode] for step in (4500, 9000) for mode in ARMS]
             result = training_gain(*panels, pilots[4500], pilots[9000], 2)
-            self.assertEqual(result["difference_in_gain"]["joint"], dict(delta_pp=100., ci95_pp=[100., 100.]))
+            self.assertEqual(result["difference_in_gain"]["joint"],
+                             dict(delta_pp=100., ci95_pp=[100., 100.], wins=4, losses=0, agreement=0.))
             with self.assertRaisesRegex(ValueError, "wrong training budget"):
                 training_gain(*panels, pilots[4500], pilots[4500], 2)
 

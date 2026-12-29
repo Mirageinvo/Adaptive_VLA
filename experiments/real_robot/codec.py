@@ -15,16 +15,19 @@ from .tracking import TrainingCurves
 from .schedule import Budget, Validation, load_budget
 
 
-def actions_only(windows):
-    targets, masks = [], []
+def actions_only(windows, *, include_observations=False):
+    targets, masks, observations = [], [], []
     for entry in windows.episodes:
         with h5py.File(windows.root / entry["file"], "r") as file:
             actions = file["action"][:, 7:]
+            if include_observations:
+                observations.extend(file["observations/qpos"][::windows.stride, 7:])
         for start in range(0, len(actions), windows.stride):
             target, mask = target_window(actions, start)
             targets.append(target)
             masks.append(mask)
-    return np.stack(targets), np.stack(masks)
+    samples = np.stack(targets), np.stack(masks)
+    return (*samples, np.stack(observations)) if include_observations else samples
 
 
 def fit_action_scale(values):
@@ -46,26 +49,50 @@ def check_padding(codec, target, valid):
     torch.testing.assert_close(actual, alternative, atol=1e-5, rtol=1e-5)
 
 
+def reconstruction_metrics(absolute_error, square_error, total):
+    return dict(valid_prefix_commands=total,
+                prefix_mae=(absolute_error / total).tolist() if total else None,
+                prefix_rmse=np.sqrt(square_error / total).tolist() if total else None)
+
+
 @torch.no_grad()
-def evaluate(codec, target, valid, scale, batch_size):
+def evaluate(codec, target, valid, scale, batch_size, *, raw=None, observations=None, motion_rad=0.01):
     codec.eval()
-    square_error = np.zeros(7, dtype=np.float64)
-    absolute_error = np.zeros(7, dtype=np.float64)
-    total = 0
+    sums = {}
+
+    def collect(name, residual):
+        absolute, square, total = sums.get(name, (np.zeros(7), np.zeros(7), 0))
+        sums[name] = (absolute + np.abs(residual).sum(0),
+                      square + np.square(residual).sum(0), total + len(residual))
+
+    diagnostics = raw is not None and observations is not None
+    if (raw is None) != (observations is None):
+        raise ValueError("Supply raw targets and observations together for hold and motion analysis")
     codes = [set() for _ in range(codec.config.n_quantizers)]
-    for batch, mask in zip(target.split(batch_size), valid.split(batch_size), strict=True):
+    for index, (batch, mask) in enumerate(zip(target.split(batch_size), valid.split(batch_size), strict=True)):
         latent = codec._encode(batch, padding_mask=mask)
         quantized, tokens, _, _ = codec._quantize(latent, return_perplexity=False)
         output, _ = codec._decode(quantized)
-        residual = (output - batch)[:, :EXECUTE][mask[:, :EXECUTE]].cpu().numpy() * scale
-        absolute_error += np.abs(residual).sum(0)
-        square_error += np.square(residual).sum(0)
-        total += len(residual)
+        prefix_mask = mask[:, :EXECUTE]
+        residual = (output - batch)[:, :EXECUTE][prefix_mask].cpu().numpy() * scale
+        collect("codec", residual)
+        if diagnostics:
+            section = slice(index * batch_size, index * batch_size + len(batch))
+            truth = raw[section, :EXECUTE]
+            state = observations[section, None]
+            previous = np.concatenate((state, truth[:, :-1]), axis=1)
+            valid_numpy = prefix_mask.cpu().numpy()
+            moving = (np.abs(truth[..., :6] - previous[..., :6]).max(axis=-1) > motion_rad)
+            hold_error = np.broadcast_to(state, truth.shape) - truth
+            collect("hold", hold_error[valid_numpy])
+            collect("moving_codec", residual[moving[valid_numpy]])
+            collect("moving_hold", hold_error[valid_numpy & moving])
         for stage, observed in enumerate(codes):
             observed.update(tokens[..., stage].cpu().reshape(-1).tolist())
-    return dict(valid_prefix_commands=total, prefix_mae=(absolute_error / total).tolist(),
-                prefix_rmse=np.sqrt(square_error / total).tolist(),
-                unique_codes=[len(observed) for observed in codes])
+    result = reconstruction_metrics(*sums.pop("codec"))
+    result["unique_codes"] = [len(observed) for observed in codes]
+    result.update({name: reconstruction_metrics(*totals) for name, totals in sums.items()})
+    return result
 
 
 def train(args):
@@ -171,6 +198,7 @@ def train_codec(args, split, curves):
                             cuda_rng=torch.cuda.get_rng_state(device) if device.type == "cuda" else None),
                        checkpoint / "training_state.pt")
             record["weights_sha256"] = sha256_file(checkpoint / "model.safetensors")
+            record["config_sha256"] = sha256_file(checkpoint / "config.json")
             record["checkpoint"] = checkpoint.name
             if improved:
                 report["best_step"] = step

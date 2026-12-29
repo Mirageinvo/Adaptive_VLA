@@ -30,7 +30,7 @@ class Plan:
     checkpoint_id: str
     plan_id: int
     joints_rad: np.ndarray
-    open_probability: np.ndarray
+    open_probability: np.ndarray | None
     schema_version: int = SCHEMA_VERSION
     horizon: int = HORIZON
     execute: int = EXECUTE
@@ -40,19 +40,23 @@ class Plan:
     units: str = "rad"
     position_mode: str = "absolute"
     grip_mode: str = "open_probability"
+    grip_width_m: np.ndarray | None = None
 
 
 class ObservationRunner:
     """Records accepted predictions and their prefix. Contains no hardware sink."""
 
-    def __init__(self, predictor, *, session_id, task, checkpoint_id, max_age_ns, clock=monotonic_ns):
-        if max_age_ns <= 0 or not session_id or not checkpoint_id or task not in TASKS:
+    def __init__(self, predictor, *, session_id, task, checkpoint_id, max_age_ns,
+                 grip_mode="open_probability", clock=monotonic_ns):
+        if (max_age_ns <= 0 or not session_id or not checkpoint_id or task not in TASKS
+                or grip_mode not in ("open_probability", "width_m")):
             raise ValueError("Invalid observation session")
         self.predictor = predictor
         self.session_id = session_id
         self.task = task
         self.checkpoint_id = checkpoint_id
         self.max_age_ns = max_age_ns
+        self.grip_mode = grip_mode
         self.clock = clock
         self.last_observation = -1
         self.last_plan = -1
@@ -78,14 +82,17 @@ class ObservationRunner:
             raise ValueError("Plan does not match the observation or repeats an old plan ID")
         if ((plan.schema_version, plan.horizon, plan.execute, plan.frequency_hz, plan.side)
                 != (SCHEMA_VERSION, HORIZON, EXECUTE, 30, "right")
-                or (plan.units, plan.position_mode, plan.grip_mode) != ("rad", "absolute", "open_probability")
+                or (plan.units, plan.position_mode, plan.grip_mode) != ("rad", "absolute", self.grip_mode)
                 or plan.joint_order != Plan.joint_order):
             raise ValueError("Plan has an incompatible action contract")
-        if (plan.joints_rad.shape != (HORIZON, 6) or plan.open_probability.shape != (HORIZON,)
-                or not np.isfinite(plan.joints_rad).all() or not np.isfinite(plan.open_probability).all()
-                or np.any((plan.open_probability < 0) | (plan.open_probability > 1))):
+        width_plan = self.grip_mode == "width_m"
+        grip = plan.grip_width_m if width_plan else plan.open_probability
+        alternate = plan.open_probability if width_plan else plan.grip_width_m
+        if (plan.joints_rad.shape != (HORIZON, 6) or grip is None or grip.shape != (HORIZON,)
+                or alternate is not None or not np.isfinite(plan.joints_rad).all() or not np.isfinite(grip).all()
+                or (not width_plan and np.any((grip < 0) | (grip > 1)))):
             raise ValueError("Nonfinite or invalid plan values")
         self.last_plan = plan.plan_id
-        prefix = plan.joints_rad[:EXECUTE].copy(), plan.open_probability[:EXECUTE].copy()
+        prefix = plan.joints_rad[:EXECUTE].copy(), grip[:EXECUTE].copy()
         self.predictions.append((plan.plan_id, *prefix))
         return prefix

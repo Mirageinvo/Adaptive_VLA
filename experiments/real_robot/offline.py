@@ -1,0 +1,251 @@
+"""Replay held-out observations through checked Cobot Magic checkpoints."""
+
+from argparse import ArgumentParser
+from contextlib import nullcontext
+import json
+from pathlib import Path
+import sys
+from time import monotonic_ns
+
+import numpy as np
+import torch
+
+from .bar import bar_plan
+from .data import EXECUTE, HORIZON, SCHEMA, TASKS, Windows, sha256_file, write_new_json
+from .observe import Observation, ObservationRunner, Plan
+from .policy import checked_affine, decode_tree, make_tree
+from .tree import model_inputs
+from .verify_codec import load_best
+
+
+def require_hash(path, digest):
+    if digest != sha256_file(path):
+        raise ValueError(f"Checkpoint provenance mismatch: {path}")
+
+
+class ReplayPolicy:
+    def __init__(self, args, split):
+        from robomimic_bar_fitcheck import CODEC, POSITION_OFFSET, bar_model, bar_processor, snapshot_file_hashes
+        from robomimic_can_bar_eval import restore_trainable
+
+        self.mode = args.policy
+        self.depth = args.depth
+        self.offset = POSITION_OFFSET
+        self.device = torch.device(args.device)
+        self.dtype = torch.bfloat16 if self.device.type == "cuda" else torch.float32
+        self.grip_mode = "open_probability" if args.policy == "tree" else "width_m"
+        self.manifest = {}
+        if args.policy == "hold":
+            self.digest = "hold_current_right_state"
+            return
+        if args.bar_run is None or args.base is None:
+            raise ValueError("Trained policies require --base and --bar-run")
+        train_json = args.bar_run / "train.json"
+        self.bar_config = json.loads(train_json.read_text())
+        config = self.bar_config
+        if (config["schema"] != SCHEMA or not config["reload_verified"]
+                or config["split_sha256"] != sha256_file(args.split) or config["task"] != split["task"]
+                or (config["horizon"], config["execute"]) != (HORIZON, EXECUTE)
+                or config["source_files_sha256"] != snapshot_file_hashes(args.base)):
+            raise ValueError("BAR experiment contract differs from the selected input files")
+        checked_affine(config["state_center"], config["state_scale"], 14)
+        checked_affine(config["action_center"], config["action_scale"], 7)
+        source_weights = args.bar_run / "bar_weights.pt"
+        require_hash(source_weights, config["weights_sha256"])
+        self.digest = config["weights_sha256"]
+        self.manifest.update(bar_weights_sha256=self.digest, bar_report_sha256=sha256_file(train_json))
+        sys.path.insert(0, str(CODEC))
+        self.processor = bar_processor(args.base)
+        self.model = bar_model(args.base, self.device, self.dtype, "eager")
+        restore_trainable(self.model, source_weights)
+        if args.policy == "bar":
+            self.load_codec(args)
+        elif args.policy == "tree":
+            self.load_tree(args)
+        self.model.eval()
+
+    def load_codec(self, args):
+        from actioncodec import ActionCodec
+
+        if args.codec_run is None:
+            raise ValueError("BAR inference requires --codec-run")
+        report, _split, _archive, checkpoint, config_hash, weights_hash = load_best(args.codec_run, args.split)
+        verified_path = args.codec_run / "best_verified.json"
+        verification = json.loads(verified_path.read_text())
+        if (verification["status"] != "verified" or verification["best_step"] != report["best_step"]
+                or verification["codec_report_sha256"] != sha256_file(args.codec_run / "train.json")
+                or verification["split_sha256"] != self.bar_config["split_sha256"]
+                or verification["weights_sha256"] != weights_hash or verification["config_sha256"] != config_hash
+                or self.bar_config["codec_weights_sha256"] != weights_hash
+                or self.bar_config["codec_config_sha256"] != config_hash):
+            raise ValueError("BAR requires its best ActionCodec and the matching full-dev verification")
+        self.codec, info = ActionCodec.from_pretrained(checkpoint, local_files_only=True, use_safetensors=True,
+                                                       output_loading_info=True)
+        if any(info.get(key) for key in ("missing_keys", "unexpected_keys", "mismatched_keys", "error_msgs")):
+            raise ValueError("Cannot restore the entire ActionCodec for BAR")
+        self.codec.eval().to(self.device)
+        self.manifest.update(codec_weights_sha256=weights_hash,
+                             codec_verification_sha256=sha256_file(verified_path))
+
+    def load_tree(self, args):
+        from robomimic_can_bar_eval import restore_trainable
+
+        if args.tree_run is None or args.stage is None or args.depth is None:
+            raise ValueError("Tree inference requires --tree-run, --stage and --depth")
+        tree_config_path = args.tree_run / f"{args.stage}.json"
+        report = json.loads(tree_config_path.read_text())
+        if (report["stage"] != args.stage or self.depth not in report["depths"] or not report["reload_verified"]
+                or report["bar_weights_sha256"] != self.digest
+                or report["schema"] != SCHEMA or report["task"] != self.bar_config["task"]
+                or report["split_sha256"] != self.bar_config["split_sha256"]
+                or report["state_center"] != self.bar_config["state_center"]
+                or report["state_scale"] != self.bar_config["state_scale"]
+                or report["action_center"] != self.bar_config["action_center"]
+                or report["action_scale"] != self.bar_config["action_scale"]):
+            raise ValueError("Tree report does not match the requested stage, depth or BAR parent")
+        weights = args.tree_run / f"tree_{args.stage}.pt"
+        require_hash(weights, report["weights_sha256"])
+        text_lora = [p for p in self.model.vlm.text_model.parameters() if p.requires_grad]
+        tree = make_tree(self.model, report["state_center"], report["state_scale"], seed=report["seed"],
+                         joint=True, train_text_lora=False, checkpoint=False).to(self.device)
+        for parameter in text_lora:
+            parameter.requires_grad_(True)
+        restore_trainable(tree, weights)
+        self.model = tree
+        self.digest = report["weights_sha256"]
+        self.manifest.update(tree_weights_sha256=self.digest, tree_report_sha256=sha256_file(tree_config_path),
+                             stage=args.stage, depth=args.depth, labels_sha256=report["labels_sha256"])
+
+    @torch.no_grad()
+    def __call__(self, observation):
+        ids = (observation.session_id, observation.observation_id, observation.task, self.digest,
+               observation.observation_id)
+        if self.mode == "hold":
+            plan = np.repeat(observation.state[None, 7:], HORIZON, axis=0)
+        else:
+            sample = dict(images=observation.images, cameras=observation.cameras, state=observation.state,
+                          instruction=TASKS[observation.task])
+            config = self.bar_config
+            if self.mode == "bar":
+                plan = bar_plan(self.model, self.processor, self.codec, sample, config["state_center"],
+                                config["state_scale"], config["action_center"], config["action_scale"],
+                                self.device, self.dtype)
+            else:
+                batch, state = model_inputs(self.processor, [sample], config, self.device, self.dtype)
+                mixed = (torch.autocast("cuda", dtype=self.dtype) if self.device.type == "cuda" else nullcontext())
+                with mixed:
+                    output = self.model(batch, self.offset, state, exit_depth=self.depth)
+                prediction = decode_tree(output, config["action_center"][:6], config["action_scale"][:6])
+                return Plan(*ids, prediction["joints_rad"][0].cpu().numpy(),
+                            prediction["gripper_open_probability"][0].cpu().numpy())
+        return Plan(*ids, plan[:, :6], None, grip_mode="width_m", grip_width_m=plan[:, 6])
+
+
+def joint_errors(records, selected):
+    errors = np.concatenate([row[selected] for row in records], axis=0)
+    if len(errors) == 0:
+        return dict(commands=0, joint_mae_rad=None, joint_rmse_rad=None)
+    mae, rmse = np.abs(errors).mean(axis=0), np.sqrt(np.square(errors).mean(axis=0))
+    return dict(commands=len(errors), joint_mae_rad=mae.tolist(), joint_rmse_rad=rmse.tolist(),
+                mean_joint_mae_rad=float(mae.mean()), mean_joint_rmse_rad=float(rmse.mean()))
+
+
+def summarize(records, grip_mode):
+    metrics = dict(all=joint_errors(records, "joint"), moving=joint_errors(records, "moving"))
+    if grip_mode == "width_m":
+        errors = np.concatenate([row["grip"] for row in records], axis=0)
+        metrics["gripper_width_mae_mm"] = float(1000 * np.abs(errors).mean())
+    else:
+        intent = np.concatenate([row["intent"] for row in records])
+        grip = np.concatenate([row["grip"] for row in records])[intent != 0]
+        human_open = intent[intent != 0] == 1
+        predicted_open = grip >= 0.5
+        metrics["gripper_intent"] = dict(labeled=len(grip),
+                                        brier=float(np.square(grip - human_open).mean()) if len(grip) else None,
+                                        tp=int((predicted_open & human_open).sum()),
+                                        tn=int((~predicted_open & ~human_open).sum()),
+                                        fp=int((predicted_open & ~human_open).sum()),
+                                        fn=int((~predicted_open & human_open).sum()))
+    return metrics
+
+
+def replay(args):
+    split = json.loads(args.split.read_text())
+    dataset = Windows(args.root, split, args.partition, stride=EXECUTE)
+    predictor = ReplayPolicy(args, split)
+    runner = ObservationRunner(predictor, session_id="offline_replay", task=split["task"],
+                               checkpoint_id=predictor.digest, grip_mode=predictor.grip_mode,
+                               max_age_ns=int(args.max_latency_s * 1e9))
+    limit = min(args.max_windows, len(dataset)) if args.max_windows else len(dataset)
+    indices = np.linspace(0, len(dataset) - 1, limit, dtype=int)
+    labels = json.loads(args.labels.read_text()) if args.labels else {}
+    if args.labels:
+        for episode in dataset.episodes:
+            intent = np.asarray(labels.get(episode["sha256"]))
+            if intent.shape != (episode["rows"],) or not np.isin(intent, [-1, 0, 1]).all():
+                raise ValueError(f"Invalid grip labels for {episode['file']}")
+    rows, latency = {}, []
+    for obs_id, index in enumerate(indices):
+        sample = dataset[int(index)]
+        start_ns = monotonic_ns()
+        observation = Observation("offline_replay", obs_id, split["task"], start_ns,
+                                  sample["cameras"], sample["images"], sample["state"])
+        arm, grip = runner.run(observation)
+        latency.append((monotonic_ns() - start_ns) / 1e6)
+        n = int(sample["valid"][:EXECUTE].sum())
+        target = sample["target"][:n]
+        previous = np.vstack((sample["state"][None, 7:], target[:-1]))
+        moving = (np.abs(target[:, :6] - previous[:, :6]).max(axis=-1) > args.motion_rad)
+        joint_error = arm[:n] - target[:, :6]
+        digest = sample["episode_sha256"]
+        record = dict(joint=joint_error, moving=joint_error[moving])
+        if predictor.grip_mode == "width_m":
+            record["grip"] = grip[:n] - target[:, 6]
+        else:
+            start = sample["start"]
+            record["grip"] = grip[:n]
+            record["intent"] = np.asarray(labels[digest][start:start + n]) if args.labels else np.zeros(n)
+        rows.setdefault(digest, []).append(record)
+    all_rows = [entry for episode in rows.values() for entry in episode]
+    return dict(status="completed", scope="offline_observations_only", task=split["task"],
+                partition=args.partition, windows=len(indices), policy=args.policy,
+                checkpoint_id=predictor.digest, horizon=HORIZON, execute=EXECUTE,
+                split_sha256=sha256_file(args.split), grip_mode=predictor.grip_mode,
+                motion_rad_per_command=args.motion_rad, paths_verified=predictor.manifest,
+                labels_sha256=sha256_file(args.labels) if args.labels else None,
+                latency_ms=dict(p50=float(np.median(latency)), p95=float(np.percentile(latency, 95))),
+                metrics=summarize(all_rows, predictor.grip_mode),
+                per_episode={digest: summarize(records, predictor.grip_mode) for digest, records in rows.items()})
+
+
+def main():
+    parser = ArgumentParser(description=__doc__)
+    parser.add_argument("root", type=Path)
+    parser.add_argument("split", type=Path)
+    parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--policy", choices=("hold", "bar", "tree"), required=True)
+    parser.add_argument("--partition", choices=("dev", "test"), default="dev")
+    parser.add_argument("--device", default="cuda:0")
+    parser.add_argument("--base", type=Path)
+    parser.add_argument("--bar-run", type=Path)
+    parser.add_argument("--tree-run", type=Path)
+    parser.add_argument("--codec-run", type=Path)
+    parser.add_argument("--stage", choices=("final_only", "joint"))
+    parser.add_argument("--depth", type=int, choices=(8, 16, 24))
+    parser.add_argument("--labels", type=Path)
+    parser.add_argument("--motion-rad", type=float, default=0.01)
+    parser.add_argument("--max-latency-s", type=float, default=30)
+    parser.add_argument("--max-windows", type=int, default=0, help="Uniform subset for a smoke test")
+    args = parser.parse_args()
+    if (args.max_windows < 0 or not np.isfinite(args.motion_rad) or args.motion_rad <= 0
+            or not np.isfinite(args.max_latency_s) or args.max_latency_s <= 0):
+        parser.error("Positive motion and latency bounds are required, and max-windows must be nonnegative")
+    if args.out.exists():
+        raise FileExistsError(args.out)
+    result = replay(args)
+    write_new_json(args.out, result)
+    print(json.dumps(result["metrics"], ensure_ascii=False))
+
+
+if __name__ == "__main__":
+    main()

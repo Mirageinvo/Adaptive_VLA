@@ -12,20 +12,28 @@ from square_libero_joint_sr import paired_sr, square, square_panel
 
 def matched_training(paths, trace_dirs=()):
     result = {}
+    manifests = [(path, json.loads(path.read_text())) for path in paths]
+    baselines = {sha256(path): manifest["seed"] for path, manifest in manifests
+                 if not manifest.get("continuation")}
+    used_traces = set()
     traces = {}
     for folder in trace_dirs:
         pair = [folder / f"{mode}_trace.json"
                 for mode in ("parents_attn24", "progressive_flat_attn24")]
         tree, flat = (json.loads(path.read_text()) for path in pair)
         config = tree["config"]
-        if config != flat["config"]:
-            raise ValueError("Paired continuation traces use different training contracts")
         baseline = config["start_manifest_sha256"]
+        if (flat["config"]["start_manifest_sha256"] != baseline or baseline not in baselines
+                or any(trace["config"]["seed"] != baselines[baseline] for trace in (tree, flat))):
+            raise ValueError("Explicit traces must match the hash and seed of a supplied starting manifest")
+        for trace in (tree, flat):
+            start = trace["config"].get("history_start_update", trace["config"].get("start_update", 4500))
+            if [row["step"] for row in trace["updates"]] != list(range(start + 1, start + 1 + len(trace["updates"]))):
+                raise ValueError("The trace is incomplete or contains nonconsecutive updates")
         if baseline in traces:
             raise ValueError("Supply only one pair of traces for each starting manifest")
         traces[baseline] = (pair, (tree, flat))
-    for path in paths:
-        manifest = json.loads(path.read_text())
+    for path, manifest in manifests:
         if manifest["status"] != "completed" or not manifest["full"] or not manifest["matched_readout"]:
             raise ValueError("Use completed full-training manifests")
         seed = str(manifest["seed"])
@@ -35,22 +43,33 @@ def matched_training(paths, trace_dirs=()):
         variants = {}
         continuation = manifest.get("continuation")
         trace_pair = None
-        if continuation and continuation["start_manifest_sha256"] in traces:
-            trace_pair = traces[continuation["start_manifest_sha256"]]
-            if any(trace["config"] != continuation for trace in trace_pair[1]):
-                raise ValueError("The continuation traces do not match the checkpoint manifest")
+        if continuation:
+            anchor = continuation["start_manifest_sha256"]
+            if baselines.get(anchor) != manifest["seed"]:
+                raise ValueError("The continuation does not match a supplied starting manifest and seed")
+            trace_pair = traces.get(anchor)
+            if trace_pair is not None:
+                used_traces.add(anchor)
         for i, (name, report) in enumerate((("tree", tree), ("progressive_flat", flat))):
             if continuation:
-                if report.get("continuation", continuation) != continuation:
+                arm = ("parents_attn24", "progressive_flat_attn24")[i]
+                contract = dict(continuation)
+                codes = manifest.get("continuation_code_sha256_by_arm", {})
+                if arm in codes:
+                    contract["training_code_sha256"] = codes[arm]
+                if report.get("continuation", continuation) != contract:
                     raise ValueError("The checkpoint contains mixed continuation contracts")
                 step = manifest["updates"]
                 validation = {str(step): report["validation"]}
                 trace = trace_pair[1][i] if trace_pair else None
                 rows = []
                 if trace is not None:
+                    cycle = str(9000 if step <= 9000 else 18000)
+                    if trace.get("stage_contracts", {}).get(cycle, trace["config"]) != contract:
+                        raise ValueError("The continuation traces do not match the checkpoint manifest")
                     validation = {key: value for key, value in trace["validation"].items() if int(key) <= step}
                     rows = [row for row in trace["updates"] if row["step"] <= step]
-                    start = continuation.get("start_update", 4500)
+                    start = continuation.get("history_start_update", continuation.get("start_update", 4500))
                     if ([row["step"] for row in rows] != list(range(start + 1, step + 1))
                             or validation.get(str(step)) != report["validation"] or str(start) not in validation):
                         raise ValueError("The trace is incomplete or differs from the published validation")
@@ -75,10 +94,14 @@ def matched_training(paths, trace_dirs=()):
             if "variants" in seed_result:
                 raise ValueError("Duplicate baseline training checkpoint")
             seed_result.update(entry)
+    if used_traces != traces.keys():
+        raise ValueError("An explicit trace pair did not match any supplied continuation checkpoint")
     return result
 
 
-def training_gain(tree_start, flat_start, tree_end, flat_end, start_pilots, end_pilots, count):
+def training_gain(tree_start, flat_start, tree_end, flat_end, start_pilots, end_pilots, count, end_step=9000):
+    if end_step not in (9000, 13500, 18000):
+        raise ValueError("Use one of the registered continuation budgets")
     initial, keys, seeds = square_panel(tree_start, flat_start)
     final, other_keys, other_seeds = square_panel(tree_end, flat_end)
     if keys != other_keys or len(keys) != count or seeds != other_seeds:
@@ -88,14 +111,14 @@ def training_gain(tree_start, flat_start, tree_end, flat_end, start_pilots, end_
     fields = ("study_bank_sha256", "study_renderer", "gpu", "simulator_versions", "horizon",
               "execute", "plan_horizon", "temporal_ensemble", "exit_depth",
               "query_layers", "readout_geometry_sha256")
-    for panel, paths, step in ((initial, start_pilots, 4500), (final, end_pilots, 9000)):
+    for panel, paths, step in ((initial, start_pilots, 4500), (final, end_pilots, end_step)):
         for i, path in enumerate(paths):
             manifest = json.loads(path.read_text())
             manifest_hash = sha256(path)
             if (manifest["status"] != "completed" or not manifest["matched_readout"]
                     or not manifest["full"] or manifest["seed"] != seeds[i] or manifest["updates"] != step):
                 raise ValueError(f"{path}: wrong training budget or seed")
-            if step == 9000 and manifest["continuation"]["start_manifest_sha256"] != sha256(start_pilots[i]):
+            if step != 4500 and manifest["continuation"]["start_manifest_sha256"] != sha256(start_pilots[i]):
                 raise ValueError(f"{path}: continuation belongs to another baseline")
             for plan, _ in (panel[i], panel[i + len(seeds)]):
                 report = manifest[plan["policy_mode"]]
@@ -118,17 +141,21 @@ def training_gain(tree_start, flat_start, tree_end, flat_end, start_pilots, end_
         draws = values[:, draw_indices].mean(axis=-1)
         def record(rows, samples):
             return dict(delta_pp=float(100 * rows.mean()),
-                        ci95_pp=np.quantile(100 * samples, [.025, .975]).tolist())
+                        ci95_pp=np.quantile(100 * samples, [.025, .975]).tolist(),
+                        wins=int((rows > 0).sum()), losses=int((rows < 0).sum()),
+                        agreement=float((rows == 0).mean()))
         return dict(joint=record(values, draws.mean(axis=0)),
                     per_seed={str(seed): record(values[i], draws[i]) for i, seed in enumerate(seeds)})
 
     return dict(role="exploratory", common_starts=count, seeds=seeds, depth=initial[0][0]["exit_depth"],
                 resampling_unit="physical start shared by both budgets, architectures and seeds",
-                bootstrap_draws=len(draw_indices), updates=[4500, 9000], tree_gain=summary(tree),
+                bootstrap_draws=len(draw_indices), updates=[4500, end_step], tree_gain=summary(tree),
+                architecture_delta={str(step): summary(values[:len(seeds)].astype(int) - values[len(seeds):].astype(int))
+                                    for step, values in ((4500, before), (end_step, after))},
                 progressive_flat_gain=summary(flat), difference_in_gain=summary(difference),
                 successes={key: dict(tree=values[:len(seeds)].sum(axis=1).tolist(),
                                      progressive_flat=values[len(seeds):].sum(axis=1).tolist())
-                           for key, values in (("4500", before), ("9000", after))},
+                           for key, values in (("4500", before), (str(end_step), after))},
                 inputs={str(p): sha256(p) for p in (*tree_start, *flat_start, *tree_end, *flat_end,
                                                     *start_pilots, *end_pilots)})
 
@@ -221,6 +248,7 @@ def main():
     for name in ("tree-start", "flat-start", "tree-end", "flat-end", "start-pilots", "end-pilots"):
         gain.add_argument(f"--{name}", nargs="+", required=True, type=Path)
     gain.add_argument("--count", type=int, default=64)
+    gain.add_argument("--end-step", type=int, choices=(9000, 13500, 18000), default=9000)
     for command in (training, errors, interaction, named_depth, gain):
         command.add_argument("--out", required=True, type=Path)
     args = parser.parse_args()
@@ -234,7 +262,7 @@ def main():
             parser.error("Use the complete registered bank")
     elif args.mode == "training-gain":
         result = training_gain(args.tree_start, args.flat_start, args.tree_end, args.flat_end,
-                               args.start_pilots, args.end_pilots, args.count)
+                               args.start_pilots, args.end_pilots, args.count, args.end_step)
     else:
         result = depth_interaction(args.tree16, args.flat16, args.tree24, args.flat24, args.count)
     write_json(args.out, result)

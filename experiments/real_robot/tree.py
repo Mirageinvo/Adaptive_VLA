@@ -3,15 +3,21 @@
 from argparse import ArgumentParser
 from contextlib import nullcontext
 from dataclasses import asdict
+from hashlib import sha256
 import json
 from pathlib import Path
+import random
 import sys
 
 import numpy as np
 import torch
 
-from .data import EXECUTE, HORIZON, SCHEMA, Windows, sha256_file, write_new_json
+from .data import EXECUTE, HORIZON, SCHEMA, Windows, sha256_file
 from .policy import decode_tree, make_tree, prepare_bar_observation, tree_loss
+from .resume import (atomic_json, best_path, load_training_state, publish_weights,
+                     release_superseded_best, restore_training_state, restore_validation,
+                     restore_weights, save_best, save_training_state,
+                     save_weights, training_directory, validation_state, verify_config)
 from .schedule import Budget, Validation
 from .tracking import TrainingCurves
 
@@ -61,21 +67,28 @@ def losses(model, processor, rows, config, labels, device, dtype, depths):
 
 def train(args):
     split = json.loads(args.split.read_text())
-    with TrainingCurves(args.out, "tree", split["task"], args.seed, config_path=args.wandb_config) as curves:
+    with training_directory(args.out, resume=args.resume), \
+            TrainingCurves(args.out, "tree", split["task"], args.seed, config_path=args.wandb_config) as curves:
         train_tree(args, split, curves)
+
+
+def stage_optimizer(model, active, lr):
+    """Reset gradients at the boundary and keep optimizer/clipping scopes identical."""
+    model.zero_grad(set_to_none=True)
+    for p in model.parameters():
+        p.requires_grad_(id(p) in active)
+    parameters = [p for p in model.parameters() if p.requires_grad]
+    return torch.optim.AdamW(parameters, lr=lr), parameters
 
 
 def train_tree(args, split, curves):
     from robomimic_bar_fitcheck import CODEC, POSITION_OFFSET, bar_model, bar_processor, snapshot_file_hashes
     from robomimic_can_bar_eval import restore_trainable
-    from robomimic_can_bar_train import save_trainable
 
     if min(args.final_steps, args.warmup, args.joint_steps, args.batch_size, args.accumulation, args.dev_count) < 1:
         raise ValueError("Training budgets and batch sizes must be positive")
     if min(args.lr, args.head_lr) <= 0:
         raise ValueError("Learning rates must be positive")
-    if args.out.exists():
-        raise FileExistsError(args.out)
     device = torch.device(args.device)
     if device.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable")
@@ -99,6 +112,7 @@ def train_tree(args, split, curves):
     development = Windows(args.root, split, "dev", stride=EXECUTE)
     dev_ids = np.linspace(0, len(development) - 1, min(args.dev_count, len(development)), dtype=int)
     torch.manual_seed(args.seed)
+    random.seed(args.seed)
     sampler = np.random.default_rng(args.seed)
     sys.path.insert(0, str(CODEC))
     bar = bar_model(args.base, device, dtype, "eager")
@@ -111,7 +125,8 @@ def train_tree(args, split, curves):
         parameter.requires_grad_(True)
     trainable = {id(parameter) for parameter in model.parameters() if parameter.requires_grad}
     heads = {id(parameter) for parameter in model.heads_params()}
-    args.out.mkdir(parents=True, exist_ok=False)
+    names = [key for key, p in model.named_parameters() if id(p) in trainable]
+    label_hash = sha256_file(args.labels)
     audit_row = development[dev_ids[0]]
 
     @torch.no_grad()
@@ -122,33 +137,61 @@ def train_tree(args, split, curves):
         with ctx:
             output = model(batch, POSITION_OFFSET, state, exit_depth=24)
         decoded = decode_tree(output, config["action_center"][:6], config["action_scale"][:6])
-        return [tensor.cpu() for tensor in decoded.values()]
+        return [sha256(tensor.cpu().contiguous().numpy().tobytes()).hexdigest() for tensor in decoded.values()]
 
     schedule = args.schedule or args.out.parent / "tree_schedule.json"
     overrides = json.loads(schedule.read_text()) if schedule.is_file() else {}
-    stages = [
+    defaults = [
         ("final_only", Budget(args.final_steps, args.eval_every), (24,), trainable - heads, args.lr),
         ("heads", Budget(args.warmup, min(args.eval_every, args.warmup)), (8, 16), heads, args.head_lr),
         ("joint", Budget(args.joint_steps, args.eval_every), (8, 16, 24), trainable, args.lr),
     ]
-    audit_plan = None
-    global_step = 0
-    for name, default, depths, active, lr in stages:
-        budget = Budget(**(asdict(default) | overrides.get(name, {})))
+    if set(overrides) - {stage[0] for stage in defaults}:
+        raise ValueError("Unknown Tree stage in the training schedule")
+    stages = [(name, Budget(**(asdict(default) | overrides.get(name, {}))), depths, active, lr)
+              for name, default, depths, active, lr in defaults]
+    params = dict(schema=SCHEMA, task=split["task"], split_sha256=sha256_file(args.split),
+                  bar_config_sha256=sha256_file(args.bar_run / "train.json"),
+                  bar_weights_sha256=config["weights_sha256"], labels_sha256=label_hash,
+                  seed=args.seed, batch_size=args.batch_size, accumulation=args.accumulation,
+                  dtype=str(dtype), dev_indices=dev_ids.tolist(),
+                  stages={name: dict(budget=asdict(budget), lr=lr, depths=list(depths))
+                          for name, budget, depths, _active, lr in stages})
+    config_sha = verify_config(args.out / "config.json", params, resume=args.resume)
+    state = load_training_state(args.out, config_sha) if args.resume else None
+    progress = state["progress"] if state else None
+    if progress and progress["stage"] not in params["stages"]:
+        raise ValueError("Checkpoint has an unknown Tree training stage")
+    global_step = progress["global_step"] if progress else 0
+    history = progress["history"] if progress else []
+    for record in history:
+        atomic_json(args.out / f'{record["stage"]}_eval_{record["step"]:06d}.json', record)
+    for name, budget, depths, active, lr in stages:
+        if progress and progress["stage"] != name:
+            continue
         validation = Validation(budget)
-        best = None
+        best, best_ref, warmup_start = None, None, None
+        last_step, stop_reason = 0, None
         weights = args.out / f"tree_{name}.pt"
-        included = [key for key, p in model.named_parameters() if id(p) in trainable]
-        if name == "heads":
+        optimizer, active_params = stage_optimizer(model, active, lr)
+        if progress:
+            restore_training_state(state, model, names, optimizer, sampler, device)
+            restore_validation(validation, progress["validation"])
+            best, best_ref = progress["best"], progress["best_ref"]
+            last_step, stop_reason = progress["step"], progress["stop_reason"]
+            warmup_start = progress["warmup_start"]
+            best_path(args.out, best_ref)
+            del state
+            progress = None
+            print(f"Tree restored {name} at validation step {last_step}, best={validation.best_step}", flush=True)
+        elif name == "heads":
             model.readout8.load_state_dict(model.readout.state_dict())
             model.readout16.load_state_dict(model.readout.state_dict())
-            audit_plan = final_exit()
-        for p in model.parameters():
-            p.requires_grad_(id(p) in active)
-        optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=lr)
+            warmup_start = final_exit()
         model.train(name != "heads")
         model.bar.vlm.vision_model.eval()
-        for step in range(1, budget.steps + 1):
+        remaining = range(last_step + 1, budget.steps + 1) if stop_reason is None else ()
+        for step in remaining:
             global_step += 1
             optimizer.zero_grad(set_to_none=True)
             updates = []
@@ -161,7 +204,7 @@ def train_tree(args, split, curves):
                 (loss / args.accumulation).backward()
                 updates.append(exit_losses.detach())
             mean_update = torch.stack(updates).mean(dim=0)
-            grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1.0, error_if_nonfinite=True)
+            grad_norm = torch.nn.utils.clip_grad_norm_(active_params, 1.0, error_if_nonfinite=True)
             optimizer.step()
             evaluate_now = budget.due(step)
             if step == 1 or step % curves.every == 0 or evaluate_now:
@@ -183,35 +226,48 @@ def train_tree(args, split, curves):
             curves.log(global_step, {**curve_metrics, **{f"dev/L{depth}_loss": float(value)
                                   for depth, value in zip(depths, mean_validation, strict=True)}})
             improved, plateau = validation.update(step, float(mean_validation.mean()))
+            previous_best = best_ref
             if improved:
-                save_trainable(model, weights, include_frozen=included)
+                best_ref = save_best(args.out, name, step, model, names)
                 best = mean_validation.tolist()
-            save_trainable(model, args.out / "tree_last.pt", include_frozen=included)
-            temporary = args.out / "training_state.tmp"
-            torch.save(dict(stage=name, step=step, optimizer=optimizer.state_dict(),
-                            sampler=sampler.bit_generator.state, cpu_rng=torch.get_rng_state(),
-                            cuda_rng=torch.cuda.get_rng_state(device) if device.type == "cuda" else None), temporary)
-            temporary.replace(args.out / "training_state.pt")
-            write_new_json(args.out / f"{name}_eval_{step:06d}.json",
-                           dict(step=step, best_step=validation.best_step, validation=mean_validation.tolist()))
-            if plateau or step == budget.steps:
+            record = dict(stage=name, step=step, global_step=global_step, best_step=validation.best_step,
+                          validation=mean_validation.tolist())
+            history.append(record)
+            last_step = step
+            stop_reason = "validation_plateau" if plateau else "budget_reached" if step == budget.steps else None
+            position = dict(stage=name, step=step, global_step=global_step, stop_reason=stop_reason,
+                            best=best, best_ref=best_ref, history=history, warmup_start=warmup_start,
+                            validation=validation_state(validation))
+            save_training_state(args.out, config_sha, position, model, names, optimizer, sampler, device)
+            release_superseded_best(args.out, previous_best, best_ref)
+            atomic_json(args.out / f"{name}_eval_{step:06d}.json", record)
+            if stop_reason:
                 break
             model.train(name != "heads")
             model.bar.vlm.vision_model.eval()
-        assert best is not None
-        restore_trainable(model, weights, include_frozen=included)
-        if name == "heads":
-            for before, after in zip(audit_plan, final_exit(), strict=True):
-                torch.testing.assert_close(before, after, atol=0, rtol=0)
+        assert best is not None and stop_reason
+        selected = best_path(args.out, best_ref)
+        last = args.out / f"tree_{name}_last.pt"
+        if last_step == validation.best_step:
+            publish_weights(selected, last)
+        else:
+            save_weights(last, model, names)
+        restore_weights(model, names, torch.load(selected, map_location="cpu", weights_only=True))
+        model.eval()
+        if name == "heads" and warmup_start != final_exit():
+            raise RuntimeError("Frozen L24 predictions changed during early-exit warmup")
         with torch.no_grad():
             reloaded = [losses(model, processor, [development[i]], config, labels, device, dtype, depths)
                         .cpu().numpy() for i in dev_ids]
         np.testing.assert_allclose(np.mean(reloaded, axis=0), best, rtol=1e-5, atol=1e-6)
-        write_new_json(args.out / f"{name}.json", dict(
-            config, bar_weights_sha256=config["weights_sha256"], labels_sha256=sha256_file(args.labels),
+        publish_weights(selected, weights)
+        if name == "joint":
+            publish_weights(last, args.out / "tree_last.pt")
+        atomic_json(args.out / f"{name}.json", dict(
+            config, bar_weights_sha256=config["weights_sha256"], labels_sha256=label_hash,
             stage=name, depths=depths, steps=budget.steps, budget=asdict(budget), seed=args.seed, lr=lr,
-            batch_size=args.batch_size, accumulation=args.accumulation, best_step=validation.best_step, last_step=step,
-            stop_reason="validation_plateau" if plateau else "budget_reached",
+            batch_size=args.batch_size, accumulation=args.accumulation,
+            best_step=validation.best_step, last_step=last_step, global_step=global_step, stop_reason=stop_reason,
             validation=best, validation_count=len(dev_ids), reload_verified=True,
             weights_sha256=sha256_file(weights)))
 
@@ -232,6 +288,7 @@ def main():
     parser.add_argument("--accumulation", type=int, default=4)
     parser.add_argument("--eval-every", type=int, default=1000)
     parser.add_argument("--schedule", type=Path, help="JSON stage budgets (default: tree_schedule.json beside the run)")
+    parser.add_argument("--resume", action="store_true")
     parser.add_argument("--dev-count", type=int, default=32)
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--lr", type=float, default=2e-5)

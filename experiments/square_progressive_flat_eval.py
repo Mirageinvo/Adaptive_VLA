@@ -156,6 +156,7 @@ def evaluate(args):
         pilot_hash = sha256(args.pilot / "pilot.json")
         rows, case_labels, archived = phase_cases(phase, bank["rows"], bank_hash, pilot_hash, args.depths[0], args.count)
         phase_counts = {mode: {} for mode in ARMS}
+        contact_counts = {mode: {} for mode in ARMS}
     audit = read(args.aa) if args.aa else None
     if audit and (audit["bank_sha256"] != bank_hash or audit["pilot_sha256"] != sha256(args.pilot / "pilot.json")):
         raise ValueError("Use the A/A audit for this pair and bank")
@@ -197,14 +198,18 @@ def evaluate(args):
                 if start_keys(result, True) != start_keys(rows, True):
                     raise ValueError("The rollout did not reproduce the frozen starts")
                 if phase:
-                    from robomimic_square_progress import failure_stage
+                    from robomimic_square_progress import contact_failure_stage, failure_stage
 
                     stages = Counter()
+                    contact_stages = Counter()
                     for row, reference in zip(result, archived[mode], strict=True):
                         if any(row[key] != reference[key] for key in AA_FIELDS):
                             raise ValueError(f"Phase replay differs from the archived rollout at seed {row['seed']}")
                         stages[failure_stage(row["square_progress"], row["success"])] += 1
+                        if "contact_v2" in row["square_progress"]:
+                            contact_stages[contact_failure_stage(row["square_progress"], row["success"])] += 1
                     phase_counts[mode] = dict(stages)
+                    contact_counts[mode] = dict(contact_stages)
                 print(mode, f"L{depth}", replica, len(result), sum(row["success"] for row in result), flush=True)
             del policy, base_metadata
             torch.cuda.empty_cache()
@@ -212,7 +217,8 @@ def evaluate(args):
         freeze_json(args.out / "phase_summary.json", dict(
             role="retrospective sample of discordant outcomes, not an estimate of population stage frequencies",
             depth=args.depths[0], bank_sha256=bank_hash, training_seed=contract["seed"],
-            archive_sha256=[sha256(p) for p in phase], case_labels=case_labels, stages=phase_counts))
+            archive_sha256=[sha256(p) for p in phase], case_labels=case_labels, stages=phase_counts,
+            contact_v2_stages=contact_counts))
     elif args.audit:
         results = {mode: {str(depth): compare_aa(args.out / f"{mode}_L{depth}_a.json",
                                                 args.out / f"{mode}_L{depth}_b.json")

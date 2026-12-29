@@ -5,6 +5,7 @@ from contextlib import nullcontext
 from dataclasses import asdict
 import json
 from pathlib import Path
+import random
 import sys
 from time import perf_counter
 
@@ -12,9 +13,13 @@ import h5py
 import numpy as np
 import torch
 
-from .data import EXECUTE, HORIZON, SCHEMA, Windows, sha256_file, write_new_json
+from .data import EXECUTE, HORIZON, SCHEMA, Windows, sha256_file
 from .codec import fit_action_scale, normalize
 from .policy import checked_affine, prepare_bar_observation
+from .resume import (atomic_json, best_path, load_training_state, publish_weights,
+                     release_superseded_best, restore_training_state, restore_validation,
+                     restore_weights, save_best, save_training_state,
+                     save_weights, training_directory, validation_state, verify_config)
 from .schedule import Budget, Validation, load_budget
 from .tracking import TrainingCurves
 
@@ -101,25 +106,23 @@ def batch_loss(model, processor, codec, samples, center, scale, action_center, a
 
 def train(args):
     split = json.loads(args.split.read_text())
-    with TrainingCurves(args.out, "bar", split["task"], args.seed, config_path=args.wandb_config) as curves:
+    with training_directory(args.out, resume=args.resume), \
+            TrainingCurves(args.out, "bar", split["task"], args.seed, config_path=args.wandb_config) as curves:
         train_bar(args, split, curves)
 
 
 def train_bar(args, split, curves):
     from robomimic_bar_fitcheck import CODEC, bar_model, bar_processor, snapshot_file_hashes
-    from robomimic_can_bar_train import save_trainable
-    from robomimic_can_bar_eval import restore_trainable
 
     budget = load_budget(args.schedule or args.out.parent / "bar_schedule.json", Budget(args.steps, args.eval_every))
     if min(args.batch_size, args.accumulation, args.dev_batches) < 1 or args.lr <= 0:
         raise ValueError("Positive counts and learning rate are required")
-    if args.out.exists():
-        raise FileExistsError(args.out)
     device = torch.device(args.device)
     if device.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable")
     dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
     torch.manual_seed(args.seed)
+    random.seed(args.seed)
     sampler = np.random.default_rng(args.seed)
     report = json.loads((args.codec_run / "train.json").read_text())
     if (report["schema"] != SCHEMA or split["task"] != report["task"]
@@ -144,9 +147,11 @@ def train_bar(args, split, curves):
     action_scale = np.array(report["scale"], dtype=np.float32)
     processor = bar_processor(args.base)
     model = bar_model(args.base, device, dtype, "eager")
-    optimizer = torch.optim.AdamW((p for p in model.parameters() if p.requires_grad), lr=args.lr)
+    active = {key: p for key, p in model.named_parameters() if p.requires_grad}
+    optimizer = torch.optim.AdamW(active.values(), lr=args.lr)
     model.train()
     model.vlm.vision_model.eval()
+    indices = np.linspace(0, len(development) - 1, min(len(development), args.dev_batches), dtype=int)
     params = dict(schema=SCHEMA, task=split["task"], split_sha256=report["split_sha256"],
                   horizon=HORIZON, execute=EXECUTE, codec_weights_sha256=best["weights_sha256"],
                   codec_config_sha256=sha256_file(codec_path / "config.json"),
@@ -154,14 +159,30 @@ def train_bar(args, split, curves):
                   action_center=report["center"], action_scale=report["scale"],
                   state_center=center.tolist(), state_scale=scale.tolist(), steps=budget.steps, budget=asdict(budget),
                   lr=args.lr, seed=args.seed, batch_size=args.batch_size, accumulation=args.accumulation,
-                  dtype=str(dtype))
-    args.out.mkdir(parents=True, exist_ok=False)
-    write_new_json(args.out / "config.json", params)
-    indices = np.linspace(0, len(development) - 1, min(len(development), args.dev_batches), dtype=int)
+                  dtype=str(dtype), dev_indices=indices.tolist())
+    config_sha = verify_config(args.out / "config.json", params, resume=args.resume)
     weights = args.out / "bar_weights.pt"
     validation = Validation(budget)
     best = None
-    for step in range(1, budget.steps + 1):
+    best_ref = None
+    history = []
+    token_best = None
+    last_step = 0
+    stop_reason = None
+    if args.resume and (state := load_training_state(args.out, config_sha)) is not None:
+        restore_training_state(state, model, active, optimizer, sampler, device)
+        progress = state["progress"]
+        restore_validation(validation, progress["validation"])
+        last_step, stop_reason = progress["step"], progress["stop_reason"]
+        history, best = progress["history"], progress["best"]
+        best_ref, token_best = progress["best_ref"], progress["token_best"]
+        best_path(args.out, best_ref)
+        for record in history:
+            atomic_json(args.out / f'eval_{record["step"]:06d}.json', record)
+        del state
+        print(f"BAR restored at validation step {last_step}, best={validation.best_step}", flush=True)
+    remaining = range(last_step + 1, budget.steps + 1) if stop_reason is None else ()
+    for step in remaining:
         optimizer.zero_grad(set_to_none=True)
         logged = []
         for _ in range(args.accumulation):
@@ -170,7 +191,7 @@ def train_bar(args, split, curves):
                               device, dtype)
             (loss / args.accumulation).backward()
             logged.append(loss.detach())
-        grad_norm = torch.nn.utils.clip_grad_norm_(model.parameters(), 1, error_if_nonfinite=True)
+        grad_norm = torch.nn.utils.clip_grad_norm_(active.values(), 1, error_if_nonfinite=True)
         optimizer.step()
         evaluate_now = budget.due(step)
         if step == 1 or step % curves.every == 0 or evaluate_now:
@@ -186,36 +207,48 @@ def train_bar(args, split, curves):
                                action_center, action_scale, device, dtype)
         mae, rmse = metrics["dev_prefix_mae"], metrics["dev_prefix_rmse"]
         score = float(np.mean(mae[:6]))
+        if token_best is None or metrics["dev_loss"] < token_best["dev_loss"]:
+            token_best = dict(step=step, dev_loss=metrics["dev_loss"])
         curves.log(step, {**curve_metrics, "dev/token_loss": metrics["dev_loss"],
+                          "dev/min_token_loss": token_best["dev_loss"],
                           "dev/prefix_joint_mae_rad": score, "dev/prefix_joint_rmse_rad": float(np.mean(rmse[:6])),
                           "dev/prefix_grip_width_mae_mm": 1000 * mae[6],
                           "dev/latency_p50_ms": metrics["dev_pilot_latency_ms"][0]})
         improved, plateau = validation.update(step, score)
-        save_trainable(model, args.out / "bar_last.pt")
-        temporary = args.out / "training_state.tmp"
-        torch.save(dict(step=step, optimizer=optimizer.state_dict(), sampler=sampler.bit_generator.state,
-                        cpu_rng=torch.get_rng_state(),
-                        cuda_rng=torch.cuda.get_rng_state(device) if device.type == "cuda" else None),
-                   temporary)
-        temporary.replace(args.out / "training_state.pt")
+        previous_best = best_ref
         if improved:
-            save_trainable(model, weights)
+            best_ref = save_best(args.out, "bar", step, model, active)
             best = metrics
-        write_new_json(args.out / f"eval_{step:06d}.json", dict(metrics, step=step, best_step=validation.best_step))
-        if plateau or step == budget.steps:
+        record = dict(metrics, step=step, best_step=validation.best_step, token_loss_minimum=token_best)
+        history.append(record)
+        last_step = step
+        stop_reason = "validation_plateau" if plateau else "budget_reached" if step == budget.steps else None
+        progress = dict(stage="bar", step=step, global_step=step, stop_reason=stop_reason, history=history,
+                        best=best, best_ref=best_ref, token_best=token_best, validation=validation_state(validation))
+        save_training_state(args.out, config_sha, progress, model, active, optimizer, sampler, device)
+        release_superseded_best(args.out, previous_best, best_ref)
+        atomic_json(args.out / f"eval_{step:06d}.json", record)
+        if stop_reason:
             break
         model.train()
         model.vlm.vision_model.eval()
-    assert best is not None
-    restore_trainable(model, weights)
+    assert best is not None and stop_reason
+    selected = best_path(args.out, best_ref)
+    if last_step == validation.best_step:
+        publish_weights(selected, args.out / "bar_last.pt")
+    else:
+        save_weights(args.out / "bar_last.pt", model, active)
+    restore_weights(model, active, torch.load(selected, weights_only=True, map_location="cpu"))
+    model.eval()
     with torch.no_grad():
         recovered = float(batch_loss(model, processor, codec, [development[indices[0]]], center, scale,
                                      action_center, action_scale, device, dtype))
     if recovered != best["reload_probe"]:
         raise RuntimeError("Loading BAR weights changed the development sample loss")
-    write_new_json(args.out / "train.json", dict(params, **best, best_step=validation.best_step, last_step=step,
-                                                stop_reason="validation_plateau" if plateau else "budget_reached",
-                                                weights_sha256=sha256_file(weights), reload_verified=True))
+    publish_weights(selected, weights)
+    atomic_json(args.out / "train.json", dict(params, **best, best_step=validation.best_step, last_step=last_step,
+                                             stop_reason=stop_reason, token_loss_minimum=token_best,
+                                             weights_sha256=best_ref["sha256"], reload_verified=True))
 
 
 def main():
@@ -231,7 +264,8 @@ def main():
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument("--batch-size", type=int, default=1)
     parser.add_argument("--accumulation", type=int, default=4)
-    parser.add_argument("--dev-batches", type=int, default=32)
+    parser.add_argument("--dev-batches", type=int, default=128)
+    parser.add_argument("--resume", action="store_true")
     parser.add_argument("--seed", type=int, default=101)
     parser.add_argument("--lr", type=float, default=2e-5)
     parser.add_argument("--wandb-config", type=Path, help="JSON settings (default: wandb.json beside the run)")
