@@ -120,6 +120,8 @@ if [[ "$section" == full ]]; then
             --policy hold --device cpu --out "$replay_dir/hold.json"
     fi
     replay_gpu "$replay_dir/bar.json" --policy bar --bar-run "$bar"
+    replay_gpu "$replay_dir/tree_final_only_L24.json" --policy tree --bar-run "$bar" \
+        --tree-run "$out/tree_full" --stage final_only --depth 24 --labels "$reviewed/labels.json"
     for depth in 8 16 24; do
         replay_gpu "$replay_dir/tree_L$depth.json" --policy tree --bar-run "$bar" \
             --tree-run "$out/tree_full" --stage joint --depth "$depth" --labels "$reviewed/labels.json"
@@ -130,8 +132,13 @@ from pathlib import Path
 import sys
 from experiments.real_robot.resume import atomic_json
 root = Path(sys.argv[1])
-names = ("hold", "bar", "tree_L8", "tree_L16", "tree_L24")
+names = ("hold", "bar", "tree_final_only_L24", "tree_L8", "tree_L16", "tree_L24")
 reports = {name: json.loads((root / f"{name}.json").read_text()) for name in names}
+for name, stage, depth in (("tree_final_only_L24", "final_only", 24), ("tree_L8", "joint", 8),
+                           ("tree_L16", "joint", 16), ("tree_L24", "joint", 24)):
+    report = reports[name]
+    if report["policy"] != "tree" or (report["paths_verified"]["stage"], report["paths_verified"]["depth"]) != (stage, depth):
+        raise ValueError(f"Unexpected stage or depth in {name}")
 fields = ("evaluation_bank_sha256", "split_sha256", "windows", "partition", "horizon", "execute",
           "motion_rad_per_command")
 values = {tuple(row[key] for key in fields) for row in reports.values()}
