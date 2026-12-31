@@ -13,6 +13,7 @@ import numpy as np
 from .data import SCHEMA, Windows, check_header, sha256_file, write_new_json
 from .observe import Observation, validate_plan
 from .piper_control import Limits, checked_measurement, plan_targets, retimed_targets
+from .piper_prefix_audit import PrefixAudit
 from .piper_trajectory import MotionRejected
 from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, TASKS
 
@@ -78,7 +79,8 @@ def reconstruct_velocities(position, timestamps):
     return np.vstack((np.zeros(6), np.diff(position[:, :6], axis=0) / interval[:, None]))
 
 
-def audit_episode(path, task, limits, scores, predictor=None, windows=None, first_index=0, expected_rows=None):
+def audit_episode(path, task, limits, scores, predictor=None, windows=None, first_index=0, expected_rows=None,
+                  prefix_audit=None):
     with h5py.File(path, "r") as file:
         rows = check_header(file, task)
         state = file["observations/qpos"][:, 7:].astype(float)
@@ -88,6 +90,7 @@ def audit_episode(path, task, limits, scores, predictor=None, windows=None, firs
         raise ValueError(f"Unexpected record count or feedback in {path}")
     velocity = reconstruct_velocities(state, joint_time)
     episode_scores = {group: Scores() for group in scores}
+    episode_prefix = PrefixAudit() if prefix_audit is not None else None
     for offset in range(0, rows - HORIZON + 1, EXECUTE):
         if predictor is None:
             target = actions[offset:offset + HORIZON]
@@ -102,10 +105,15 @@ def audit_episode(path, task, limits, scores, predictor=None, windows=None, firs
                               sample["images"], sample["state"])
             plan = predictor(obs)
             grip = validate_plan(obs, plan, predictor.digest, predictor.grip_mode)
-        for mode, initial in (("zero", np.zeros(6)), ("backward_difference", velocity[offset])):
-            result = evaluate_window(plan, grip, state[offset], initial, limits)
-            scores[mode].add(result)
-            episode_scores[mode].add(result)
+        if prefix_audit is not None:
+            prefix_audit.evaluate(plan, grip, state[offset], velocity[offset], limits, episode_prefix)
+        else:
+            for mode, initial in (("zero", np.zeros(6)), ("backward_difference", velocity[offset])):
+                result = evaluate_window(plan, grip, state[offset], initial, limits)
+                scores[mode].add(result)
+                episode_scores[mode].add(result)
+    if episode_prefix is not None:
+        return episode_prefix.report()
     return {mode: score.report() for mode, score in episode_scores.items()}
 
 
@@ -138,10 +146,13 @@ def audit(args):
                     raise ValueError(f"Episode changed after split: {path}")
 
     scores = {key: Scores() for key in ("zero", "backward_difference")}
+    prefix_audit = PrefixAudit() if args.variable_study else None
     episodes, first_index = {}, 0
     for path, rows in entries:
-        episodes[path.name] = audit_episode(path, task, limits, scores, predictor, windows, first_index, rows)
-        print(f"Audited {task} {args.policy} {path.name}, {episodes[path.name]['zero']['windows']} windows", flush=True)
+        result = audit_episode(path, task, limits, scores, predictor, windows, first_index, rows, prefix_audit)
+        episodes[path.name] = result
+        count = result["first_action"]["windows"] if args.variable_study else result["zero"]["windows"]
+        print(f"Audited {task} {args.policy} {path.name}, {count} windows", flush=True)
         if windows is not None:
             first_index += (rows + EXECUTE - 1) // EXECUTE
     return dict(task=task, policy=args.policy, partition=partition, horizon=HORIZON, stride=EXECUTE,
@@ -149,11 +160,12 @@ def audit(args):
                 source_sha256=sha256_file(args.root) if not args.split else None,
                 checkpoint_id=predictor.digest if predictor else None, stage=args.stage, depth=args.depth,
                 checkpoint_provenance=predictor.manifest if predictor else None,
-                retiming="synchronized_monotone_cubic_30hz",
+                retiming="uniform_and_variable_cubic_30hz" if args.variable_study else "synchronized_monotone_cubic_30hz",
                 gripper_waypoints="slew_limited_intent" if args.policy == "tree" else "absolute_width",
                 scope="trajectory duration only, excludes sensor age and inference",
                 first_window_velocity="zero when a prior feedback sample is unavailable",
-                aggregate={mode: score.report() for mode, score in scores.items()}, episodes=episodes)
+                aggregate=prefix_audit.report() if prefix_audit is not None else
+                {mode: score.report() for mode, score in scores.items()}, episodes=episodes)
 
 
 def main():
@@ -165,6 +177,7 @@ def main():
     p.add_argument("--partition", choices=("all", "train", "dev", "test"))
     p.add_argument("--limits", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
+    p.add_argument("--variable-study", action="store_true", help="Compare uniform and variable timing for R1/R2/R4/R8")
     for key in ("base", "bar-run", "codec-run", "tree-run"):
         p.add_argument(f"--{key}", type=Path)
     p.add_argument("--stage", choices=("final_only", "joint"))
@@ -179,7 +192,10 @@ def main():
         raise FileExistsError(args.out)
     report = audit(args)
     write_new_json(args.out, report)
-    print(json.dumps(report["aggregate"], allow_nan=False))
+    if args.variable_study:
+        print(json.dumps({"windows": report["aggregate"]["first_action"]["windows"], "report": str(args.out)}))
+    else:
+        print(json.dumps(report["aggregate"], allow_nan=False))
 
 
 if __name__ == "__main__":

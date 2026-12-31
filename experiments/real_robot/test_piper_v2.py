@@ -15,9 +15,10 @@ from unittest.mock import patch
 import numpy as np
 
 from .observe import Observation, Plan
-from .piper_control import Controller, Limits, TICK_NS, retimed_targets, verify_prefix
+from .piper_control import Controller, Limits, TICK_NS, requested_waypoints, retimed_targets, verify_prefix
 from .piper_robot import (CAMERA_TOPICS, COMMAND_TOPIC, JOINT_TOPICS, Inputs, ROS_JOINTS,
                           command_output, decode_image, decode_joints, driver_contract, run_session)
+from .piper_trajectory import monotone_coefficients, polynomial_peaks, retime_variable
 from .protocol import IMAGE_SHAPE, MODEL_CAMERAS
 
 
@@ -113,7 +114,7 @@ class PiperV2Tests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no time to finish R8"):
             self.controller().run(replace(self.obs, received_ns=self.clock.now - 300_000_000), plan_for(self.obs))
 
-        readouts = iter([(RIGHT, np.zeros(6))] * 3)
+        readouts = iter([(RIGHT, np.zeros(6))] * 5)
 
         def io():
             sample = next(readouts, None)
@@ -186,6 +187,57 @@ class PiperV2Tests(unittest.TestCase):
         self.assertEqual(len(commands), 7)
         self.assertTrue(controller.stopped.is_set())
 
+    def test_tracking_feedback_updated_during_publication_preparation(self):
+        inputs = Inputs(self.clock.read, max_age_ns=500_000_000, max_skew_ns=80, future_ns=20,
+                        clock=self.clock.read)
+        velocity = np.zeros(6)
+
+        def publish_feedback(position):
+            sec, nanosec = divmod(self.clock.now, 1_000_000_000)
+            stamp = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=sec, nanosec=nanosec)))
+            for key in (*MODEL_CAMERAS, "fl", "fr"):
+                inputs.record(key, stamp, lambda _: (position, velocity))
+
+        publish_feedback(RIGHT)
+        inputs.status = (self.clock.now, True)
+        inputs.report_interlock(SimpleNamespace(data=True))
+        inputs.arm()
+        commands = []
+        controller = self.controller(io=lambda: inputs.current(execute=True))
+        controller.commit = inputs.commit
+
+        def prepare(row):
+            if commands:
+                divergent = RIGHT.copy()
+                divergent[0] += .04
+                publish_feedback(divergent)
+            return lambda: commands.append(row)
+
+        controller.prepare_publish = prepare
+        with self.assertRaisesRegex(ValueError, "stopped following"):
+            controller.run(self.obs, plan_for(self.obs))
+        self.assertEqual(len(commands), 1)
+        self.assertTrue(controller.stopped.is_set())
+
+    def test_variable_retiming_opens_tree_gripper_inside_deadline(self):
+        plan = plan_for(self.obs, "open_probability")
+        plan.joints_rad[:] = RIGHT[:6]
+        velocity = np.zeros(6)
+        nominal = requested_waypoints(plan, plan.open_probability, RIGHT, self.limits)
+        with self.assertRaisesRegex(ValueError, "requires 16 ticks"):
+            retimed_targets(plan, plan.open_probability, RIGHT, velocity, self.limits, 15)
+        result = retime_variable(np.vstack((RIGHT, nominal)), velocity, self.limits.lower, self.limits.upper,
+                                 self.limits.max_velocity, self.limits.max_joint_acceleration, 15)
+        self.assertLessEqual(result.seconds, .5)
+        self.assertGreater(result.seconds, 8 / 30)
+        durations = np.diff((0., *result.waypoint_times_s))
+        self.assertGreater(np.ptp(durations), .001)
+        peaks, _ = polynomial_peaks(*monotone_coefficients(np.vstack((RIGHT, nominal)), durations))
+        self.assertLessEqual(float(np.max(peaks[:, 6] / durations)), self.limits.max_velocity[6])
+        np.testing.assert_array_equal(result.targets[-1], nominal[-1])
+        np.testing.assert_allclose(result.targets[:, :6], np.broadcast_to(RIGHT[:6], result.targets[:, :6].shape))
+        verify_prefix(result.targets, RIGHT, velocity, self.limits)
+
     def test_retiming_shares_waypoint_ticks_and_respects_both_dynamic_limits(self):
         plan = plan_for(self.obs)
         plan.joints_rad[:8, 0] += np.linspace(.01, .05, 8)
@@ -197,6 +249,12 @@ class PiperV2Tests(unittest.TestCase):
         self.assertGreater(result.brake_ticks, 0)
         self.assertGreater(result.seconds, 8 / 30)
         verify_prefix(result.targets, RIGHT, velocity, self.limits)
+        variable = retime_variable(np.vstack((RIGHT, expected)), velocity, self.limits.lower, self.limits.upper,
+                                   self.limits.max_velocity, self.limits.max_joint_acceleration, 300)
+        self.assertGreater(variable.brake_ticks, 0)
+        self.assertLess(variable.seconds, result.seconds)
+        np.testing.assert_array_equal(variable.targets[-1], expected[-1])
+        verify_prefix(variable.targets, RIGHT, velocity, self.limits)
         with self.assertRaisesRegex(ValueError, "requires .* ticks"):
             retimed_targets(plan, plan.grip_width_m, RIGHT, velocity, self.limits, 8)
         plan.joints_rad[-1, 0] = 10

@@ -154,8 +154,8 @@ class Inputs:
         # preparation and graph discovery outside the commit critical section.
         with self.lock:
             self._check_interlock()
-            self._fresh((*MODEL_CAMERAS, "fl", "fr"))
-            send()
+            _, _, values = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
+            send(values[-1][0])
 
 
 def install_inputs(node, inputs, image_type, joint_type, qos):
@@ -283,9 +283,9 @@ def run_session(args, limits):
                 return inputs.current(execute=args.execute)
 
             def commit(send):
-                def checked_send():
+                def checked_send(latest_position):
                     check_alive()
-                    send()
+                    send(latest_position)
                 inputs.commit(checked_send)
 
             session, previous = uuid4().hex, ()

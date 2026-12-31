@@ -80,13 +80,17 @@ def checked_measurement(values, limits):
     return measured
 
 
-def requested_waypoints(plan, grip, measured, limits):
+def check_plan_bounds(plan, grip, limits):
+    if plan.grip_mode == "width_m":
+        check_targets(np.column_stack((plan.joints_rad, grip)), limits.lower, limits.upper, "Raw BAR plan")
+    else:
+        check_targets(plan.joints_rad, limits.lower[:6], limits.upper[:6], "Raw Tree plan")
+
+
+def proposed_waypoints(plan, grip, measured, limits):
     arm = plan.joints_rad.astype(float)
     if plan.grip_mode == "width_m":
-        full = np.column_stack((arm, grip))
-        check_targets(full, limits.lower, limits.upper, "Raw BAR plan")
-        return full[:EXECUTE]
-    check_targets(arm, limits.lower[:6], limits.upper[:6], "Raw Tree plan")
+        return np.column_stack((arm[:EXECUTE], grip[:EXECUTE]))
     width = desired = measured[6]
     width_step = limits.max_velocity[6] / FREQUENCY_HZ
     widths = []
@@ -102,6 +106,11 @@ def requested_waypoints(plan, grip, measured, limits):
     return np.column_stack((arm[:EXECUTE], widths))
 
 
+def requested_waypoints(plan, grip, measured, limits):
+    check_plan_bounds(plan, grip, limits)
+    return proposed_waypoints(plan, grip, measured, limits)
+
+
 def checked_velocity(velocity):
     velocity = np.asarray(velocity, dtype=float)
     if velocity.shape != (6,) or not np.isfinite(velocity).all():
@@ -109,14 +118,19 @@ def checked_velocity(velocity):
     return velocity
 
 
+def prefix_dynamics(prefix, measured, velocity):
+    speeds = np.diff(np.vstack((measured, prefix)), axis=0) * FREQUENCY_HZ
+    acceleration = np.diff(np.vstack((checked_velocity(velocity), speeds[:, :6])), axis=0) * FREQUENCY_HZ
+    return speeds, acceleration
+
+
 def verify_prefix(prefix, measured, velocity, limits):
     if not np.isfinite(prefix).all():
         raise MotionRejected("nonfinite", "Nonfinite command prefix")
     check_targets(prefix, limits.lower, limits.upper, "Command prefix")
-    speeds = np.diff(np.vstack((measured, prefix)), axis=0) * FREQUENCY_HZ
+    speeds, acceleration = prefix_dynamics(prefix, measured, velocity)
     if np.any(np.abs(speeds) > limits.max_velocity + 1e-12):
         raise MotionRejected("velocity", "Command prefix exceeds the velocity limit, including its first step")
-    acceleration = np.diff(np.vstack((checked_velocity(velocity), speeds[:, :6])), axis=0) * FREQUENCY_HZ
     if np.any(np.abs(acceleration) > limits.max_joint_acceleration + 1e-12):
         raise MotionRejected("acceleration", "Command prefix exceeds the joint acceleration limit")
 
@@ -150,7 +164,7 @@ class Controller:
         self.checkpoint_id, self.grip_mode = checkpoint_id, grip_mode
         self.max_plan_age_ns, self.max_tick_lateness_ns = max_plan_age_ns, max_tick_lateness_ns
         self.io, self.prepare_publish, self.clock = io, prepare_publish, clock
-        self.commit = (lambda send: send()) if commit is None else commit
+        self.commit = (lambda send: send(self.io()[0])) if commit is None else commit
         self.timing, self.last_retimed = timing, None
         self.stopped = threading.Event()
         self.wait = self.stopped.wait if wait is None else wait
@@ -166,6 +180,11 @@ class Controller:
             raise ValueError("Session stopped")
         if not 0 <= (self.clock() if now is None else now) - observation.received_ns <= self.max_plan_age_ns:
             raise ValueError("Observation expired on the robot clock")
+
+    def check_tracking(self, position, previous):
+        actual = checked_measurement(position, self.limits)
+        if np.any(np.abs(actual - previous) > self.limits.tracking_tolerance):
+            raise ValueError("Right arm stopped following the command prefix")
 
     def run(self, observation, plan):
         if not self.busy.acquire(blocking=False):
@@ -210,12 +229,11 @@ class Controller:
             self.wait(max(0., (due - self.clock()) / 1e9))
             self.check_deadline(observation)
             position, _ = self.io()
-            actual = checked_measurement(position, self.limits)
-            if np.any(np.abs(actual - previous) > self.limits.tracking_tolerance):
-                raise ValueError("Right arm stopped following the command prefix")
+            self.check_tracking(position, previous)
             send = self.prepare_publish(target)
 
-            def guarded_send():
+            def guarded_send(latest_position):
+                self.check_tracking(latest_position, previous)
                 now = self.clock()
                 self.check_deadline(observation, now)
                 if not 0 <= now - due <= self.max_tick_lateness_ns:
