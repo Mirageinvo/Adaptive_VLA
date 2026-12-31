@@ -87,20 +87,27 @@ def check_plan_bounds(plan, grip, limits):
         check_targets(plan.joints_rad, limits.lower[:6], limits.upper[:6], "Raw Tree plan")
 
 
-def proposed_waypoints(plan, grip, measured, limits):
-    arm = plan.joints_rad.astype(float)
-    if plan.grip_mode == "width_m":
-        return np.column_stack((arm[:EXECUTE], grip[:EXECUTE]))
-    width = desired = measured[6]
-    width_step = limits.max_velocity[6] / FREQUENCY_HZ
-    widths = []
-    for probability in grip[:EXECUTE]:
+def tree_gripper_goals(probabilities, width, limits):
+    """Return latched target widths, before applying the per-tick slew limit."""
+    desired = width
+    goals = []
+    for probability in probabilities:
         if probability >= limits.open_probability:
             desired = limits.open_width_m
         elif probability <= limits.close_probability:
             desired = limits.close_width_m
-        # The probability specifies an intent. Both timing modes use the same
-        # width waypoints from the nominal controller's slew-limited conversion.
+        goals.append(desired)
+    return np.asarray(goals)
+
+
+def proposed_waypoints(plan, grip, measured, limits):
+    arm = plan.joints_rad.astype(float)
+    if plan.grip_mode == "width_m":
+        return np.column_stack((arm[:EXECUTE], grip[:EXECUTE]))
+    width = measured[6]
+    width_step = limits.max_velocity[6] / FREQUENCY_HZ
+    widths = []
+    for desired in tree_gripper_goals(grip[:EXECUTE], width, limits):
         width += float(np.clip(desired - width, -width_step, width_step))
         widths.append(width)
     return np.column_stack((arm[:EXECUTE], widths))

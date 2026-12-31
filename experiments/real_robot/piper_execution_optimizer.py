@@ -76,6 +76,15 @@ def solve_joint(target, start, initial_velocity, lower, upper, v_max, accelerati
     return start + distance_unit * (position @ result.x + .5 * initial), v_max * result.x
 
 
+def limited_gripper_widths(reference, measured_width, limits):
+    gripper = np.empty(len(reference))
+    width, step = measured_width, DT * limits.max_velocity[6]
+    for index, target in enumerate(reference):
+        width = np.clip(target, max(limits.lower[6], width - step), min(limits.upper[6], width + step))
+        gripper[index] = width
+    return gripper
+
+
 def optimized_prefix(reference, measured, velocity, limits):
     if np.any((measured < limits.lower) | (measured > limits.upper)):
         raise MotionRejected("start_bounds", "Optimization requires a measured start inside command bounds")
@@ -93,11 +102,7 @@ def optimized_prefix(reference, measured, velocity, limits):
         velocities.append(endpoint_speed)
     joints, velocities = np.asarray(joints).T, np.asarray(velocities).T
 
-    gripper = np.empty(len(reference))
-    width, step = measured[6], DT * limits.max_velocity[6]
-    for index, target in enumerate(reference[:, 6]):
-        width = np.clip(target, max(limits.lower[6], width - step), min(limits.upper[6], width + step))
-        gripper[index] = width
+    gripper = limited_gripper_widths(reference[:, 6], measured[6], limits)
     positions = np.column_stack((joints, gripper))
     verify_prefix(positions, measured, velocity, limits)
 

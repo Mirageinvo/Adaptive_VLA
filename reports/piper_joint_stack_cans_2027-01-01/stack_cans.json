@@ -1,0 +1,3689 @@
+{
+  "task": "stack_cans",
+  "dev_windows": 565,
+  "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+  "observation_bank": "e35e10ded164f9aa57d2c83487dffb8a8e7a274f355f1156f406d26a39aad370",
+  "checkpoints": {
+    "hold": {
+      "checkpoint_id": "hold_current_right_state"
+    },
+    "bar": {
+      "checkpoint_id": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "codec_weights_sha256": "70df2f8a39bf4c8fa82f2674f91672fd9fd093bfe6f04af293854196ccf8da25",
+      "codec_verification_sha256": "801bc1b255ed1998d1fe3ae4a79af991eb36fa8828d041317a13ebf27bde832d"
+    },
+    "tree_final_only_L24": {
+      "checkpoint_id": "8d61e75b44dae49e52e1b59949982639c1a6f2312ae27fc24578d89dd8c03e61",
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "tree_weights_sha256": "8d61e75b44dae49e52e1b59949982639c1a6f2312ae27fc24578d89dd8c03e61",
+      "tree_report_sha256": "610fb67a1bc5eee0f24d9315225a599f7028bb9f43e0e43298a87c47b2e4f746",
+      "stage": "final_only",
+      "depth": 24,
+      "labels_sha256": "a9c817745778edeeba7d9ae3b9076991be7c46eec84a62f42576212734c24c46"
+    },
+    "tree_L8": {
+      "checkpoint_id": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "tree_weights_sha256": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "tree_report_sha256": "a04651c68388dd31c86a14a5e1604b48a41d3dc9ec841b2bac32e6084bdc0f77",
+      "stage": "joint",
+      "depth": 8,
+      "labels_sha256": "a9c817745778edeeba7d9ae3b9076991be7c46eec84a62f42576212734c24c46"
+    },
+    "tree_L16": {
+      "checkpoint_id": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "tree_weights_sha256": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "tree_report_sha256": "a04651c68388dd31c86a14a5e1604b48a41d3dc9ec841b2bac32e6084bdc0f77",
+      "stage": "joint",
+      "depth": 16,
+      "labels_sha256": "a9c817745778edeeba7d9ae3b9076991be7c46eec84a62f42576212734c24c46"
+    },
+    "tree_L24": {
+      "checkpoint_id": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "tree_weights_sha256": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "tree_report_sha256": "a04651c68388dd31c86a14a5e1604b48a41d3dc9ec841b2bac32e6084bdc0f77",
+      "stage": "joint",
+      "depth": 24,
+      "labels_sha256": "a9c817745778edeeba7d9ae3b9076991be7c46eec84a62f42576212734c24c46"
+    }
+  },
+  "bootstrap": "exploratory, 20000 paired dev episode draws, command-weighted, fixed checkpoints",
+  "paired": {
+    "all": {
+      "commands": 4490,
+      "eligible_episodes": 8,
+      "valid_draws": 20000,
+      "tree_L8_minus": {
+        "hold": {
+          "delta_rad": 0.00937024217279408,
+          "ci95_rad": [
+            0.005554616030243213,
+            0.013652176849945715
+          ],
+          "lower_error_episodes": 0
+        },
+        "bar": {
+          "delta_rad": -0.04381640214132838,
+          "ci95_rad": [
+            -0.051844170457622574,
+            -0.03625703690014099
+          ],
+          "lower_error_episodes": 8
+        },
+        "tree_final_only_L24": {
+          "delta_rad": -0.008829411348215986,
+          "ci95_rad": [
+            -0.010680329236846836,
+            -0.007435840008151315
+          ],
+          "lower_error_episodes": 8
+        },
+        "tree_L16": {
+          "delta_rad": -0.002801813939192181,
+          "ci95_rad": [
+            -0.00414414459238422,
+            -0.0015132709384067672
+          ],
+          "lower_error_episodes": 7
+        },
+        "tree_L24": {
+          "delta_rad": -0.004982279836384783,
+          "ci95_rad": [
+            -0.006691280178294732,
+            -0.003371049953962327
+          ],
+          "lower_error_episodes": 8
+        }
+      }
+    },
+    "moving": {
+      "commands": 927,
+      "eligible_episodes": 8,
+      "valid_draws": 20000,
+      "tree_L8_minus": {
+        "hold": {
+          "delta_rad": -0.006492703096155467,
+          "ci95_rad": [
+            -0.008361366090907572,
+            -0.004398745547135036
+          ],
+          "lower_error_episodes": 8
+        },
+        "bar": {
+          "delta_rad": -0.03319111304255172,
+          "ci95_rad": [
+            -0.03727205922234043,
+            -0.028551520046087724
+          ],
+          "lower_error_episodes": 8
+        },
+        "tree_final_only_L24": {
+          "delta_rad": -0.008129217291196573,
+          "ci95_rad": [
+            -0.01072305701007101,
+            -0.005826007096541233
+          ],
+          "lower_error_episodes": 8
+        },
+        "tree_L16": {
+          "delta_rad": -0.0016466218580320044,
+          "ci95_rad": [
+            -0.0027257608637340255,
+            -0.0006094590305194615
+          ],
+          "lower_error_episodes": 7
+        },
+        "tree_L24": {
+          "delta_rad": -0.0032920406361742443,
+          "ci95_rad": [
+            -0.004447060543180819,
+            -0.002112076207995415
+          ],
+          "lower_error_episodes": 8
+        }
+      }
+    }
+  },
+  "metrics": {
+    "hold": {
+      "all": 0.008610188029706478,
+      "moving": 0.023686634376645088
+    },
+    "bar": {
+      "all": 0.061796825379133224,
+      "moving": 0.05038505792617798,
+      "events": {
+        "close": {
+          "reviewed": 8,
+          "matched": 5,
+          "missed_in_tolerance": 3,
+          "median_signed_commands": 1.0,
+          "mean_absolute_commands": 3.8,
+          "median_signed_ms": 33.333333333333336,
+          "mean_absolute_ms": 126.66666666666667
+        },
+        "open": {
+          "reviewed": 8,
+          "matched": 7,
+          "missed_in_tolerance": 1,
+          "median_signed_commands": 6.0,
+          "mean_absolute_commands": 5.714285714285714,
+          "median_signed_ms": 200.0,
+          "mean_absolute_ms": 190.47619047619048
+        }
+      },
+      "premature_release": {
+        "episodes": 3,
+        "reviewed_episodes": 8
+      }
+    },
+    "tree_final_only_L24": {
+      "all": 0.0268098171800375,
+      "moving": 0.025323139503598213,
+      "events": {
+        "close": {
+          "reviewed": 8,
+          "matched": 4,
+          "missed_in_tolerance": 4,
+          "median_signed_commands": 0.5,
+          "mean_absolute_commands": 3.0,
+          "median_signed_ms": 16.666666666666668,
+          "mean_absolute_ms": 100.0
+        },
+        "open": {
+          "reviewed": 8,
+          "matched": 8,
+          "missed_in_tolerance": 0,
+          "median_signed_commands": 5.5,
+          "mean_absolute_commands": 5.75,
+          "median_signed_ms": 183.33333333333334,
+          "mean_absolute_ms": 191.66666666666666
+        }
+      },
+      "premature_release": {
+        "episodes": 2,
+        "reviewed_episodes": 8
+      }
+    },
+    "tree_L8": {
+      "all": 0.01798042096197605,
+      "moving": 0.017193924635648727,
+      "events": {
+        "close": {
+          "reviewed": 8,
+          "matched": 2,
+          "missed_in_tolerance": 6,
+          "median_signed_commands": 3.0,
+          "mean_absolute_commands": 3.0,
+          "median_signed_ms": 100.0,
+          "mean_absolute_ms": 100.0
+        },
+        "open": {
+          "reviewed": 8,
+          "matched": 8,
+          "missed_in_tolerance": 0,
+          "median_signed_commands": 4.5,
+          "mean_absolute_commands": 5.25,
+          "median_signed_ms": 150.0,
+          "mean_absolute_ms": 175.0
+        }
+      },
+      "premature_release": {
+        "episodes": 2,
+        "reviewed_episodes": 8
+      }
+    },
+    "tree_L16": {
+      "all": 0.020782236009836197,
+      "moving": 0.018840555101633072,
+      "events": {
+        "close": {
+          "reviewed": 8,
+          "matched": 3,
+          "missed_in_tolerance": 5,
+          "median_signed_commands": 6.0,
+          "mean_absolute_commands": 4.666666666666667,
+          "median_signed_ms": 200.0,
+          "mean_absolute_ms": 155.55555555555557
+        },
+        "open": {
+          "reviewed": 8,
+          "matched": 8,
+          "missed_in_tolerance": 0,
+          "median_signed_commands": 5.5,
+          "mean_absolute_commands": 5.625,
+          "median_signed_ms": 183.33333333333334,
+          "mean_absolute_ms": 187.5
+        }
+      },
+      "premature_release": {
+        "episodes": 1,
+        "reviewed_episodes": 8
+      }
+    },
+    "tree_L24": {
+      "all": 0.022962702438235283,
+      "moving": 0.020485971122980118,
+      "events": {
+        "close": {
+          "reviewed": 8,
+          "matched": 3,
+          "missed_in_tolerance": 5,
+          "median_signed_commands": 6.0,
+          "mean_absolute_commands": 4.666666666666667,
+          "median_signed_ms": 200.0,
+          "mean_absolute_ms": 155.55555555555557
+        },
+        "open": {
+          "reviewed": 8,
+          "matched": 8,
+          "missed_in_tolerance": 0,
+          "median_signed_commands": 5.5,
+          "mean_absolute_commands": 5.5,
+          "median_signed_ms": 183.33333333333334,
+          "mean_absolute_ms": 183.33333333333334
+        }
+      },
+      "premature_release": {
+        "episodes": 1,
+        "reviewed_episodes": 8
+      }
+    }
+  },
+  "execution": {
+    "expert": {
+      "counts": {
+        "start_bounds": 80,
+        "moving_reference": 393,
+        "stopped": 211,
+        "accepted": 321,
+        "h20_in_bounds": 465,
+        "accepted_h20_in_bounds": 321,
+        "start_velocity": 144
+      },
+      "reference_joint_mae_rad": {
+        "count": 321,
+        "mean": 0.0007314989031656374,
+        "median": 0.00025959701961703177,
+        "p90": 0.001994545985902687
+      },
+      "reference_gripper_mae_mm": {
+        "count": 321,
+        "mean": 1.6434337148391307,
+        "median": 0.0,
+        "p90": 5.986664573351574
+      },
+      "signed_progress_vs_expert": {
+        "count": 393,
+        "mean": 0.4803386316851663,
+        "median": 0.0,
+        "p90": 1.076143017456917
+      },
+      "distance_ratio_vs_expert": {
+        "count": 393,
+        "mean": 0.4823223571235926,
+        "median": 0.0,
+        "p90": 1.0766474353333184
+      },
+      "direction_cosine_moving": {
+        "count": 182,
+        "mean": 0.9966782318676904,
+        "median": 0.9999696056999579,
+        "p90": 0.9999999999999674
+      },
+      "paired_direction": {
+        "windows": 182,
+        "transitions": {
+          "aligned_to_aligned": 182
+        },
+        "corrected": 0,
+        "spoiled": 0
+      },
+      "gripper_events": {
+        "open": {
+          "counts": {
+            "eligible": 8,
+            "detected": 8
+          },
+          "signed_error_ms": {
+            "count": 8,
+            "mean": 8.333333333333334,
+            "median": 0.0,
+            "p90": 33.333333333333336
+          },
+          "absolute_error_ms": {
+            "count": 8,
+            "mean": 8.333333333333334,
+            "median": 0.0,
+            "p90": 33.333333333333336
+          }
+        },
+        "close": {
+          "counts": {
+            "eligible": 8,
+            "detected": 8
+          },
+          "signed_error_ms": {
+            "count": 8,
+            "mean": 37.5,
+            "median": 33.333333333333336,
+            "p90": 66.66666666666667
+          },
+          "absolute_error_ms": {
+            "count": 8,
+            "mean": 37.5,
+            "median": 33.333333333333336,
+            "p90": 66.66666666666667
+          }
+        }
+      }
+    },
+    "bar": {
+      "counts": {
+        "start_bounds": 80,
+        "moving_reference": 393,
+        "stopped": 211,
+        "h20_in_bounds": 405,
+        "accepted": 321,
+        "accepted_h20_in_bounds": 287,
+        "start_velocity": 144,
+        "opposite": 49
+      },
+      "reference_joint_mae_rad": {
+        "count": 321,
+        "mean": 0.05102919439978772,
+        "median": 0.04427361165247848,
+        "p90": 0.09451664028761696
+      },
+      "reference_gripper_mae_mm": {
+        "count": 321,
+        "mean": 1.8981239000029846,
+        "median": 0.2067270378271739,
+        "p90": 5.676967941806652
+      },
+      "signed_progress_vs_expert": {
+        "count": 393,
+        "mean": 0.3803139273761676,
+        "median": 0.0,
+        "p90": 1.906840312446998
+      },
+      "distance_ratio_vs_expert": {
+        "count": 393,
+        "mean": 1.7806654925157748,
+        "median": 0.0,
+        "p90": 5.268175457632001
+      },
+      "direction_cosine_moving": {
+        "count": 182,
+        "mean": 0.2617084907440849,
+        "median": 0.30087215315385735,
+        "p90": 0.7779377490912271
+      },
+      "paired_direction": {
+        "windows": 182,
+        "transitions": {
+          "aligned_to_aligned": 98,
+          "opposite_to_opposite": 47,
+          "opposite_to_aligned": 35,
+          "aligned_to_opposite": 2
+        },
+        "corrected": 35,
+        "spoiled": 2
+      },
+      "gripper_events": {
+        "open": {
+          "counts": {
+            "eligible": 8,
+            "detected": 1,
+            "no_crossing": 7
+          },
+          "signed_error_ms": {
+            "count": 1,
+            "mean": -66.66666666666667,
+            "median": -66.66666666666667,
+            "p90": -66.66666666666667
+          },
+          "absolute_error_ms": {
+            "count": 1,
+            "mean": 66.66666666666667,
+            "median": 66.66666666666667,
+            "p90": 66.66666666666667
+          }
+        },
+        "close": {
+          "counts": {
+            "eligible": 8,
+            "detected": 7,
+            "no_crossing": 1
+          },
+          "signed_error_ms": {
+            "count": 7,
+            "mean": -9.523809523809527,
+            "median": 0.0,
+            "p90": 73.33333333333337
+          },
+          "absolute_error_ms": {
+            "count": 7,
+            "mean": 57.14285714285715,
+            "median": 33.333333333333336,
+            "p90": 133.33333333333334
+          }
+        }
+      }
+    },
+    "tree_L8": {
+      "counts": {
+        "start_bounds": 80,
+        "h20_in_bounds": 545,
+        "moving_reference": 393,
+        "stopped": 212,
+        "accepted": 320,
+        "accepted_h20_in_bounds": 320,
+        "start_velocity": 144,
+        "opposite": 43,
+        "continuous_limits": 1
+      },
+      "reference_joint_mae_rad": {
+        "count": 320,
+        "mean": 0.010301710243176465,
+        "median": 0.007901105273212108,
+        "p90": 0.022764027371860923
+      },
+      "reference_gripper_mae_mm": {
+        "count": 320,
+        "mean": 0.9028194590660554,
+        "median": 1.2444444444444434,
+        "p90": 1.24444444444445
+      },
+      "signed_progress_vs_expert": {
+        "count": 393,
+        "mean": 0.29777006489809016,
+        "median": 0.0,
+        "p90": 1.2637976802961786
+      },
+      "distance_ratio_vs_expert": {
+        "count": 393,
+        "mean": 0.9884605262913465,
+        "median": 0.0,
+        "p90": 2.8956265818903786
+      },
+      "direction_cosine_moving": {
+        "count": 181,
+        "mean": 0.3582768109590211,
+        "median": 0.448287241308478,
+        "p90": 0.8795869885803609
+      },
+      "paired_direction": {
+        "windows": 181,
+        "transitions": {
+          "aligned_to_aligned": 110,
+          "opposite_to_opposite": 43,
+          "opposite_to_aligned": 28
+        },
+        "corrected": 28,
+        "spoiled": 0
+      },
+      "gripper_events": {
+        "open": {
+          "counts": {
+            "eligible": 8,
+            "no_crossing": 7,
+            "detected": 1
+          },
+          "signed_error_ms": {
+            "count": 1,
+            "mean": 233.33333333333334,
+            "median": 233.33333333333334,
+            "p90": 233.33333333333334
+          },
+          "absolute_error_ms": {
+            "count": 1,
+            "mean": 233.33333333333334,
+            "median": 233.33333333333334,
+            "p90": 233.33333333333334
+          }
+        },
+        "close": {
+          "counts": {
+            "eligible": 8,
+            "no_crossing": 7,
+            "detected": 1
+          },
+          "signed_error_ms": {
+            "count": 1,
+            "mean": 100.0,
+            "median": 100.0,
+            "p90": 100.0
+          },
+          "absolute_error_ms": {
+            "count": 1,
+            "mean": 100.0,
+            "median": 100.0,
+            "p90": 100.0
+          }
+        }
+      },
+      "event_windows": [
+        {
+          "file": "episode_66.hdf5",
+          "action_index": 279,
+          "direction": "close",
+          "offset": 272,
+          "p_open_min": 0.9886682629585266,
+          "p_open_max": 0.9952448010444641,
+          "intent_tick": null,
+          "initial_width_mm": 99.60000216960907,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9952448010444641,
+            0.9950946569442749,
+            0.9949396848678589,
+            0.9940890073776245,
+            0.9916841983795166,
+            0.9905874133110046,
+            0.9905874133110046,
+            0.9886682629585266
+          ],
+          "first_threshold_at_or_after_annotation": 9
+        },
+        {
+          "file": "episode_66.hdf5",
+          "action_index": 476,
+          "direction": "open",
+          "offset": 472,
+          "p_open_min": 0.0029810327105224133,
+          "p_open_max": 0.007577241398394108,
+          "intent_tick": null,
+          "initial_width_mm": 66.50000065565109,
+          "width_before_mm": 66.5,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.83333398898444,
+            65.16666732231776,
+            64.5000006556511,
+            63.83333398898444,
+            63.16666732231778,
+            62.500000655651114,
+            61.83333398898445,
+            61.16666732231778,
+            60.50000065565111,
+            59.833333988984435,
+            59.16666732231777,
+            58.5000006556511,
+            57.83333398898443,
+            57.16666732231776,
+            56.50000065565109
+          ],
+          "r8_probabilities": [
+            0.0029810327105224133,
+            0.0029810327105224133,
+            0.0033766122069209814,
+            0.004609572235494852,
+            0.0064882696606218815,
+            0.00712142838165164,
+            0.007577241398394108,
+            0.0064882696606218815
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        },
+        {
+          "file": "episode_60.hdf5",
+          "action_index": 307,
+          "direction": "close",
+          "offset": 304,
+          "p_open_min": 0.8887587189674377,
+          "p_open_max": 0.9773707389831543,
+          "intent_tick": null,
+          "initial_width_mm": 99.60000216960907,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9773707389831543,
+            0.9763104915618896,
+            0.9755768775939941,
+            0.9683812260627747,
+            0.9381240010261536,
+            0.9046505093574524,
+            0.8991213440895081,
+            0.8887587189674377
+          ],
+          "first_threshold_at_or_after_annotation": 9
+        },
+        {
+          "file": "episode_60.hdf5",
+          "action_index": 554,
+          "direction": "open",
+          "offset": 552,
+          "p_open_min": 0.000552778656128794,
+          "p_open_max": 0.0008295892039313912,
+          "intent_tick": null,
+          "initial_width_mm": 65.8000037074089,
+          "width_before_mm": 65.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.13333704074225,
+            64.46667037407558,
+            63.80000370740892,
+            63.133337040742255,
+            62.46667037407558,
+            61.80000370740891,
+            61.13333704074225,
+            60.466670374075576,
+            59.800003707408905,
+            59.133337040742234,
+            58.46667037407557,
+            57.8000037074089,
+            57.13333704074223,
+            56.46667037407556,
+            55.80000370740889
+          ],
+          "r8_probabilities": [
+            0.0008295892039313912,
+            0.0008295892039313912,
+            0.0008295892039313912,
+            0.0007793660624884069,
+            0.0006070755189284682,
+            0.000552778656128794,
+            0.000570315751247108,
+            0.000626334105618298
+          ],
+          "first_threshold_at_or_after_annotation": 6
+        },
+        {
+          "file": "episode_10.hdf5",
+          "action_index": 201,
+          "direction": "close",
+          "offset": 200,
+          "p_open_min": 0.9793540239334106,
+          "p_open_max": 0.9875683188438416,
+          "intent_tick": null,
+          "initial_width_mm": 93.59999746084213,
+          "width_before_mm": 94.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            94.26666412750879,
+            94.93333079417546,
+            95.59999746084212,
+            96.26666412750879,
+            96.93333079417545,
+            97.5999974608421,
+            98.26666412750878,
+            98.93333079417543,
+            99.59999746084209,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9875683188438416,
+            0.9871788024902344,
+            0.9875683188438416,
+            0.9867772459983826,
+            0.9845753908157349,
+            0.9820137619972229,
+            0.9802808165550232,
+            0.9793540239334106
+          ],
+          "first_threshold_at_or_after_annotation": 15
+        },
+        {
+          "file": "episode_10.hdf5",
+          "action_index": 443,
+          "direction": "open",
+          "offset": 440,
+          "p_open_min": 0.18713268637657166,
+          "p_open_max": 0.22815649211406708,
+          "intent_tick": null,
+          "initial_width_mm": 66.79999828338623,
+          "width_before_mm": 66.8,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.13333161671957,
+            65.4666649500529,
+            64.79999828338624,
+            64.13333161671957,
+            63.466664950052916,
+            62.79999828338625,
+            62.13333161671959,
+            61.466664950052916,
+            60.799998283386245,
+            60.13333161671957,
+            59.46666495005291,
+            58.79999828338624,
+            58.133331616719566,
+            57.466664950052895,
+            56.79999828338623
+          ],
+          "r8_probabilities": [
+            0.22815649211406708,
+            0.22541658580303192,
+            0.2267836332321167,
+            0.2120688259601593,
+            0.188323974609375,
+            0.18713268637657166,
+            0.19436779618263245,
+            0.2030746340751648
+          ],
+          "first_threshold_at_or_after_annotation": 5
+        },
+        {
+          "file": "episode_70.hdf5",
+          "action_index": 264,
+          "direction": "close",
+          "offset": 264,
+          "p_open_min": 0.9539660811424255,
+          "p_open_max": 0.9908744096755981,
+          "intent_tick": null,
+          "initial_width_mm": 98.89999777078629,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            99.56666443745294,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9908744096755981,
+            0.9905874133110046,
+            0.9899863600730896,
+            0.9867772459983826,
+            0.9755768775939941,
+            0.9688562154769897,
+            0.9674102663993835,
+            0.9539660811424255
+          ],
+          "first_threshold_at_or_after_annotation": null
+        },
+        {
+          "file": "episode_70.hdf5",
+          "action_index": 480,
+          "direction": "open",
+          "offset": 480,
+          "p_open_min": 0.02931223064661026,
+          "p_open_max": 0.2240554392337799,
+          "intent_tick": null,
+          "initial_width_mm": 67.59999692440033,
+          "width_before_mm": 66.0,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.93333025773367,
+            66.266663591067,
+            65.59999692440034,
+            64.93333025773367,
+            64.26666359106702,
+            63.59999692440035,
+            62.933330257733694,
+            62.26666359106702,
+            61.59999692440035,
+            60.93333025773368,
+            60.266663591067015,
+            59.599996924400344,
+            58.93333025773367,
+            58.266663591067,
+            57.59999692440034
+          ],
+          "r8_probabilities": [
+            0.02931223064661026,
+            0.030675802379846573,
+            0.037892427295446396,
+            0.06754669547080994,
+            0.10818895697593689,
+            0.12678517401218414,
+            0.15102779865264893,
+            0.2240554392337799
+          ],
+          "first_threshold_at_or_after_annotation": 8
+        },
+        {
+          "file": "episode_3.hdf5",
+          "action_index": 245,
+          "direction": "close",
+          "offset": 240,
+          "p_open_min": 0.17217184603214264,
+          "p_open_max": 0.9905874133110046,
+          "intent_tick": 5,
+          "initial_width_mm": 99.50000047683716,
+          "width_before_mm": 99.5,
+          "width_only_tick": 8,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": 8,
+          "feedback_anchor_tick": 8,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            99.33333333333334,
+            98.66666666666669,
+            98.00000000000001,
+            97.33333333333336,
+            96.66666666666669,
+            96.00000000000003,
+            95.33333333333337,
+            94.6666666666667,
+            94.00000000000004,
+            93.33333333333339
+          ],
+          "r8_probabilities": [
+            0.9905874133110046,
+            0.9899863600730896,
+            0.9879462122917175,
+            0.9653811454772949,
+            0.61555016040802,
+            0.22270013391971588,
+            0.1766715943813324,
+            0.17217184603214264
+          ],
+          "first_threshold_at_or_after_annotation": 0
+        },
+        {
+          "file": "episode_3.hdf5",
+          "action_index": 457,
+          "direction": "open",
+          "offset": 456,
+          "p_open_min": 0.01798621006309986,
+          "p_open_max": 0.08756384253501892,
+          "intent_tick": null,
+          "initial_width_mm": 67.10000336170197,
+          "width_before_mm": 66.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.43333669503531,
+            65.76667002836864,
+            65.10000336170198,
+            64.43333669503531,
+            63.76667002836865,
+            63.10000336170199,
+            62.43333669503532,
+            61.76667002836865,
+            61.10000336170198,
+            60.43333669503531,
+            59.766670028368644,
+            59.10000336170197,
+            58.4333366950353,
+            57.76667002836863,
+            57.100003361701965
+          ],
+          "r8_probabilities": [
+            0.01798621006309986,
+            0.018264278769493103,
+            0.020023440942168236,
+            0.02595735713839531,
+            0.03258974477648735,
+            0.037326887249946594,
+            0.048136770725250244,
+            0.08756384253501892
+          ],
+          "first_threshold_at_or_after_annotation": 7
+        },
+        {
+          "file": "episode_75.hdf5",
+          "action_index": 288,
+          "direction": "close",
+          "offset": 288,
+          "p_open_min": 0.9697853922843933,
+          "p_open_max": 0.9899863600730896,
+          "intent_tick": null,
+          "initial_width_mm": 87.60000020265579,
+          "width_before_mm": 89.5,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            88.26666686932245,
+            88.93333353598912,
+            89.60000020265578,
+            90.26666686932245,
+            90.9333335359891,
+            91.60000020265576,
+            92.26666686932244,
+            92.93333353598909,
+            93.60000020265575,
+            94.26666686932242,
+            94.93333353598908,
+            95.60000020265575,
+            96.2666668693224,
+            96.93333353598906,
+            97.60000020265574
+          ],
+          "r8_probabilities": [
+            0.9899863600730896,
+            0.9896718263626099,
+            0.9896718263626099,
+            0.9890130758285522,
+            0.9871788024902344,
+            0.9859364032745361,
+            0.9845753908157349,
+            0.9697853922843933
+          ],
+          "first_threshold_at_or_after_annotation": null
+        },
+        {
+          "file": "episode_75.hdf5",
+          "action_index": 564,
+          "direction": "open",
+          "offset": 560,
+          "p_open_min": 0.002182716503739357,
+          "p_open_max": 0.0025509123224765062,
+          "intent_tick": null,
+          "initial_width_mm": 66.29999727010727,
+          "width_before_mm": 66.3,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.63333060344061,
+            64.96666393677394,
+            64.29999727010728,
+            63.63333060344062,
+            62.966663936773955,
+            62.29999727010728,
+            61.63333060344062,
+            60.96666393677395,
+            60.299997270107276,
+            59.633330603440605,
+            58.96666393677394,
+            58.29999727010727,
+            57.6333306034406,
+            56.96666393677393,
+            56.29999727010726
+          ],
+          "r8_probabilities": [
+            0.0024726230185478926,
+            0.0023967307060956955,
+            0.0024726230185478926,
+            0.0025509123224765062,
+            0.002182716503739357,
+            0.002182716503739357,
+            0.002251847181469202,
+            0.002251847181469202
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        },
+        {
+          "file": "episode_52.hdf5",
+          "action_index": 202,
+          "direction": "close",
+          "offset": 200,
+          "p_open_min": 0.9399133324623108,
+          "p_open_max": 0.9777138829231262,
+          "intent_tick": null,
+          "initial_width_mm": 89.59999680519104,
+          "width_before_mm": 89.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            90.2666634718577,
+            90.93333013852437,
+            91.59999680519103,
+            92.2666634718577,
+            92.93333013852435,
+            93.59999680519101,
+            94.26666347185768,
+            94.93333013852434,
+            95.599996805191,
+            96.26666347185767,
+            96.93333013852433,
+            97.599996805191,
+            98.26666347185765,
+            98.93333013852431,
+            99.59999680519098
+          ],
+          "r8_probabilities": [
+            0.9777138829231262,
+            0.976669192314148,
+            0.976669192314148,
+            0.9755768775939941,
+            0.9697853922843933,
+            0.9669140577316284,
+            0.9643214344978333,
+            0.9399133324623108
+          ],
+          "first_threshold_at_or_after_annotation": 9
+        },
+        {
+          "file": "episode_52.hdf5",
+          "action_index": 424,
+          "direction": "open",
+          "offset": 424,
+          "p_open_min": 0.44384151697158813,
+          "p_open_max": 0.8255897164344788,
+          "intent_tick": 7,
+          "initial_width_mm": 67.59999692440033,
+          "width_before_mm": 66.2,
+          "width_only_tick": 7,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": 7,
+          "feedback_anchor_tick": 9,
+          "forecast_width_mm": [
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            68.26666359106699,
+            68.93333025773366,
+            69.59999692440032,
+            70.26666359106699,
+            70.93333025773364,
+            71.5999969244003,
+            72.26666359106697,
+            72.93333025773363
+          ],
+          "r8_probabilities": [
+            0.44384151697158813,
+            0.4445647597312927,
+            0.4649015963077545,
+            0.49139487743377686,
+            0.5156199336051941,
+            0.5469801425933838,
+            0.6288633942604065,
+            0.8255897164344788
+          ],
+          "first_threshold_at_or_after_annotation": 7
+        },
+        {
+          "file": "episode_8.hdf5",
+          "action_index": 260,
+          "direction": "close",
+          "offset": 256,
+          "p_open_min": 0.9219217896461487,
+          "p_open_max": 0.9441768527030945,
+          "intent_tick": null,
+          "initial_width_mm": 95.10000050067902,
+          "width_before_mm": 95.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            95.76666716734567,
+            96.43333383401234,
+            97.100000500679,
+            97.76666716734567,
+            98.43333383401233,
+            99.10000050067899,
+            99.76666716734566,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9441768527030945,
+            0.9425067901611328,
+            0.9433475732803345,
+            0.9416541457176208,
+            0.9343951344490051,
+            0.9273632764816284,
+            0.9241418242454529,
+            0.9219217896461487
+          ],
+          "first_threshold_at_or_after_annotation": 12
+        },
+        {
+          "file": "episode_8.hdf5",
+          "action_index": 428,
+          "direction": "open",
+          "offset": 424,
+          "p_open_min": 0.0016484829830005765,
+          "p_open_max": 0.002323162741959095,
+          "intent_tick": null,
+          "initial_width_mm": 65.89999794960022,
+          "width_before_mm": 65.9,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.23333128293356,
+            64.56666461626689,
+            63.899997949600234,
+            63.23333128293357,
+            62.566664616266905,
+            61.899997949600234,
+            61.23333128293357,
+            60.5666646162669,
+            59.89999794960023,
+            59.233331282933555,
+            58.56666461626689,
+            57.89999794960022,
+            57.23333128293355,
+            56.56666461626688,
+            55.89999794960021
+          ],
+          "r8_probabilities": [
+            0.002323162741959095,
+            0.002251847181469202,
+            0.002251847181469202,
+            0.002115703420713544,
+            0.0017546144081279635,
+            0.0016484829830005765,
+            0.0017546144081279635,
+            0.002115703420713544
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        }
+      ],
+      "premature_width": {
+        "windows": {
+          "eligible_windows": 230,
+          "nominal_crossing": 11,
+          "rejected_windows": 54
+        },
+        "episodes": {
+          "eligible": [
+            "episode_10.hdf5",
+            "episode_3.hdf5",
+            "episode_52.hdf5",
+            "episode_60.hdf5",
+            "episode_66.hdf5",
+            "episode_70.hdf5",
+            "episode_75.hdf5",
+            "episode_8.hdf5"
+          ],
+          "nominal_crossing": [
+            "episode_10.hdf5",
+            "episode_3.hdf5",
+            "episode_52.hdf5",
+            "episode_60.hdf5",
+            "episode_66.hdf5",
+            "episode_70.hdf5",
+            "episode_75.hdf5",
+            "episode_8.hdf5"
+          ],
+          "additional_only_crossing": []
+        },
+        "crossing_windows": [
+          {
+            "file": "episode_66.hdf5",
+            "offset": 280,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 288,
+            "onset": 279,
+            "end": 472
+          },
+          {
+            "file": "episode_60.hdf5",
+            "offset": 312,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 317,
+            "onset": 307,
+            "end": 550
+          },
+          {
+            "file": "episode_10.hdf5",
+            "offset": 200,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 216,
+            "onset": 201,
+            "end": 440
+          },
+          {
+            "file": "episode_10.hdf5",
+            "offset": 208,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 216,
+            "onset": 201,
+            "end": 440
+          },
+          {
+            "file": "episode_70.hdf5",
+            "offset": 272,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 280,
+            "onset": 264,
+            "end": 476
+          },
+          {
+            "file": "episode_3.hdf5",
+            "offset": 248,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 291,
+            "onset": 245,
+            "end": 453
+          },
+          {
+            "file": "episode_3.hdf5",
+            "offset": 256,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 291,
+            "onset": 245,
+            "end": 453
+          },
+          {
+            "file": "episode_75.hdf5",
+            "offset": 288,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 309,
+            "onset": 288,
+            "end": 560
+          },
+          {
+            "file": "episode_75.hdf5",
+            "offset": 296,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 309,
+            "onset": 288,
+            "end": 560
+          },
+          {
+            "file": "episode_52.hdf5",
+            "offset": 200,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 214,
+            "onset": 202,
+            "end": 421
+          },
+          {
+            "file": "episode_8.hdf5",
+            "offset": 264,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 272,
+            "onset": 260,
+            "end": 424
+          }
+        ],
+        "crossings_before_settled": 11,
+        "crossings_during_carry": 0
+      },
+      "variants": {
+        "legacy_slew_hold": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 7,
+              "detected": 1
+            },
+            "signed_error_ms": {
+              "count": 1,
+              "mean": 233.33333333333334,
+              "median": 233.33333333333334,
+              "p90": 233.33333333333334
+            },
+            "absolute_error_ms": {
+              "count": 1,
+              "mean": 233.33333333333334,
+              "median": 233.33333333333334,
+              "p90": 233.33333333333334
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          }
+        },
+        "continued_intent": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 7,
+              "detected": 1
+            },
+            "signed_error_ms": {
+              "count": 1,
+              "mean": 233.33333333333334,
+              "median": 233.33333333333334,
+              "p90": 233.33333333333334
+            },
+            "absolute_error_ms": {
+              "count": 1,
+              "mean": 233.33333333333334,
+              "median": 233.33333333333334,
+              "p90": 233.33333333333334
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 7,
+              "detected": 1
+            },
+            "signed_error_ms": {
+              "count": 1,
+              "mean": 100.0,
+              "median": 100.0,
+              "p90": 100.0
+            },
+            "absolute_error_ms": {
+              "count": 1,
+              "mean": 100.0,
+              "median": 100.0,
+              "p90": 100.0
+            }
+          }
+        },
+        "hold_width": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          }
+        }
+      },
+      "by_budget": {
+        "100": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 317,
+          "stopped": 207,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 2
+        },
+        "200": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 375,
+          "stopped": 210,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 14
+        },
+        "300": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 211,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 30
+        },
+        "400": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 212,
+          "accepted": 320,
+          "accepted_h20_in_bounds": 320,
+          "start_velocity": 144,
+          "opposite": 35,
+          "acceleration": 1
+        },
+        "500": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 212,
+          "accepted": 320,
+          "accepted_h20_in_bounds": 320,
+          "start_velocity": 144,
+          "opposite": 43,
+          "continuous_limits": 1
+        }
+      }
+    },
+    "tree_L16": {
+      "counts": {
+        "start_bounds": 80,
+        "h20_in_bounds": 545,
+        "moving_reference": 393,
+        "stopped": 212,
+        "accepted": 320,
+        "accepted_h20_in_bounds": 320,
+        "start_velocity": 144,
+        "opposite": 34,
+        "continuous_limits": 1
+      },
+      "reference_joint_mae_rad": {
+        "count": 320,
+        "mean": 0.012464873238625046,
+        "median": 0.00879999838148288,
+        "p90": 0.026467807661930024
+      },
+      "reference_gripper_mae_mm": {
+        "count": 320,
+        "mean": 0.9261527923993886,
+        "median": 1.2444444444444498,
+        "p90": 1.24444444444445
+      },
+      "signed_progress_vs_expert": {
+        "count": 393,
+        "mean": 0.3690783458989558,
+        "median": 0.0,
+        "p90": 1.4587482290670832
+      },
+      "distance_ratio_vs_expert": {
+        "count": 393,
+        "mean": 1.1311899972896104,
+        "median": 0.0,
+        "p90": 3.2188017265217357
+      },
+      "direction_cosine_moving": {
+        "count": 181,
+        "mean": 0.38890733641615116,
+        "median": 0.47510507948128283,
+        "p90": 0.8782389716370672
+      },
+      "paired_direction": {
+        "windows": 181,
+        "transitions": {
+          "aligned_to_aligned": 121,
+          "opposite_to_opposite": 33,
+          "opposite_to_aligned": 26,
+          "aligned_to_opposite": 1
+        },
+        "corrected": 26,
+        "spoiled": 1
+      },
+      "gripper_events": {
+        "open": {
+          "counts": {
+            "eligible": 8,
+            "no_crossing": 8
+          },
+          "signed_error_ms": {
+            "count": 0
+          },
+          "absolute_error_ms": {
+            "count": 0
+          }
+        },
+        "close": {
+          "counts": {
+            "eligible": 8,
+            "no_crossing": 7,
+            "detected": 1
+          },
+          "signed_error_ms": {
+            "count": 1,
+            "mean": 100.0,
+            "median": 100.0,
+            "p90": 100.0
+          },
+          "absolute_error_ms": {
+            "count": 1,
+            "mean": 100.0,
+            "median": 100.0,
+            "p90": 100.0
+          }
+        }
+      },
+      "event_windows": [
+        {
+          "file": "episode_66.hdf5",
+          "action_index": 279,
+          "direction": "close",
+          "offset": 272,
+          "p_open_min": 0.9905874133110046,
+          "p_open_max": 0.9966233968734741,
+          "intent_tick": null,
+          "initial_width_mm": 99.60000216960907,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9965165853500366,
+            0.9966233968734741,
+            0.9961755275726318,
+            0.9955315589904785,
+            0.9930961728096008,
+            0.9924227595329285,
+            0.9924227595329285,
+            0.9905874133110046
+          ],
+          "first_threshold_at_or_after_annotation": 9
+        },
+        {
+          "file": "episode_66.hdf5",
+          "action_index": 476,
+          "direction": "open",
+          "offset": 472,
+          "p_open_min": 0.00407013762742281,
+          "p_open_max": 0.007345826830714941,
+          "intent_tick": null,
+          "initial_width_mm": 66.50000065565109,
+          "width_before_mm": 66.5,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.83333398898444,
+            65.16666732231776,
+            64.5000006556511,
+            63.83333398898444,
+            63.16666732231778,
+            62.500000655651114,
+            61.83333398898445,
+            61.16666732231778,
+            60.50000065565111,
+            59.833333988984435,
+            59.16666732231777,
+            58.5000006556511,
+            57.83333398898443,
+            57.16666732231776,
+            56.50000065565109
+          ],
+          "r8_probabilities": [
+            0.004198795650154352,
+            0.00407013762742281,
+            0.004198795650154352,
+            0.005060331895947456,
+            0.0064882696606218815,
+            0.006903838831931353,
+            0.007345826830714941,
+            0.00712142838165164
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        },
+        {
+          "file": "episode_60.hdf5",
+          "action_index": 307,
+          "direction": "close",
+          "offset": 304,
+          "p_open_min": 0.793105959892273,
+          "p_open_max": 0.971563994884491,
+          "intent_tick": null,
+          "initial_width_mm": 99.60000216960907,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9702399373054504,
+            0.971563994884491,
+            0.9674102663993835,
+            0.9566342234611511,
+            0.9059898257255554,
+            0.8577680587768555,
+            0.8418256044387817,
+            0.793105959892273
+          ],
+          "first_threshold_at_or_after_annotation": 9
+        },
+        {
+          "file": "episode_60.hdf5",
+          "action_index": 554,
+          "direction": "open",
+          "offset": 552,
+          "p_open_min": 0.00043055712012574077,
+          "p_open_max": 0.0007096704212017357,
+          "intent_tick": null,
+          "initial_width_mm": 65.8000037074089,
+          "width_before_mm": 65.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.13333704074225,
+            64.46667037407558,
+            63.80000370740892,
+            63.133337040742255,
+            62.46667037407558,
+            61.80000370740891,
+            61.13333704074225,
+            60.466670374075576,
+            59.800003707408905,
+            59.133337040742234,
+            58.46667037407557,
+            57.8000037074089,
+            57.13333704074223,
+            56.46667037407556,
+            55.80000370740889
+          ],
+          "r8_probabilities": [
+            0.0007096704212017357,
+            0.0007096704212017357,
+            0.0006667023408226669,
+            0.0006070755189284682,
+            0.000487857119878754,
+            0.00043055712012574077,
+            0.0004442183708306402,
+            0.000458312890259549
+          ],
+          "first_threshold_at_or_after_annotation": 6
+        },
+        {
+          "file": "episode_10.hdf5",
+          "action_index": 201,
+          "direction": "close",
+          "offset": 200,
+          "p_open_min": 0.985496461391449,
+          "p_open_max": 0.9902915358543396,
+          "intent_tick": null,
+          "initial_width_mm": 93.59999746084213,
+          "width_before_mm": 94.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            94.26666412750879,
+            94.93333079417546,
+            95.59999746084212,
+            96.26666412750879,
+            96.93333079417545,
+            97.5999974608421,
+            98.26666412750878,
+            98.93333079417543,
+            99.59999746084209,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9902915358543396,
+            0.9899863600730896,
+            0.9883127808570862,
+            0.9875683188438416,
+            0.9871788024902344,
+            0.9867772459983826,
+            0.9863631129264832,
+            0.985496461391449
+          ],
+          "first_threshold_at_or_after_annotation": 15
+        },
+        {
+          "file": "episode_10.hdf5",
+          "action_index": 443,
+          "direction": "open",
+          "offset": 440,
+          "p_open_min": 0.07263670116662979,
+          "p_open_max": 0.08756384253501892,
+          "intent_tick": null,
+          "initial_width_mm": 66.79999828338623,
+          "width_before_mm": 66.8,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.13333161671957,
+            65.4666649500529,
+            64.79999828338624,
+            64.13333161671957,
+            63.466664950052916,
+            62.79999828338625,
+            62.13333161671959,
+            61.466664950052916,
+            60.799998283386245,
+            60.13333161671957,
+            59.46666495005291,
+            58.79999828338624,
+            58.133331616719566,
+            57.466664950052895,
+            56.79999828338623
+          ],
+          "r8_probabilities": [
+            0.07807816565036774,
+            0.07807816565036774,
+            0.0792103186249733,
+            0.07263670116662979,
+            0.07585817575454712,
+            0.07696083933115005,
+            0.07696083933115005,
+            0.08756384253501892
+          ],
+          "first_threshold_at_or_after_annotation": 5
+        },
+        {
+          "file": "episode_70.hdf5",
+          "action_index": 264,
+          "direction": "close",
+          "offset": 264,
+          "p_open_min": 0.9783847332000732,
+          "p_open_max": 0.9949396848678589,
+          "intent_tick": null,
+          "initial_width_mm": 98.89999777078629,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            99.56666443745294,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9949396848678589,
+            0.9947799444198608,
+            0.9940890073776245,
+            0.9928786158561707,
+            0.9899863600730896,
+            0.9890130758285522,
+            0.9867772459983826,
+            0.9783847332000732
+          ],
+          "first_threshold_at_or_after_annotation": null
+        },
+        {
+          "file": "episode_70.hdf5",
+          "action_index": 480,
+          "direction": "open",
+          "offset": 480,
+          "p_open_min": 0.008847354911267757,
+          "p_open_max": 0.09670579433441162,
+          "intent_tick": null,
+          "initial_width_mm": 67.59999692440033,
+          "width_before_mm": 66.0,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.93333025773367,
+            66.266663591067,
+            65.59999692440034,
+            64.93333025773367,
+            64.26666359106702,
+            63.59999692440035,
+            62.933330257733694,
+            62.26666359106702,
+            61.59999692440035,
+            60.93333025773368,
+            60.266663591067015,
+            59.599996924400344,
+            58.93333025773367,
+            58.266663591067,
+            57.59999692440034
+          ],
+          "r8_probabilities": [
+            0.009125636890530586,
+            0.008847354911267757,
+            0.010328153148293495,
+            0.023330770432949066,
+            0.05108273774385452,
+            0.06097517907619476,
+            0.06371499598026276,
+            0.09670579433441162
+          ],
+          "first_threshold_at_or_after_annotation": 8
+        },
+        {
+          "file": "episode_3.hdf5",
+          "action_index": 245,
+          "direction": "close",
+          "offset": 240,
+          "p_open_min": 0.15304215252399445,
+          "p_open_max": 0.9940890073776245,
+          "intent_tick": 5,
+          "initial_width_mm": 99.50000047683716,
+          "width_before_mm": 99.5,
+          "width_only_tick": 8,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": 8,
+          "feedback_anchor_tick": 8,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            99.33333333333334,
+            98.66666666666669,
+            98.00000000000001,
+            97.33333333333336,
+            96.66666666666669,
+            96.00000000000003,
+            95.33333333333337,
+            94.6666666666667,
+            94.00000000000004,
+            93.33333333333339
+          ],
+          "r8_probabilities": [
+            0.9940890073776245,
+            0.9937100410461426,
+            0.9896718263626099,
+            0.9683812260627747,
+            0.6433292627334595,
+            0.2583259642124176,
+            0.19682618975639343,
+            0.15304215252399445
+          ],
+          "first_threshold_at_or_after_annotation": 0
+        },
+        {
+          "file": "episode_3.hdf5",
+          "action_index": 457,
+          "direction": "open",
+          "offset": 456,
+          "p_open_min": 0.0039454069919884205,
+          "p_open_max": 0.013636835850775242,
+          "intent_tick": null,
+          "initial_width_mm": 67.10000336170197,
+          "width_before_mm": 66.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.43333669503531,
+            65.76667002836864,
+            65.10000336170198,
+            64.43333669503531,
+            63.76667002836865,
+            63.10000336170199,
+            62.43333669503532,
+            61.76667002836865,
+            61.10000336170198,
+            60.43333669503531,
+            59.766670028368644,
+            59.10000336170197,
+            58.4333366950353,
+            57.76667002836863,
+            57.100003361701965
+          ],
+          "r8_probabilities": [
+            0.0039454069919884205,
+            0.0039454069919884205,
+            0.004198795650154352,
+            0.0059110685251653194,
+            0.008315778337419033,
+            0.009125636890530586,
+            0.010013571009039879,
+            0.013636835850775242
+          ],
+          "first_threshold_at_or_after_annotation": 7
+        },
+        {
+          "file": "episode_75.hdf5",
+          "action_index": 288,
+          "direction": "close",
+          "offset": 288,
+          "p_open_min": 0.9664104580879211,
+          "p_open_max": 0.9911527037620544,
+          "intent_tick": null,
+          "initial_width_mm": 87.60000020265579,
+          "width_before_mm": 89.5,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            88.26666686932245,
+            88.93333353598912,
+            89.60000020265578,
+            90.26666686932245,
+            90.9333335359891,
+            91.60000020265576,
+            92.26666686932244,
+            92.93333353598909,
+            93.60000020265575,
+            94.26666686932242,
+            94.93333353598908,
+            95.60000020265575,
+            96.2666668693224,
+            96.93333353598906,
+            97.60000020265574
+          ],
+          "r8_probabilities": [
+            0.9911527037620544,
+            0.9908744096755981,
+            0.9896718263626099,
+            0.9890130758285522,
+            0.9879462122917175,
+            0.9867772459983826,
+            0.985042929649353,
+            0.9664104580879211
+          ],
+          "first_threshold_at_or_after_annotation": null
+        },
+        {
+          "file": "episode_75.hdf5",
+          "action_index": 564,
+          "direction": "open",
+          "offset": 560,
+          "p_open_min": 0.0011695103021338582,
+          "p_open_max": 0.0013250223128125072,
+          "intent_tick": null,
+          "initial_width_mm": 66.29999727010727,
+          "width_before_mm": 66.3,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.63333060344061,
+            64.96666393677394,
+            64.29999727010728,
+            63.63333060344062,
+            62.966663936773955,
+            62.29999727010728,
+            61.63333060344062,
+            60.96666393677395,
+            60.299997270107276,
+            59.633330603440605,
+            58.96666393677394,
+            58.29999727010727,
+            57.6333306034406,
+            56.96666393677393,
+            56.29999727010726
+          ],
+          "r8_probabilities": [
+            0.0012065897462889552,
+            0.0012065897462889552,
+            0.0011695103021338582,
+            0.0012065897462889552,
+            0.0011695103021338582,
+            0.0012843081494793296,
+            0.0012843081494793296,
+            0.0013250223128125072
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        },
+        {
+          "file": "episode_52.hdf5",
+          "action_index": 202,
+          "direction": "close",
+          "offset": 200,
+          "p_open_min": 0.9343951344490051,
+          "p_open_max": 0.982557475566864,
+          "intent_tick": null,
+          "initial_width_mm": 89.59999680519104,
+          "width_before_mm": 89.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            90.2666634718577,
+            90.93333013852437,
+            91.59999680519103,
+            92.2666634718577,
+            92.93333013852435,
+            93.59999680519101,
+            94.26666347185768,
+            94.93333013852434,
+            95.599996805191,
+            96.26666347185767,
+            96.93333013852433,
+            97.599996805191,
+            98.26666347185765,
+            98.93333013852431,
+            99.59999680519098
+          ],
+          "r8_probabilities": [
+            0.982557475566864,
+            0.9820137619972229,
+            0.9802808165550232,
+            0.9790357351303101,
+            0.9759464263916016,
+            0.9740425944328308,
+            0.9693241715431213,
+            0.9343951344490051
+          ],
+          "first_threshold_at_or_after_annotation": 6
+        },
+        {
+          "file": "episode_52.hdf5",
+          "action_index": 424,
+          "direction": "open",
+          "offset": 424,
+          "p_open_min": 0.272024542093277,
+          "p_open_max": 0.6619228720664978,
+          "intent_tick": null,
+          "initial_width_mm": 67.59999692440033,
+          "width_before_mm": 66.2,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            67.59999692440033,
+            67.59999692440033,
+            66.93333025773367,
+            66.266663591067,
+            65.59999692440034,
+            64.93333025773367,
+            64.26666359106702,
+            63.59999692440035,
+            62.933330257733694,
+            62.26666359106702,
+            61.59999692440035,
+            60.93333025773368,
+            60.266663591067015,
+            59.599996924400344,
+            58.93333025773367
+          ],
+          "r8_probabilities": [
+            0.3407045006752014,
+            0.31573596596717834,
+            0.2735744118690491,
+            0.272024542093277,
+            0.29421496391296387,
+            0.3293917179107666,
+            0.4201236963272095,
+            0.6619228720664978
+          ],
+          "first_threshold_at_or_after_annotation": 8
+        },
+        {
+          "file": "episode_8.hdf5",
+          "action_index": 260,
+          "direction": "close",
+          "offset": 256,
+          "p_open_min": 0.9525741338729858,
+          "p_open_max": 0.9683812260627747,
+          "intent_tick": null,
+          "initial_width_mm": 95.10000050067902,
+          "width_before_mm": 95.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            95.76666716734567,
+            96.43333383401234,
+            97.100000500679,
+            97.76666716734567,
+            98.43333383401233,
+            99.10000050067899,
+            99.76666716734566,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9683812260627747,
+            0.9678993225097656,
+            0.9626730680465698,
+            0.9603611826896667,
+            0.9597620368003845,
+            0.9603611826896667,
+            0.9591543078422546,
+            0.9525741338729858
+          ],
+          "first_threshold_at_or_after_annotation": 12
+        },
+        {
+          "file": "episode_8.hdf5",
+          "action_index": 428,
+          "direction": "open",
+          "offset": 424,
+          "p_open_min": 0.0015011823270469904,
+          "p_open_max": 0.0018675660248845816,
+          "intent_tick": null,
+          "initial_width_mm": 65.89999794960022,
+          "width_before_mm": 65.9,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.23333128293356,
+            64.56666461626689,
+            63.899997949600234,
+            63.23333128293357,
+            62.566664616266905,
+            61.899997949600234,
+            61.23333128293357,
+            60.5666646162669,
+            59.89999794960023,
+            59.233331282933555,
+            58.56666461626689,
+            57.89999794960022,
+            57.23333128293355,
+            56.56666461626688,
+            55.89999794960021
+          ],
+          "r8_probabilities": [
+            0.0018102108733728528,
+            0.0018675660248845816,
+            0.0018102108733728528,
+            0.0016484829830005765,
+            0.0015011823270469904,
+            0.0015011823270469904,
+            0.001597845577634871,
+            0.0018102108733728528
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        }
+      ],
+      "premature_width": {
+        "windows": {
+          "eligible_windows": 230,
+          "nominal_crossing": 10,
+          "rejected_windows": 54
+        },
+        "episodes": {
+          "eligible": [
+            "episode_10.hdf5",
+            "episode_3.hdf5",
+            "episode_52.hdf5",
+            "episode_60.hdf5",
+            "episode_66.hdf5",
+            "episode_70.hdf5",
+            "episode_75.hdf5",
+            "episode_8.hdf5"
+          ],
+          "nominal_crossing": [
+            "episode_10.hdf5",
+            "episode_3.hdf5",
+            "episode_52.hdf5",
+            "episode_66.hdf5",
+            "episode_70.hdf5",
+            "episode_75.hdf5",
+            "episode_8.hdf5"
+          ],
+          "additional_only_crossing": []
+        },
+        "crossing_windows": [
+          {
+            "file": "episode_66.hdf5",
+            "offset": 280,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 288,
+            "onset": 279,
+            "end": 472
+          },
+          {
+            "file": "episode_10.hdf5",
+            "offset": 200,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 216,
+            "onset": 201,
+            "end": 440
+          },
+          {
+            "file": "episode_10.hdf5",
+            "offset": 208,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 216,
+            "onset": 201,
+            "end": 440
+          },
+          {
+            "file": "episode_70.hdf5",
+            "offset": 272,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 280,
+            "onset": 264,
+            "end": 476
+          },
+          {
+            "file": "episode_3.hdf5",
+            "offset": 248,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 291,
+            "onset": 245,
+            "end": 453
+          },
+          {
+            "file": "episode_75.hdf5",
+            "offset": 288,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 309,
+            "onset": 288,
+            "end": 560
+          },
+          {
+            "file": "episode_75.hdf5",
+            "offset": 296,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 309,
+            "onset": 288,
+            "end": 560
+          },
+          {
+            "file": "episode_75.hdf5",
+            "offset": 304,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 309,
+            "onset": 288,
+            "end": 560
+          },
+          {
+            "file": "episode_52.hdf5",
+            "offset": 200,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 214,
+            "onset": 202,
+            "end": 421
+          },
+          {
+            "file": "episode_8.hdf5",
+            "offset": 264,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 272,
+            "onset": 260,
+            "end": 424
+          }
+        ],
+        "crossings_before_settled": 10,
+        "crossings_during_carry": 0
+      },
+      "variants": {
+        "legacy_slew_hold": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          }
+        },
+        "continued_intent": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 7,
+              "detected": 1
+            },
+            "signed_error_ms": {
+              "count": 1,
+              "mean": 100.0,
+              "median": 100.0,
+              "p90": 100.0
+            },
+            "absolute_error_ms": {
+              "count": 1,
+              "mean": 100.0,
+              "median": 100.0,
+              "p90": 100.0
+            }
+          }
+        },
+        "hold_width": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          }
+        }
+      },
+      "by_budget": {
+        "100": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 317,
+          "stopped": 207,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 1
+        },
+        "200": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 375,
+          "stopped": 210,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 10
+        },
+        "300": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 211,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 23
+        },
+        "400": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 211,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 30
+        },
+        "500": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 212,
+          "accepted": 320,
+          "accepted_h20_in_bounds": 320,
+          "start_velocity": 144,
+          "opposite": 34,
+          "continuous_limits": 1
+        }
+      }
+    },
+    "tree_L24": {
+      "counts": {
+        "start_bounds": 80,
+        "h20_in_bounds": 545,
+        "moving_reference": 393,
+        "stopped": 211,
+        "accepted": 321,
+        "accepted_h20_in_bounds": 321,
+        "start_velocity": 144,
+        "opposite": 36
+      },
+      "reference_joint_mae_rad": {
+        "count": 321,
+        "mean": 0.014465940193331318,
+        "median": 0.01014602171101666,
+        "p90": 0.02874198527952976
+      },
+      "reference_gripper_mae_mm": {
+        "count": 321,
+        "mean": 0.9271443551783454,
+        "median": 1.24444444444445,
+        "p90": 1.24444444444445
+      },
+      "signed_progress_vs_expert": {
+        "count": 393,
+        "mean": 0.38693614770167667,
+        "median": 0.0,
+        "p90": 1.4188492608541834
+      },
+      "distance_ratio_vs_expert": {
+        "count": 393,
+        "mean": 1.2231773204359293,
+        "median": 0.0,
+        "p90": 3.4531302787047133
+      },
+      "direction_cosine_moving": {
+        "count": 182,
+        "mean": 0.37968655608564944,
+        "median": 0.47665019211627424,
+        "p90": 0.8440297891870423
+      },
+      "paired_direction": {
+        "windows": 182,
+        "transitions": {
+          "aligned_to_aligned": 126,
+          "opposite_to_opposite": 36,
+          "opposite_to_aligned": 20
+        },
+        "corrected": 20,
+        "spoiled": 0
+      },
+      "gripper_events": {
+        "open": {
+          "counts": {
+            "eligible": 8,
+            "no_crossing": 7,
+            "detected": 1
+          },
+          "signed_error_ms": {
+            "count": 1,
+            "mean": 233.33333333333334,
+            "median": 233.33333333333334,
+            "p90": 233.33333333333334
+          },
+          "absolute_error_ms": {
+            "count": 1,
+            "mean": 233.33333333333334,
+            "median": 233.33333333333334,
+            "p90": 233.33333333333334
+          }
+        },
+        "close": {
+          "counts": {
+            "eligible": 8,
+            "no_crossing": 7,
+            "detected": 1
+          },
+          "signed_error_ms": {
+            "count": 1,
+            "mean": 100.0,
+            "median": 100.0,
+            "p90": 100.0
+          },
+          "absolute_error_ms": {
+            "count": 1,
+            "mean": 100.0,
+            "median": 100.0,
+            "p90": 100.0
+          }
+        }
+      },
+      "event_windows": [
+        {
+          "file": "episode_66.hdf5",
+          "action_index": 279,
+          "direction": "close",
+          "offset": 272,
+          "p_open_min": 0.9835969805717468,
+          "p_open_max": 0.9946150183677673,
+          "intent_tick": null,
+          "initial_width_mm": 99.60000216960907,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9946150183677673,
+            0.9944451451301575,
+            0.9940890073776245,
+            0.9926542043685913,
+            0.9896718263626099,
+            0.9883127808570862,
+            0.9871788024902344,
+            0.9835969805717468
+          ],
+          "first_threshold_at_or_after_annotation": 9
+        },
+        {
+          "file": "episode_66.hdf5",
+          "action_index": 476,
+          "direction": "open",
+          "offset": 472,
+          "p_open_min": 0.0024726230185478926,
+          "p_open_max": 0.004331501666456461,
+          "intent_tick": null,
+          "initial_width_mm": 66.50000065565109,
+          "width_before_mm": 66.5,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.83333398898444,
+            65.16666732231776,
+            64.5000006556511,
+            63.83333398898444,
+            63.16666732231778,
+            62.500000655651114,
+            61.83333398898445,
+            61.16666732231778,
+            60.50000065565111,
+            59.833333988984435,
+            59.16666732231777,
+            58.5000006556511,
+            57.83333398898443,
+            57.16666732231776,
+            56.50000065565109
+          ],
+          "r8_probabilities": [
+            0.0024726230185478926,
+            0.0024726230185478926,
+            0.0026316740550100803,
+            0.003172682598233223,
+            0.0039454069919884205,
+            0.004331501666456461,
+            0.004331501666456461,
+            0.004331501666456461
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        },
+        {
+          "file": "episode_60.hdf5",
+          "action_index": 307,
+          "direction": "close",
+          "offset": 304,
+          "p_open_min": 0.842863142490387,
+          "p_open_max": 0.9773707389831543,
+          "intent_tick": null,
+          "initial_width_mm": 99.60000216960907,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9773707389831543,
+            0.9763104915618896,
+            0.9744347929954529,
+            0.9653811454772949,
+            0.929440438747406,
+            0.8918110132217407,
+            0.8757869601249695,
+            0.842863142490387
+          ],
+          "first_threshold_at_or_after_annotation": 9
+        },
+        {
+          "file": "episode_60.hdf5",
+          "action_index": 554,
+          "direction": "open",
+          "offset": 552,
+          "p_open_min": 0.001597845577634871,
+          "p_open_max": 0.0020507434383034706,
+          "intent_tick": null,
+          "initial_width_mm": 65.8000037074089,
+          "width_before_mm": 65.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.13333704074225,
+            64.46667037407558,
+            63.80000370740892,
+            63.133337040742255,
+            62.46667037407558,
+            61.80000370740891,
+            61.13333704074225,
+            60.466670374075576,
+            59.800003707408905,
+            59.133337040742234,
+            58.46667037407557,
+            57.8000037074089,
+            57.13333704074223,
+            56.46667037407556,
+            55.80000370740889
+          ],
+          "r8_probabilities": [
+            0.0020507434383034706,
+            0.0020507434383034706,
+            0.001987774157896638,
+            0.0019267346942797303,
+            0.0017546144081279635,
+            0.0016484829830005765,
+            0.001597845577634871,
+            0.001597845577634871
+          ],
+          "first_threshold_at_or_after_annotation": 6
+        },
+        {
+          "file": "episode_10.hdf5",
+          "action_index": 201,
+          "direction": "close",
+          "offset": 200,
+          "p_open_min": 0.9808759689331055,
+          "p_open_max": 0.9879462122917175,
+          "intent_tick": null,
+          "initial_width_mm": 93.59999746084213,
+          "width_before_mm": 94.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            94.26666412750879,
+            94.93333079417546,
+            95.59999746084212,
+            96.26666412750879,
+            96.93333079417545,
+            97.5999974608421,
+            98.26666412750878,
+            98.93333079417543,
+            99.59999746084209,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9879462122917175,
+            0.9871788024902344,
+            0.9859364032745361,
+            0.9840936064720154,
+            0.982557475566864,
+            0.9814534187316895,
+            0.9808759689331055,
+            0.9808759689331055
+          ],
+          "first_threshold_at_or_after_annotation": 15
+        },
+        {
+          "file": "episode_10.hdf5",
+          "action_index": 443,
+          "direction": "open",
+          "offset": 440,
+          "p_open_min": 0.04672495648264885,
+          "p_open_max": 0.08882029354572296,
+          "intent_tick": null,
+          "initial_width_mm": 66.79999828338623,
+          "width_before_mm": 66.8,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.13333161671957,
+            65.4666649500529,
+            64.79999828338624,
+            64.13333161671957,
+            63.466664950052916,
+            62.79999828338625,
+            62.13333161671959,
+            61.466664950052916,
+            60.799998283386245,
+            60.13333161671957,
+            59.46666495005291,
+            58.79999828338624,
+            58.133331616719566,
+            57.466664950052895,
+            56.79999828338623
+          ],
+          "r8_probabilities": [
+            0.04742587357759476,
+            0.04672495648264885,
+            0.04958902671933174,
+            0.05921025574207306,
+            0.06853749603033066,
+            0.07263670116662979,
+            0.07807816565036774,
+            0.08882029354572296
+          ],
+          "first_threshold_at_or_after_annotation": 5
+        },
+        {
+          "file": "episode_70.hdf5",
+          "action_index": 264,
+          "direction": "close",
+          "offset": 264,
+          "p_open_min": 0.9777138829231262,
+          "p_open_max": 0.9940890073776245,
+          "intent_tick": null,
+          "initial_width_mm": 98.89999777078629,
+          "width_before_mm": 99.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            99.56666443745294,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9940890073776245,
+            0.9935117363929749,
+            0.9928786158561707,
+            0.9916841983795166,
+            0.9896718263626099,
+            0.9890130758285522,
+            0.9867772459983826,
+            0.9777138829231262
+          ],
+          "first_threshold_at_or_after_annotation": null
+        },
+        {
+          "file": "episode_70.hdf5",
+          "action_index": 480,
+          "direction": "open",
+          "offset": 480,
+          "p_open_min": 0.00712142838165164,
+          "p_open_max": 0.13028541207313538,
+          "intent_tick": null,
+          "initial_width_mm": 67.59999692440033,
+          "width_before_mm": 66.0,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.93333025773367,
+            66.266663591067,
+            65.59999692440034,
+            64.93333025773367,
+            64.26666359106702,
+            63.59999692440035,
+            62.933330257733694,
+            62.26666359106702,
+            61.59999692440035,
+            60.93333025773368,
+            60.266663591067015,
+            59.599996924400344,
+            58.93333025773367,
+            58.266663591067,
+            57.59999692440034
+          ],
+          "r8_probabilities": [
+            0.00712142838165164,
+            0.00712142838165164,
+            0.009412589482963085,
+            0.024798160418868065,
+            0.055005285888910294,
+            0.06954174488782883,
+            0.08151976019144058,
+            0.13028541207313538
+          ],
+          "first_threshold_at_or_after_annotation": 8
+        },
+        {
+          "file": "episode_3.hdf5",
+          "action_index": 245,
+          "direction": "close",
+          "offset": 240,
+          "p_open_min": 0.1233656257390976,
+          "p_open_max": 0.9902915358543396,
+          "intent_tick": 5,
+          "initial_width_mm": 99.50000047683716,
+          "width_before_mm": 99.5,
+          "width_only_tick": 8,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": 8,
+          "feedback_anchor_tick": 8,
+          "forecast_width_mm": [
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            99.33333333333334,
+            98.66666666666669,
+            98.00000000000001,
+            97.33333333333336,
+            96.66666666666669,
+            96.00000000000003,
+            95.33333333333337,
+            94.6666666666667,
+            94.00000000000004,
+            93.33333333333339
+          ],
+          "r8_probabilities": [
+            0.9902915358543396,
+            0.9886682629585266,
+            0.9840936064720154,
+            0.9539660811424255,
+            0.6043989062309265,
+            0.22953522205352783,
+            0.16132023930549622,
+            0.1233656257390976
+          ],
+          "first_threshold_at_or_after_annotation": 0
+        },
+        {
+          "file": "episode_3.hdf5",
+          "action_index": 457,
+          "direction": "open",
+          "offset": 456,
+          "p_open_min": 0.0044683837331831455,
+          "p_open_max": 0.014503579586744308,
+          "intent_tick": null,
+          "initial_width_mm": 67.10000336170197,
+          "width_before_mm": 66.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            66.43333669503531,
+            65.76667002836864,
+            65.10000336170198,
+            64.43333669503531,
+            63.76667002836865,
+            63.10000336170199,
+            62.43333669503532,
+            61.76667002836865,
+            61.10000336170198,
+            60.43333669503531,
+            59.766670028368644,
+            59.10000336170197,
+            58.4333366950353,
+            57.76667002836863,
+            57.100003361701965
+          ],
+          "r8_probabilities": [
+            0.0044683837331831455,
+            0.004609572235494852,
+            0.005060331895947456,
+            0.006692850962281227,
+            0.008577484637498856,
+            0.009125636890530586,
+            0.010328153148293495,
+            0.014503579586744308
+          ],
+          "first_threshold_at_or_after_annotation": 7
+        },
+        {
+          "file": "episode_75.hdf5",
+          "action_index": 288,
+          "direction": "close",
+          "offset": 288,
+          "p_open_min": 0.963230550289154,
+          "p_open_max": 0.9883127808570862,
+          "intent_tick": null,
+          "initial_width_mm": 87.60000020265579,
+          "width_before_mm": 89.5,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            88.26666686932245,
+            88.93333353598912,
+            89.60000020265578,
+            90.26666686932245,
+            90.9333335359891,
+            91.60000020265576,
+            92.26666686932244,
+            92.93333353598909,
+            93.60000020265575,
+            94.26666686932242,
+            94.93333353598908,
+            95.60000020265575,
+            96.2666668693224,
+            96.93333353598906,
+            97.60000020265574
+          ],
+          "r8_probabilities": [
+            0.9883127808570862,
+            0.9871788024902344,
+            0.9859364032745361,
+            0.985042929649353,
+            0.985496461391449,
+            0.985042929649353,
+            0.9820137619972229,
+            0.963230550289154
+          ],
+          "first_threshold_at_or_after_annotation": null
+        },
+        {
+          "file": "episode_75.hdf5",
+          "action_index": 564,
+          "direction": "open",
+          "offset": 560,
+          "p_open_min": 0.0012843081494793296,
+          "p_open_max": 0.0016484829830005765,
+          "intent_tick": null,
+          "initial_width_mm": 66.29999727010727,
+          "width_before_mm": 66.3,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.63333060344061,
+            64.96666393677394,
+            64.29999727010728,
+            63.63333060344062,
+            62.966663936773955,
+            62.29999727010728,
+            61.63333060344062,
+            60.96666393677395,
+            60.299997270107276,
+            59.633330603440605,
+            58.96666393677394,
+            58.29999727010727,
+            57.6333306034406,
+            56.96666393677393,
+            56.29999727010726
+          ],
+          "r8_probabilities": [
+            0.0013250223128125072,
+            0.0012843081494793296,
+            0.0012843081494793296,
+            0.0013670255430042744,
+            0.0014103584690019488,
+            0.0015011823270469904,
+            0.0015487611526623368,
+            0.0016484829830005765
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        },
+        {
+          "file": "episode_52.hdf5",
+          "action_index": 202,
+          "direction": "close",
+          "offset": 200,
+          "p_open_min": 0.917302668094635,
+          "p_open_max": 0.9805806875228882,
+          "intent_tick": null,
+          "initial_width_mm": 89.59999680519104,
+          "width_before_mm": 89.6,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            90.2666634718577,
+            90.93333013852437,
+            91.59999680519103,
+            92.2666634718577,
+            92.93333013852435,
+            93.59999680519101,
+            94.26666347185768,
+            94.93333013852434,
+            95.599996805191,
+            96.26666347185767,
+            96.93333013852433,
+            97.599996805191,
+            98.26666347185765,
+            98.93333013852431,
+            99.59999680519098
+          ],
+          "r8_probabilities": [
+            0.9805806875228882,
+            0.9780517220497131,
+            0.9752018451690674,
+            0.970687747001648,
+            0.9693241715431213,
+            0.9674102663993835,
+            0.9585376977920532,
+            0.917302668094635
+          ],
+          "first_threshold_at_or_after_annotation": 6
+        },
+        {
+          "file": "episode_52.hdf5",
+          "action_index": 424,
+          "direction": "open",
+          "offset": 424,
+          "p_open_min": 0.30321571230888367,
+          "p_open_max": 0.793105959892273,
+          "intent_tick": 7,
+          "initial_width_mm": 67.59999692440033,
+          "width_before_mm": 66.2,
+          "width_only_tick": 7,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": 7,
+          "feedback_anchor_tick": 9,
+          "forecast_width_mm": [
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            67.59999692440033,
+            68.26666359106699,
+            68.93333025773366,
+            69.59999692440032,
+            70.26666359106699,
+            70.93333025773364,
+            71.5999969244003,
+            72.26666359106697,
+            72.93333025773363
+          ],
+          "r8_probabilities": [
+            0.3363310694694519,
+            0.31573596596717834,
+            0.30321571230888367,
+            0.36840569972991943,
+            0.42727720737457275,
+            0.48035678267478943,
+            0.5832033753395081,
+            0.793105959892273
+          ],
+          "first_threshold_at_or_after_annotation": 7
+        },
+        {
+          "file": "episode_8.hdf5",
+          "action_index": 260,
+          "direction": "close",
+          "offset": 256,
+          "p_open_min": 0.9597620368003845,
+          "p_open_max": 0.9755768775939941,
+          "intent_tick": null,
+          "initial_width_mm": 95.10000050067902,
+          "width_before_mm": 95.1,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            95.76666716734567,
+            96.43333383401234,
+            97.100000500679,
+            97.76666716734567,
+            98.43333383401233,
+            99.10000050067899,
+            99.76666716734566,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0,
+            100.0
+          ],
+          "r8_probabilities": [
+            0.9755768775939941,
+            0.9736446738243103,
+            0.9702399373054504,
+            0.9669140577316284,
+            0.963230550289154,
+            0.9626730680465698,
+            0.961533784866333,
+            0.9597620368003845
+          ],
+          "first_threshold_at_or_after_annotation": 12
+        },
+        {
+          "file": "episode_8.hdf5",
+          "action_index": 428,
+          "direction": "open",
+          "offset": 424,
+          "p_open_min": 0.002251847181469202,
+          "p_open_max": 0.0026316740550100803,
+          "intent_tick": null,
+          "initial_width_mm": 65.89999794960022,
+          "width_before_mm": 65.9,
+          "width_only_tick": null,
+          "plan_status": "accepted",
+          "accepted_crossing_tick": null,
+          "feedback_anchor_tick": null,
+          "forecast_width_mm": [
+            65.23333128293356,
+            64.56666461626689,
+            63.899997949600234,
+            63.23333128293357,
+            62.566664616266905,
+            61.899997949600234,
+            61.23333128293357,
+            60.5666646162669,
+            59.89999794960023,
+            59.233331282933555,
+            58.56666461626689,
+            57.89999794960022,
+            57.23333128293355,
+            56.56666461626688,
+            55.89999794960021
+          ],
+          "r8_probabilities": [
+            0.0026316740550100803,
+            0.0026316740550100803,
+            0.0026316740550100803,
+            0.0024726230185478926,
+            0.002251847181469202,
+            0.002251847181469202,
+            0.0023967307060956955,
+            0.0025509123224765062
+          ],
+          "first_threshold_at_or_after_annotation": 4
+        }
+      ],
+      "premature_width": {
+        "windows": {
+          "eligible_windows": 230,
+          "nominal_crossing": 9,
+          "rejected_windows": 54
+        },
+        "episodes": {
+          "eligible": [
+            "episode_10.hdf5",
+            "episode_3.hdf5",
+            "episode_52.hdf5",
+            "episode_60.hdf5",
+            "episode_66.hdf5",
+            "episode_70.hdf5",
+            "episode_75.hdf5",
+            "episode_8.hdf5"
+          ],
+          "nominal_crossing": [
+            "episode_10.hdf5",
+            "episode_3.hdf5",
+            "episode_52.hdf5",
+            "episode_66.hdf5",
+            "episode_70.hdf5",
+            "episode_75.hdf5",
+            "episode_8.hdf5"
+          ],
+          "additional_only_crossing": []
+        },
+        "crossing_windows": [
+          {
+            "file": "episode_66.hdf5",
+            "offset": 280,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 288,
+            "onset": 279,
+            "end": 472
+          },
+          {
+            "file": "episode_10.hdf5",
+            "offset": 200,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 216,
+            "onset": 201,
+            "end": 440
+          },
+          {
+            "file": "episode_10.hdf5",
+            "offset": 208,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 216,
+            "onset": 201,
+            "end": 440
+          },
+          {
+            "file": "episode_70.hdf5",
+            "offset": 272,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 280,
+            "onset": 264,
+            "end": 476
+          },
+          {
+            "file": "episode_3.hdf5",
+            "offset": 248,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 291,
+            "onset": 245,
+            "end": 453
+          },
+          {
+            "file": "episode_75.hdf5",
+            "offset": 288,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 309,
+            "onset": 288,
+            "end": 560
+          },
+          {
+            "file": "episode_75.hdf5",
+            "offset": 296,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 309,
+            "onset": 288,
+            "end": 560
+          },
+          {
+            "file": "episode_52.hdf5",
+            "offset": 200,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 214,
+            "onset": 202,
+            "end": 421
+          },
+          {
+            "file": "episode_8.hdf5",
+            "offset": 264,
+            "ticks": [
+              2
+            ],
+            "stable_hold_start": 272,
+            "onset": 260,
+            "end": 424
+          }
+        ],
+        "crossings_before_settled": 9,
+        "crossings_during_carry": 0
+      },
+      "variants": {
+        "legacy_slew_hold": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 7,
+              "detected": 1
+            },
+            "signed_error_ms": {
+              "count": 1,
+              "mean": 233.33333333333334,
+              "median": 233.33333333333334,
+              "p90": 233.33333333333334
+            },
+            "absolute_error_ms": {
+              "count": 1,
+              "mean": 233.33333333333334,
+              "median": 233.33333333333334,
+              "p90": 233.33333333333334
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          }
+        },
+        "continued_intent": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 7,
+              "detected": 1
+            },
+            "signed_error_ms": {
+              "count": 1,
+              "mean": 233.33333333333334,
+              "median": 233.33333333333334,
+              "p90": 233.33333333333334
+            },
+            "absolute_error_ms": {
+              "count": 1,
+              "mean": 233.33333333333334,
+              "median": 233.33333333333334,
+              "p90": 233.33333333333334
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 7,
+              "detected": 1
+            },
+            "signed_error_ms": {
+              "count": 1,
+              "mean": 100.0,
+              "median": 100.0,
+              "p90": 100.0
+            },
+            "absolute_error_ms": {
+              "count": 1,
+              "mean": 100.0,
+              "median": 100.0,
+              "p90": 100.0
+            }
+          }
+        },
+        "hold_width": {
+          "open": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          },
+          "close": {
+            "counts": {
+              "eligible": 8,
+              "no_crossing": 8
+            },
+            "signed_error_ms": {
+              "count": 0
+            },
+            "absolute_error_ms": {
+              "count": 0
+            }
+          }
+        }
+      },
+      "by_budget": {
+        "100": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 317,
+          "stopped": 207,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 1
+        },
+        "200": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 375,
+          "stopped": 210,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 14
+        },
+        "300": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 211,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 25
+        },
+        "400": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 212,
+          "accepted": 320,
+          "accepted_h20_in_bounds": 320,
+          "start_velocity": 144,
+          "opposite": 31,
+          "acceleration": 1
+        },
+        "500": {
+          "start_bounds": 80,
+          "h20_in_bounds": 545,
+          "moving_reference": 393,
+          "stopped": 211,
+          "accepted": 321,
+          "accepted_h20_in_bounds": 321,
+          "start_velocity": 144,
+          "opposite": 36
+        }
+      }
+    }
+  },
+  "inputs_sha256": {
+    "hold.json": "90afbb84e98a24f0ce539875608d260d360ac69dc53e5542e0a0daea376ffa77",
+    "bar.json": "7b0a8e598640988a99d3d716c10389f65d8e7064d863c65ec1e07173c00aabcb",
+    "tree_final_only_L24.json": "d57d73f91e970c9d16c3e974f6f029f64bfeb0aef33e5bc2cec4f8ee9a1228a5",
+    "tree_L8.json": "d92bf54dd88929263c8b6fae71a19f9018812d32a2c305c72592b618ef5685fe",
+    "tree_L16.json": "fdb1f468d04022ac88fe37cb6eebf14dc562c8d4dedb30f924ef55be4a7aa099",
+    "tree_L24.json": "0261e993f3d1953babffc2756a271695aca920712f338d957e6eb5c0dd1656d1",
+    "verified_summary.json": "774c2aff5ff8fa753a875efc5b963527cef41338f60ef3b41f3e4ce9c6fea80c",
+    "detail_L8.json": "50029949fdc17a7f4cf7b45ba6c9344ca9a0f4e80809e8383c1e81b433f4ea1a",
+    "detail_L16.json": "23835ebf724b35fe4f69638657beb9014fa500b95ae0f04b651a16e4f6e3b660",
+    "detail_L24.json": "6a85ff3622eef499d6cbef2abb320c22bf9f8fd186bfe2c81d46a04a1afb8356"
+  },
+  "limits_sha256": "43c15cf4535506bd9895f06c71f6d6171e4635448fc5492f669c72abd4e6a71f",
+  "reviewed_events_sha256": "fe223c8a4f6a612625a054554043d9d5a0564a66fd93c0bb73646f4522ccc8da",
+  "complete_windows": 545
+}

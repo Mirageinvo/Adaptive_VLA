@@ -1,0 +1,204 @@
+{
+  "task": "stack_cans",
+  "gpu_uuid": "GPU-a801f675-c81b-609e-0103-e45c590ce937",
+  "gpu": "NVIDIA H100 80GB HBM3",
+  "dtype": "torch.bfloat16",
+  "batch": 1,
+  "warmup": 100,
+  "samples": 1000,
+  "dev_windows": 565,
+  "seed": 791,
+  "scope": "decoded RGB + state to validated CPU H20 plan, excluding camera IO, RPC and control",
+  "bootstrap": "20000 paired dev episode resamples of means, fixed checkpoints",
+  "checkpoints": {
+    "bar": {
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "codec_weights_sha256": "70df2f8a39bf4c8fa82f2674f91672fd9fd093bfe6f04af293854196ccf8da25",
+      "codec_verification_sha256": "801bc1b255ed1998d1fe3ae4a79af991eb36fa8828d041317a13ebf27bde832d"
+    },
+    "tree_L8": {
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "tree_weights_sha256": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "tree_report_sha256": "a04651c68388dd31c86a14a5e1604b48a41d3dc9ec841b2bac32e6084bdc0f77",
+      "stage": "joint",
+      "depth": 8,
+      "labels_sha256": "a9c817745778edeeba7d9ae3b9076991be7c46eec84a62f42576212734c24c46"
+    },
+    "tree_L16": {
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "tree_weights_sha256": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "tree_report_sha256": "a04651c68388dd31c86a14a5e1604b48a41d3dc9ec841b2bac32e6084bdc0f77",
+      "stage": "joint",
+      "depth": 16,
+      "labels_sha256": "a9c817745778edeeba7d9ae3b9076991be7c46eec84a62f42576212734c24c46"
+    },
+    "tree_L24": {
+      "bar_weights_sha256": "0a7a3eee42a7273c0256d09e19aaf91b054f1f30c41dafe1255a61b0b25c1523",
+      "bar_report_sha256": "dee901c776588480e6aac7d464587d1331056033e67330d12bc287cc28dd8f7a",
+      "tree_weights_sha256": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+      "tree_report_sha256": "a04651c68388dd31c86a14a5e1604b48a41d3dc9ec841b2bac32e6084bdc0f77",
+      "stage": "joint",
+      "depth": 24,
+      "labels_sha256": "a9c817745778edeeba7d9ae3b9076991be7c46eec84a62f42576212734c24c46"
+    }
+  },
+  "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+  "implementation_sha256": "175c6fcfce07849e1fd9b67250cd97e619695ac06aa8b6b808f8fce7effe946d",
+  "telemetry": [
+    {
+      "index": 0,
+      "clocks.sm": "1980",
+      "temperature.gpu": " 42",
+      "power.draw": " 192.25"
+    },
+    {
+      "index": 100,
+      "clocks.sm": "1965",
+      "temperature.gpu": " 50",
+      "power.draw": " 430.26"
+    },
+    {
+      "index": 200,
+      "clocks.sm": "1950",
+      "temperature.gpu": " 54",
+      "power.draw": " 439.06"
+    },
+    {
+      "index": 300,
+      "clocks.sm": "1965",
+      "temperature.gpu": " 54",
+      "power.draw": " 460.71"
+    },
+    {
+      "index": 400,
+      "clocks.sm": "1965",
+      "temperature.gpu": " 55",
+      "power.draw": " 443.74"
+    },
+    {
+      "index": 500,
+      "clocks.sm": "1980",
+      "temperature.gpu": " 55",
+      "power.draw": " 441.21"
+    },
+    {
+      "index": 600,
+      "clocks.sm": "1965",
+      "temperature.gpu": " 54",
+      "power.draw": " 376.78"
+    },
+    {
+      "index": 700,
+      "clocks.sm": "1980",
+      "temperature.gpu": " 55",
+      "power.draw": " 453.50"
+    },
+    {
+      "index": 800,
+      "clocks.sm": "1980",
+      "temperature.gpu": " 53",
+      "power.draw": " 352.62"
+    },
+    {
+      "index": 900,
+      "clocks.sm": "1965",
+      "temperature.gpu": " 51",
+      "power.draw": " 416.42"
+    },
+    {
+      "index": 1000,
+      "clocks.sm": "1980",
+      "temperature.gpu": " 54",
+      "power.draw": " 394.08"
+    }
+  ],
+  "latency_ms": {
+    "bar": {
+      "mean": 164.333319593,
+      "mean_ci95": [
+        162.95879748370137,
+        165.5966045406756
+      ],
+      "p50": 158.0844025,
+      "p90": 185.079714,
+      "p95": 207.9013402,
+      "minus_tree_L24": {
+        "mean": 75.92280369500001,
+        "mean_ci95": [
+          74.77040282531382,
+          77.12085988401559
+        ]
+      }
+    },
+    "tree_L8": {
+      "mean": 58.335915108,
+      "mean_ci95": [
+        57.89428189166666,
+        58.67445035679845
+      ],
+      "p50": 56.768806999999995,
+      "p90": 64.4884928,
+      "p95": 70.0864931,
+      "minus_bar": {
+        "mean": -105.99740448499999,
+        "mean_ci95": [
+          -107.10359926044704,
+          -104.80531555808906
+        ]
+      },
+      "minus_tree_L24": {
+        "mean": -30.074600789999998,
+        "mean_ci95": [
+          -30.662065277832514,
+          -29.575126644012826
+        ]
+      }
+    },
+    "tree_L16": {
+      "mean": 73.168181541,
+      "mean_ci95": [
+        72.64219617813268,
+        73.70788889648438
+      ],
+      "p50": 70.84739,
+      "p90": 80.530038,
+      "p95": 90.1498189,
+      "minus_bar": {
+        "mean": -91.16513805199999,
+        "mean_ci95": [
+          -92.16866607944387,
+          -90.12068331312422
+        ]
+      },
+      "minus_tree_L24": {
+        "mean": -15.242334356999999,
+        "mean_ci95": [
+          -15.7020321520693,
+          -14.825413121635096
+        ]
+      }
+    },
+    "tree_L24": {
+      "mean": 88.410515898,
+      "mean_ci95": [
+        87.75415485548521,
+        89.06246119938336
+      ],
+      "p50": 85.03112200000001,
+      "p90": 97.7481687,
+      "p95": 110.5913716,
+      "minus_bar": {
+        "mean": -75.92280369500001,
+        "mean_ci95": [
+          -77.12085988401559,
+          -74.77040282531382
+        ]
+      }
+    }
+  },
+  "pairs_sha256": "c0dadc97796f494354d2485139062bb6671a4d73fbce6b19e83bbc1088bd0ea7",
+  "full_dev_unique_windows": 565
+}

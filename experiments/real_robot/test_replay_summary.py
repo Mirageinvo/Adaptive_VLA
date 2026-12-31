@@ -16,6 +16,22 @@ def save(path, value):
 
 
 class ReplaySummaryTests(unittest.TestCase):
+    def test_paired_error_retains_command_weights_and_shared_demos(self):
+        from .piper_joint_summary import paired_errors
+
+        def replay(values):
+            return dict(per_episode={str(i): dict(moving=dict(commands=n, mean_joint_mae_rad=x))
+                                     for i, (n, x) in enumerate(zip([1, 3], values, strict=True))},
+                        metrics=dict(moving=dict(mean_joint_mae_rad=(values[0] + 3 * values[1]) / 4)))
+
+        reports = dict(tree_L8=replay([1., 2.]), tree_L24=replay([3., 4.]), hold=replay([1., 3.]))
+        result = paired_errors(reports, "moving")["tree_L8_minus"]
+        self.assertEqual(result["tree_L24"]["ci95_rad"], [-2., -2.])
+        self.assertEqual(result["hold"]["delta_rad"], -.75)
+        reports["hold"]["per_episode"]["1"]["moving"]["commands"] = 2
+        with self.assertRaisesRegex(ValueError, "movement masks"):
+            paired_errors(reports, "moving")
+
     def test_rejects_mixed_checkpoints_even_when_stage_and_starts_match(self):
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -51,6 +67,22 @@ class ReplaySummaryTests(unittest.TestCase):
                      metrics=timing))
             result = summarize(replay, bar_run, tree_run, split, labels, events)
             self.assertEqual(result["checkpoints"]["tree_L8"]["checkpoint_id"], "joint_weights")
+            from .piper_execution_audit import check_replay
+            captures = {}
+            for arm, label in (("bar", "bar"), ("tree", "tree_L8")):
+                source = json.loads((replay / (label + ".json")).read_text())
+                captures[arm] = dict(checkpoint_id=source["checkpoint_id"], split_sha256=split_hash,
+                                     checkpoint_provenance=source["paths_verified"], stage="joint", depth=8)
+            check_replay(captures, result)
+            with self.assertRaisesRegex(ValueError, "requires the full-dev"):
+                check_replay(captures, None)
+            with self.assertRaisesRegex(ValueError, "different checkpoints"):
+                check_replay(dict(captures, tree=dict(captures["tree"], depth=16)), result)
+            with self.assertRaisesRegex(ValueError, "different checkpoints"):
+                check_replay(dict(captures, tree=dict(captures["tree"], checkpoint_id="other")), result)
+            other_parent = dict(captures["tree"]["checkpoint_provenance"], bar_report_sha256="different")
+            with self.assertRaisesRegex(ValueError, "audited BAR"):
+                check_replay(dict(captures, tree=dict(captures["tree"], checkpoint_provenance=other_parent)), result)
             path = replay / "tree_L16.json"
             record = json.loads(path.read_text())
             record["checkpoint_id"] = record["paths_verified"]["tree_weights_sha256"] = "another_joint_weights"

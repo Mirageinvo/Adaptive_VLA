@@ -238,6 +238,77 @@ class PiperV2Tests(unittest.TestCase):
         np.testing.assert_allclose(result.targets[:, :6], np.broadcast_to(RIGHT[:6], result.targets[:, :6].shape))
         verify_prefix(result.targets, RIGHT, velocity, self.limits)
 
+    def test_tree_gripper_continues_a_late_latched_intent(self):
+        from .piper_grip_audit import oracle_event
+
+        event = dict(action_index=7, direction="open", width_before_mm=66.)
+        result = oracle_event(event, .066, self.limits)
+        self.assertIsNone(result["legacy_slew_hold"]["crossing_tick"])
+        self.assertAlmostEqual(result["legacy_slew_hold"]["final_width_mm"], 66.6666666667)
+        self.assertEqual(result["continued_intent"]["crossing_tick"], 9)
+        self.assertAlmostEqual(result["continued_intent"]["final_width_mm"], 71.3333333333)
+        self.assertIsNone(result["hold_width"]["crossing_tick"])
+        self.assertAlmostEqual(result["hold_width"]["final_width_mm"], 66.)
+        self.assertTrue(all(row["accepted"] for row in result.values()))
+
+    def test_gripper_oracle_covers_all_reviewed_stack_cans_events(self):
+        from .piper_grip_audit import oracle_event
+
+        path = Path(__file__).parents[2] / "reports/cobot_grip_audit_2026-12-29/stack_cans_dev_events_with_hold.json"
+        episodes = json.loads(path.read_text())["episodes"]
+        events = [event for entries in episodes.values() for event in entries]
+        for kind, expected_legacy in (("open", 8), ("close", 7)):
+            selected = [e for e in events if e["direction"] == kind]
+            self.assertEqual(len(selected), 8)
+            result = [oracle_event(e, e["width_before_mm"] / 1000, self.limits) for e in selected]
+            for variant, expected in (("legacy_slew_hold", expected_legacy), ("continued_intent", 8), ("hold_width", 0)):
+                with self.subTest(direction=kind, variant=variant):
+                    self.assertTrue(all(row[variant]["accepted"] for row in result))
+                    self.assertEqual(sum(row[variant]["crossing_tick"] is not None for row in result), expected)
+
+    def test_width_crossings_distinguish_annotation_and_feedback_anchors(self):
+        from .piper_joint_summary import event_detail
+
+        signal = [.5] * 7 + [.85] + [.01] * 8
+        trace = dict(events=[dict(action_index=80, direction="open", width_before_mm=66.2,
+                                  first_index=80, probabilities=signal)])
+        row = dict(action_index=80, direction="open", offset=80, initial_width_mm=67.6,
+                   width_before_mm=66.2, width_only_tick=7, plan_status="accepted")
+        result = event_detail(row, trace, self.limits)
+        self.assertEqual(result["feedback_anchor_tick"], 9)
+        self.assertAlmostEqual(result["forecast_width_mm"][-1], 67.6 + 8 * 2 / 3)
+        self.assertEqual(result["first_threshold_at_or_after_annotation"], 7)
+        with self.assertRaisesRegex(ValueError, "disagrees"):
+            event_detail(dict(row, width_only_tick=9), trace, self.limits)
+
+    def test_premature_crossings_keep_carry_and_closing_separate(self):
+        from .piper_grip_audit import PrematureWidthAudit
+
+        audit = PrematureWidthAudit()
+        goal = np.tile(RIGHT, (15, 1))
+        goal[:, 6] += np.arange(1, 16) * .0005
+        for offset in (8, 16, 24):
+            audit.add("example", offset, RIGHT[6], goal, (10, 24), 15, settled=15)
+        rows = audit.report()["crossing_windows"]
+        self.assertEqual([r["offset"] + r["ticks"][0] < r["stable_hold_start"] for r in rows], [True, False])
+
+    def test_paired_direction_keeps_neutral_and_rejected_windows_separate(self):
+        from .piper_execution_audit import Metrics
+
+        goal = np.tile(RIGHT, (8, 1))
+        goal[:, 0] += .02
+        opposite = np.tile(RIGHT, (8, 1))
+        opposite[:, 0] -= .02
+        hold = np.tile(RIGHT, (8, 1))
+        scores = Metrics()
+        for raw, output in ((opposite, goal), (goal, opposite), (opposite, hold), (goal, None)):
+            scores.add("accepted" if output is not None else "duration", output, raw, RIGHT, goal, [], 0, True)
+        paired = scores.report()["paired_direction"]
+        self.assertEqual(paired["windows"], 3)
+        self.assertEqual(paired["corrected"], 1)
+        self.assertEqual(paired["spoiled"], 1)
+        self.assertEqual(paired["transitions"]["opposite_to_neutral"], 1)
+
     def test_optimized_prefix_can_continue_and_checks_room_to_brake(self):
         from .piper_execution_optimizer import optimized_prefix
 
