@@ -26,12 +26,8 @@ def require_hash(path, digest):
 
 class ReplayPolicy:
     def __init__(self, args, split):
-        from robomimic_bar_fitcheck import CODEC, POSITION_OFFSET, bar_model, bar_processor, snapshot_file_hashes
-        from robomimic_can_bar_eval import restore_trainable
-
         self.mode = args.policy
         self.depth = args.depth
-        self.offset = POSITION_OFFSET
         self.device = torch.device(args.device)
         self.dtype = torch.bfloat16 if self.device.type == "cuda" else torch.float32
         self.grip_mode = "open_probability" if args.policy == "tree" else "width_m"
@@ -39,6 +35,10 @@ class ReplayPolicy:
         if args.policy == "hold":
             self.digest = "hold_current_right_state"
             return
+        from robomimic_bar_fitcheck import CODEC, POSITION_OFFSET, bar_model, bar_processor, snapshot_file_hashes
+        from robomimic_can_bar_eval import restore_trainable
+
+        self.offset = POSITION_OFFSET
         if args.bar_run is None or args.base is None:
             raise ValueError("Trained policies require --base and --bar-run")
         train_json = args.bar_run / "train.json"
@@ -93,13 +93,17 @@ class ReplayPolicy:
         report = json.loads(tree_config_path.read_text())
         if (report["stage"] != args.stage or self.depth not in report["depths"] or not report["reload_verified"]
                 or report["bar_weights_sha256"] != self.digest
+                or report["bar_config_sha256"] != self.manifest["bar_report_sha256"]
                 or report["schema"] != SCHEMA or report["task"] != self.bar_config["task"]
+                or (report["horizon"], report["execute"]) != (HORIZON, EXECUTE)
                 or report["split_sha256"] != self.bar_config["split_sha256"]
                 or report["state_center"] != self.bar_config["state_center"]
                 or report["state_scale"] != self.bar_config["state_scale"]
                 or report["action_center"] != self.bar_config["action_center"]
                 or report["action_scale"] != self.bar_config["action_scale"]):
             raise ValueError("Tree report does not match the requested stage, depth or BAR parent")
+        if getattr(args, "labels", None) is not None:
+            require_hash(args.labels, report["labels_sha256"])
         weights = args.tree_run / f"tree_{args.stage}.pt"
         require_hash(weights, report["weights_sha256"])
         text_lora = [p for p in self.model.vlm.text_model.parameters() if p.requires_grad]
@@ -167,6 +171,7 @@ def summarize(records, grip_mode):
 
 
 GRIP_STABLE_STEPS = 3
+PREMATURE_RELEASE_SCOPE = "reviewed_close_to_hold_end_v2"
 WIDTH_SWITCH_MM = 2.
 WIDTH_ANCHOR_SPREAD_MM = 1.4
 WIDTH_SETTLED_SPREAD_MM = .6
@@ -272,7 +277,7 @@ def timing_summary(rows, events, *, mode="open_probability", hold_intervals=None
             held = np.abs(signal[start:stop] - measured[start:stop]) * 1000 <= WIDTH_SWITCH_MM
         hold[digest] = dict(commands=len(held), consistent_commands=int(held.sum()),
                             premature_open_indices=[i for i, direction in changes
-                                                    if direction == "open" and start <= i < stop])
+                                                    if direction == "open" and close <= i < stop])
         if "joint" in rows[digest][0]:
             joint = np.concatenate([entry["joint"] for entry in rows[digest]])
             for phase, selected in (("close", joint[close:start]), ("hold", joint[start:stop]),
@@ -295,6 +300,7 @@ def timing_summary(rows, events, *, mode="open_probability", hold_intervals=None
     return dict(tolerance_commands=EXECUTE, stable_commands=GRIP_STABLE_STEPS, nominal_hz=hz,
                 grip_mode=mode, width_threshold_mm=WIDTH_SWITCH_MM if mode == "width_m" else None,
                 switch_detector="anchored_width_v2" if mode == "width_m" else "stable_intent_v1",
+                premature_release_scope=PREMATURE_RELEASE_SCOPE,
                 by_direction=by_direction, per_episode=results,
                 premature_release=dict(episodes=sum(bool(x["premature_open_indices"]) for x in hold.values()),
                                        reviewed_episodes=len(hold)),

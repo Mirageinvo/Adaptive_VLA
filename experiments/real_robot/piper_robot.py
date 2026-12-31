@@ -1,0 +1,331 @@
+"""Robot-side V2 coordinator for the existing pi05-inference ROS 2 interfaces."""
+
+from argparse import ArgumentParser
+import json
+from pathlib import Path
+import signal
+import threading
+from time import monotonic_ns
+from uuid import uuid4
+
+import numpy as np
+
+from .observe import Observation
+from .piper_control import Controller, Limits
+from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, MODEL_CAMERAS, SCHEMA_VERSION, TASKS
+
+
+ROS_JOINTS = tuple(f"joint{i}" for i in range(1, 7)) + ("gripper",)
+JOINT_TOPICS = ("/fl/joint_states", "/fr/joint_states")
+CAMERA_TOPICS = ("/head_camera/color/image_raw", "/fr_camera/color/image_raw")
+COMMAND_TOPIC = "/fr/joint_ctrl_single"
+STATUS_TOPIC = "/fr/arm_status"
+
+
+class AwaitingFrame(ValueError):
+    pass
+
+
+def stamp_ns(message):
+    stamp = message.header.stamp
+    if not 0 <= stamp.nanosec < 1_000_000_000:
+        raise ValueError("Invalid ROS nanosecond field")
+    return stamp.sec * 1_000_000_000 + stamp.nanosec
+
+
+def decode_image(message):
+    height, width, channels = IMAGE_SHAPE
+    if ((message.height, message.width) != (height, width) or message.encoding not in ("rgb8", "bgr8")
+            or message.step < width * channels or len(message.data) != height * message.step):
+        raise ValueError("Expected a 640 × 480 RGB8 or BGR8 image with valid row stride")
+    image = np.ndarray(IMAGE_SHAPE, dtype=np.uint8, buffer=message.data, strides=(message.step, channels, 1))
+    return (image[..., ::-1] if message.encoding == "bgr8" else image).copy()
+
+
+def decode_joints(message):
+    names = tuple(message.name)
+    if len(names) != 7 or set(names) != set(ROS_JOINTS) or len(message.position) != 7:
+        raise ValueError("Expected each of joint1..joint6 and gripper once")
+    order = [names.index(name) for name in ROS_JOINTS]
+    position = np.asarray(message.position, dtype=float)[order]
+    if not np.isfinite(position).all():
+        raise ValueError("Nonfinite robot feedback")
+    if len(message.velocity) not in (0, 7) or not np.isfinite(message.velocity).all():
+        raise ValueError("Invalid joint velocity feedback")
+    velocity = np.asarray(message.velocity, dtype=float)[order[:6]] if len(message.velocity) else None
+    return position, velocity
+
+
+class Inputs:
+    def __init__(self, ros_clock, *, max_age_ns, max_skew_ns, future_ns, clock=monotonic_ns):
+        self.ros_clock, self.clock = ros_clock, clock
+        self.max_age_ns, self.max_skew_ns, self.future_ns = max_age_ns, max_skew_ns, future_ns
+        self.lock = threading.Lock()
+        self.samples = {}
+        self.status = self.interlock = None
+        self.armed = self.tripped = False
+
+    def record(self, key, message, decode):
+        with self.lock:
+            try:
+                stamp, value = stamp_ns(message), decode(message)
+                if stamp <= 0:
+                    raise ValueError("Missing ROS capture stamp")
+                previous = self.samples.get(key)
+                if previous is not None and stamp <= previous[0]:
+                    return  # Duplicate or out-of-order message must not refresh the watchdog.
+                now = self.clock()
+                if self.armed and previous is not None and now - previous[1] > self.max_age_ns:
+                    self.tripped = True
+                self.samples[key] = (stamp, now, value)
+            except ValueError:
+                self.samples.pop(key, None)
+                self.tripped |= self.armed
+                raise
+
+    def report_status(self, message):
+        healthy = message.arm_status == 0 and message.err_code == 0 and not any(
+            getattr(message, name) for i in range(1, 7)
+            for name in (f"joint_{i}_angle_limit", f"communication_status_joint_{i}"))
+        with self.lock:
+            self._note_control_gap(self.status)
+            self.status = (self.clock(), healthy)
+            self.tripped |= self.armed and not healthy
+
+    def report_interlock(self, message):
+        with self.lock:
+            self._note_control_gap(self.interlock)
+            self.interlock = (self.clock(), message.data is True)
+            self.tripped |= self.armed and not self.interlock[1]
+
+    def _note_control_gap(self, previous):
+        if self.armed and previous is not None and self.clock() - previous[0] > self.max_age_ns:
+            self.tripped = True
+
+    def _fresh(self, keys):
+        wall, local = self.ros_clock(), self.clock()
+        samples = [self.samples.get(key) for key in keys]
+        if any(value is None for value in samples):
+            raise ValueError("Waiting for cameras and joint feedback")
+        stamps, arrivals, values = zip(*samples, strict=True)
+        if (any(not -self.future_ns <= wall - time <= self.max_age_ns for time in stamps)
+                or any(not 0 <= local - time <= self.max_age_ns for time in arrivals)):
+            raise ValueError("Stale or future camera or joint feedback")
+        if max(stamps) - min(stamps) > self.max_skew_ns:
+            raise ValueError("Camera and joint timestamps exceed the synchronization limit")
+        oldest = min(min(arrivals), local - max(0, wall - min(stamps)))
+        return stamps, oldest, values
+
+    def snapshot(self, session, observation_id, task, previous_stamps):
+        with self.lock:
+            if self.armed:
+                self._check_interlock()
+            stamps, oldest, (head, wrist, left, right) = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
+            if previous_stamps and any(a <= b for a, b in zip(stamps, previous_stamps, strict=True)):
+                raise AwaitingFrame("Waiting for a new frame from every stream")
+        return Observation(session, observation_id, task, oldest, MODEL_CAMERAS, np.stack((head, wrist)),
+                           np.concatenate((left[0], right[0])).astype(np.float32), stamps)
+
+    def _check_interlock(self):
+        now = self.clock()
+        if self.tripped or any(sample is None or not sample[1] or not 0 <= now - sample[0] <= self.max_age_ns
+                               for sample in (self.interlock, self.status)):
+            raise ValueError("Local interlock or PiPER status missing, stale or faulted")
+
+    def arm(self):
+        with self.lock:
+            self._check_interlock()
+            self.armed = True
+
+    def current(self, *, execute):
+        with self.lock:
+            if execute:
+                self._check_interlock()
+            _, _, values = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
+            return values[-1]
+
+
+def install_inputs(node, inputs, image_type, joint_type, qos):
+    def receive(key, message, decode):
+        try:
+            inputs.record(key, message, decode)
+        except ValueError as exc:
+            node.get_logger().warning(f"Rejected {key} feedback: {exc}")
+
+    for camera, topic in zip(MODEL_CAMERAS, CAMERA_TOPICS, strict=True):
+        node.create_subscription(image_type, topic,
+                                 lambda msg, key=camera: receive(key, msg, decode_image), qos)
+    for side, topic in zip(("fl", "fr"), JOINT_TOPICS, strict=True):
+        node.create_subscription(joint_type, topic,
+                                 lambda msg, key=side: receive(key, msg, decode_joints), qos)
+
+
+def command_output(node, execute, message_type, limits):
+    if not execute:
+        return None
+    if node.count_publishers(COMMAND_TOPIC):
+        raise ValueError("An existing controller already publishes to the right arm")
+    publisher = node.create_publisher(message_type, COMMAND_TOPIC, 1)
+
+    def publish(target):
+        if node.count_publishers(COMMAND_TOPIC) != 1 or publisher.get_subscription_count() < 1:
+            raise ValueError("Lost the right-arm driver or detected a competing command publisher")
+        message = message_type()
+        message.header.stamp = node.get_clock().now().to_msg()
+        message.name = list(ROS_JOINTS)
+        message.position = target.tolist()
+        message.velocity = [0.] * 6 + [float(limits.speed_percent)]
+        message.effort = [0.] * 6 + [limits.grip_force]
+        publisher.publish(message)
+
+    return publish
+
+
+def check_policy_info(info, args):
+    expected_grip = "open_probability" if args.policy == "tree" else "width_m"
+    if ((info.schema_version, info.horizon, info.execute, info.frequency_hz, tuple(info.cameras))
+            != (SCHEMA_VERSION, HORIZON, EXECUTE, FREQUENCY_HZ, MODEL_CAMERAS)
+            or (info.task, info.policy, info.checkpoint_id, info.stage, info.depth, info.grip_mode)
+            != (args.task, args.policy, args.checkpoint, args.stage or "", args.depth or 0, expected_grip)):
+        raise ValueError("Server does not match the operator's pinned V2 policy")
+
+
+def run_session(args, limits):
+    import rclpy
+    from rclpy.qos import qos_profile_sensor_data
+    from rclpy.signals import SignalHandlerOptions
+    from sensor_msgs.msg import Image, JointState
+
+    from .piper_rpc import PolicyClient, read_token
+
+    client = PolicyClient(args.port, read_token(args.token_file))
+    halted = threading.Event()
+    try:
+        info = client.info(timeout=args.rpc_timeout_s)
+        check_policy_info(info, args)
+        rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
+        node = rclpy.create_node("adaptive_vla_piper_v2", enable_rosout=False, start_parameter_services=False)
+        spin = None
+        controller = None
+        deadline = monotonic_ns() + int(args.session_timeout_s * 1e9)
+        handlers = {sig: signal.signal(sig, lambda *_: halted.set()) for sig in (signal.SIGTERM, signal.SIGINT)}
+        try:
+            inputs = Inputs(lambda: node.get_clock().now().nanoseconds,
+                            max_age_ns=args.sensor_age_ms * 1_000_000, max_skew_ns=args.skew_ms * 1_000_000,
+                            future_ns=20_000_000)
+            install_inputs(node, inputs, Image, JointState, qos_profile_sensor_data)
+            if args.execute:
+                from piper_msgs.msg import PiperStatusMsg
+                from std_msgs.msg import Bool
+
+                node.create_subscription(PiperStatusMsg, STATUS_TOPIC, inputs.report_status, qos_profile_sensor_data)
+                node.create_subscription(Bool, args.interlock_topic, inputs.report_interlock, qos_profile_sensor_data)
+            spin = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
+            spin.start()
+
+            def check_alive():
+                if halted.is_set() or not rclpy.ok() or not spin.is_alive() or monotonic_ns() >= deadline:
+                    raise ValueError("Local cancellation, session timeout or ROS shutdown")
+
+            def io():
+                check_alive()
+                return inputs.current(execute=args.execute)
+
+            session, previous = uuid4().hex, ()
+            last_reason = "Waiting for sensors"
+            for observation_id in range(args.cycles):
+                while True:
+                    check_alive()
+                    try:
+                        obs = inputs.snapshot(session, observation_id, args.task, previous)
+                        if args.execute and controller is None:
+                            inputs.arm()
+                        break
+                    except ValueError as exc:
+                        if args.execute and controller is not None and not isinstance(exc, AwaitingFrame):
+                            raise
+                        if str(exc) != last_reason:
+                            print(json.dumps(dict(event="waiting", reason=str(exc))), flush=True)
+                            last_reason = str(exc)
+                        halted.wait(.02)
+                if controller is None:
+                    publish = command_output(node, args.execute, JointState, limits)
+                    controller = Controller(limits=limits, session_id=session, checkpoint_id=info.checkpoint_id,
+                                            grip_mode=info.grip_mode, task=args.task,
+                                            max_plan_age_ns=args.plan_age_ms * 1_000_000,
+                                            max_tick_lateness_ns=args.tick_lateness_ms * 1_000_000,
+                                            io=io, publish=publish)
+                previous = obs.source_stamps_ns
+                started = monotonic_ns()
+                remaining = min(deadline, obs.received_ns + controller.max_plan_age_ns) - started
+                if remaining <= 0:
+                    raise ValueError("Observation expired before RPC")
+                plan, inference_ms = client.predict(obs, timeout=min(args.rpc_timeout_s, remaining / 1e9))
+                age_ms = (monotonic_ns() - obs.received_ns) / 1e6
+                grip = plan.open_probability if plan.grip_mode == "open_probability" else plan.grip_width_m
+                print(json.dumps(dict(event="prediction", session=session, observation=observation_id,
+                                      checkpoint=plan.checkpoint_id, depth=info.depth, grip_mode=plan.grip_mode,
+                                      inference_ms=inference_ms, rpc_ms=(monotonic_ns() - started) / 1e6,
+                                      observation_age_ms=age_ms, stamps_ns=previous,
+                                      current_right=obs.state[7:].tolist(),
+                                      first_grip=float(grip[0]) if grip is not None and len(grip) else None,
+                                      first_joint_delta_rad=(plan.joints_rad[0] - obs.state[7:13]).tolist()),
+                                 allow_nan=False), flush=True)
+                checked = controller.run(obs, plan)
+                print(json.dumps(dict(event="prefix_complete" if args.execute else "dry_run_validated",
+                                      plan_id=plan.plan_id, targets=checked.tolist(),
+                                      commands_published=len(checked) if args.execute else 0)), flush=True)
+        finally:
+            if controller is not None:
+                controller.stop()
+            for sig, handler in handlers.items():
+                signal.signal(sig, handler)
+            rclpy.try_shutdown()
+            if spin is not None:
+                spin.join(timeout=2)
+            node.destroy_node()
+    finally:
+        client.close()
+
+
+def main():
+    parser = ArgumentParser(description=__doc__, allow_abbrev=False)
+    parser.add_argument("mode", choices=("observe", "execute"))
+    parser.add_argument("--task", choices=TASKS, required=True)
+    parser.add_argument("--policy", choices=("hold", "bar", "tree"), required=True)
+    parser.add_argument("--stage", choices=("final_only", "joint"))
+    parser.add_argument("--depth", type=int, choices=(8, 16, 24))
+    parser.add_argument("--checkpoint", required=True)
+    parser.add_argument("--limits", type=Path, required=True)
+    parser.add_argument("--token-file", type=Path, required=True)
+    parser.add_argument("--port", type=int, default=50072)
+    parser.add_argument("--interlock-topic")
+    parser.add_argument("--cycles", type=int, default=1)
+    parser.add_argument("--session-timeout-s", type=float, default=30)
+    parser.add_argument("--rpc-timeout-s", type=float, default=2)
+    parser.add_argument("--sensor-age-ms", type=int, default=150)
+    parser.add_argument("--skew-ms", type=int, default=80)
+    parser.add_argument("--plan-age-ms", type=int, default=500)
+    parser.add_argument("--tick-lateness-ms", type=int, default=15)
+    args = parser.parse_args()
+    args.execute = args.mode == "execute"
+    if (not 1 <= args.port <= 65535 or min(args.cycles, args.sensor_age_ms, args.skew_ms, args.plan_age_ms) <= 0
+            or any(not np.isfinite(value) or value <= 0 for value in (args.session_timeout_s, args.rpc_timeout_s))):
+        parser.error("Positive time budgets and a valid loopback port are required")
+    if args.policy == "tree" and (not args.stage or not args.depth or (args.stage == "final_only" and args.depth != 24)):
+        parser.error("Choose the trained Tree stage and exit")
+    if args.policy != "tree" and (args.stage or args.depth):
+        parser.error("Stage and depth apply only to Tree")
+    if args.execute and (args.policy == "hold" or not args.interlock_topic or not args.interlock_topic.startswith("/")):
+        parser.error("Execution requires a trained policy and a local absolute interlock topic")
+    profile = json.loads(args.limits.read_text())
+    if args.execute and profile.get("calibration_reviewed") is not True:
+        parser.error("Execution requires the locally reviewed calibration and command limits")
+    try:
+        run_session(args, Limits.from_mapping(profile))
+    except Exception as exc:
+        parser.exit(1, json.dumps(dict(event="stopped", reason=str(exc))) + "\n")
+
+
+if __name__ == "__main__":
+    main()

@@ -49,6 +49,21 @@ class PolicyTests(unittest.TestCase):
         self.assertEqual(score["hold_consistency"]["reviewed_commands"], 17)
         self.assertEqual(score["hold_consistency"]["consistent_commands"], 6)
 
+    def test_premature_release_before_the_reviewed_hold(self):
+        reference = [{"action_index": 8, "direction": "close"}, {"action_index": 38, "direction": "open"}]
+        opened = np.ones(50)
+        opened[8:13] = 0
+        opened[19:38] = 0
+        width = .066 + .024 * opened
+        signals = (("open_probability", "grip", opened), ("width_m", "grip_width_prediction", width))
+        for mode, key, signal in signals:
+            with self.subTest(mode=mode):
+                row = {key: signal, "grip_width_target": width}
+                report = timing_summary({"fixture": [row]}, {"fixture": reference}, mode=mode,
+                                        hold_intervals={"fixture": [16, 34]})
+                hold = report["hold_consistency"]["per_episode"]["fixture"]
+                self.assertEqual(hold["premature_open_indices"], [13])
+
     def test_width_grip_detects_steady_ramps_in_both_directions(self):
         for speed in (.25, .5, .75, 1., 1.5, 2.25):
             for sign, label in ((1, "open"), (-1, "close")):

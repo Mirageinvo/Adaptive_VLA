@@ -1,0 +1,283 @@
+"""Check the robot-side controller without ROS, CAN, or any physical motion."""
+
+from dataclasses import replace
+from contextlib import redirect_stdout
+from io import StringIO
+import json
+from pathlib import Path
+from tempfile import TemporaryDirectory
+import threading
+from time import time_ns
+from types import SimpleNamespace
+import unittest
+from unittest.mock import patch
+
+import numpy as np
+
+from .observe import Observation, Plan
+from .piper_control import Controller, Limits, TICK_NS
+from .piper_robot import (CAMERA_TOPICS, COMMAND_TOPIC, JOINT_TOPICS, Inputs, ROS_JOINTS,
+                          command_output, decode_image, decode_joints, run_session)
+from .protocol import IMAGE_SHAPE, MODEL_CAMERAS
+
+
+TASK = "stack_cans"
+RIGHT = np.array([.05, .15, -.2, .01, .01, -.01, .04], dtype=np.float64)
+PROFILE = json.loads(Path(__file__).with_name("piper_dry_run_limits.json").read_text())
+
+
+class Clock:
+    now = 1_000_000_000
+
+    def read(self):
+        return self.now
+
+    def wait(self, seconds):
+        self.now += round(seconds * 1e9)
+
+
+def observation(clock):
+    return Observation("session", 1, TASK, clock.now, MODEL_CAMERAS, np.zeros((2, *IMAGE_SHAPE), np.uint8),
+                       np.r_[np.zeros(7), RIGHT].astype(np.float32), (101, 102, 103, 104))
+
+
+def plan_for(obs, mode="width_m"):
+    fields = dict(grip_mode=mode)
+    probability = np.ones(20) if mode == "open_probability" else None
+    if mode == "width_m":
+        fields["grip_width_m"] = np.full(20, RIGHT[6])
+    arm = np.tile(RIGHT[:6], (20, 1))
+    arm[:, 0] += np.arange(1, 21) * .00025
+    return Plan(obs.session_id, obs.observation_id, obs.task, "checkpoint", 1, arm, probability, **fields)
+
+
+class PiperV2Tests(unittest.TestCase):
+    def setUp(self):
+        self.clock = Clock()
+        self.limits = Limits.from_mapping(PROFILE)
+        self.obs = observation(self.clock)
+
+    def controller(self, *, publish=None, io=None, mode="width_m", wait=None):
+        return Controller(limits=self.limits, session_id="session", checkpoint_id="checkpoint", grip_mode=mode,
+                          task=TASK, max_plan_age_ns=500_000_000, max_tick_lateness_ns=10_000_000,
+                          publish=publish, io=io or (lambda: (RIGHT, np.zeros(6))),
+                          clock=self.clock.read, wait=wait or self.clock.wait)
+
+    def test_prefix_right_only_and_separate_grip_contracts(self):
+        commands = []
+        bar = plan_for(self.obs)
+        controller = self.controller(publish=lambda row: commands.append((self.clock.now, row.copy())))
+        prefix = controller.run(self.obs, bar)
+        self.assertEqual(len(commands), 8)
+        self.assertEqual([t - self.obs.received_ns for t, _ in commands], [TICK_NS * i for i in range(1, 9)])
+        np.testing.assert_allclose(np.stack([row for _, row in commands]), prefix)
+        np.testing.assert_allclose(prefix[:, :6], bar.joints_rad[:8])
+        np.testing.assert_allclose(prefix[:, 6], RIGHT[6])
+        tree = self.controller(mode="open_probability").run(observation(self.clock),
+                                                            plan_for(self.obs, "open_probability"))
+        np.testing.assert_allclose(tree[:, 6], RIGHT[6] + .02 * np.arange(1, 9) / 30)
+
+    def test_rejects_bad_tail_width_and_out_of_range_start_targets(self):
+        for channel in (1, 2, 3, 6):
+            controller = self.controller(publish=lambda _: self.fail("Unexpected publication"))
+            plan = plan_for(self.obs)
+            if channel == 6:
+                plan.grip_width_m[-1] = -.020
+            elif channel == 3:
+                plan.joints_rad[-1, channel] = 10
+            else:
+                state = self.obs.state.copy()
+                state[7 + channel] = -.00431 if channel == 1 else .00433
+                measured = state[7:].astype(float)
+                plan.joints_rad[0, channel] = measured[channel]
+                self.obs = replace(self.obs, state=state)
+                controller.io = lambda: (measured, np.zeros(6))
+            with self.subTest(channel=channel), self.assertRaisesRegex(ValueError, "Raw BAR plan"):
+                controller.run(self.obs, plan)
+            self.assertTrue(controller.stopped.is_set())
+            self.obs = observation(self.clock)
+
+    def test_rate_staleness_and_watchdog_latch(self):
+        plan = plan_for(self.obs)
+        plan.joints_rad[0, 0] += .05
+        with self.assertRaisesRegex(ValueError, "velocity"):
+            self.controller().run(self.obs, plan)
+        plan.joints_rad[0, 0] = RIGHT[0] + .005
+        with self.assertRaisesRegex(ValueError, "acceleration"):
+            self.controller().run(self.obs, plan)
+        with self.assertRaisesRegex(ValueError, "expired"):
+            self.controller().run(replace(self.obs, received_ns=0), plan_for(self.obs))
+        with self.assertRaisesRegex(ValueError, "no time to finish R8"):
+            self.controller().run(replace(self.obs, received_ns=self.clock.now - 300_000_000), plan_for(self.obs))
+
+        readouts = iter([(RIGHT, np.zeros(6))] * 3)
+
+        def io():
+            sample = next(readouts, None)
+            if sample is None:
+                raise ValueError("Feedback lost")
+            return sample
+
+        commands = []
+        controller = self.controller(publish=commands.append, io=io)
+        with self.assertRaisesRegex(ValueError, "Feedback lost"):
+            controller.run(self.obs, plan_for(self.obs))
+        self.assertEqual(len(commands), 2)
+        with self.assertRaisesRegex(ValueError, "Session stopped"):
+            controller.run(self.obs, plan_for(self.obs))
+        self.assertEqual(len(commands), 2)
+
+    def test_cancellation_lateness_and_protocol_mismatch(self):
+        commands = []
+
+        def stop_mid_wait(seconds):
+            self.clock.wait(seconds)
+            if commands:
+                controller.stop()
+
+        controller = self.controller(publish=commands.append, wait=stop_mid_wait)
+        with self.assertRaisesRegex(ValueError, "Session stopped"):
+            controller.run(self.obs, plan_for(self.obs))
+        self.assertEqual(len(commands), 1)
+        with self.assertRaisesRegex(ValueError, "missed its local deadline"):
+            self.controller(publish=commands.append, wait=lambda seconds: self.clock.wait(seconds + .02)).run(
+                self.obs, plan_for(self.obs))
+        self.assertEqual(len(commands), 1)
+        for wrong in (replace(plan_for(self.obs), schema_version=1), replace(plan_for(self.obs), execute=50),
+                      replace(plan_for(self.obs), side="left"), replace(plan_for(self.obs), checkpoint_id="another")):
+            with self.assertRaises(ValueError):
+                self.controller(publish=commands.append).run(self.obs, wrong)
+        self.assertEqual(len(commands), 1)
+
+    def test_ros_images_joints_and_driver_publication(self):
+        padded = np.zeros((480, 640 * 3 + 4), dtype=np.uint8)
+        padded[0, :3] = [3, 2, 1]
+        msg = SimpleNamespace(height=480, width=640, encoding="bgr8", step=640*3+4, data=padded.tobytes())
+        self.assertEqual(decode_image(msg)[0, 0].tolist(), [1, 2, 3])
+        joints = SimpleNamespace(name=ROS_JOINTS[::-1], position=list(range(6, -1, -1)), velocity=[])
+        np.testing.assert_array_equal(decode_joints(joints)[0], np.arange(7))
+
+        node = SimpleNamespace(create_publisher=lambda *args: self.fail("Dry-run created a command publisher"))
+        self.assertIsNone(command_output(node, False, None, self.limits))
+        messages = []
+        publisher = SimpleNamespace(get_subscription_count=lambda: 1, publish=messages.append)
+        topic_counts = iter((0, 1, 2))
+
+        def make_publisher(message_type, topic, depth):
+            self.assertEqual((topic, depth), (COMMAND_TOPIC, 1))
+            return publisher
+
+        node = SimpleNamespace(count_publishers=lambda topic: next(topic_counts), create_publisher=make_publisher,
+                               get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: 7)))
+        publish = command_output(node, True, lambda: SimpleNamespace(header=SimpleNamespace()), self.limits)
+        publish(RIGHT)
+        with self.assertRaisesRegex(ValueError, "competing"):
+            publish(RIGHT)
+        self.assertEqual(len(messages), 1)
+        self.assertEqual(messages[0].position, RIGHT.tolist())
+        self.assertEqual(messages[0].velocity[-1], 30.)
+        self.assertEqual(messages[0].effort[-1], 1.)
+
+    def test_sensor_duplicates_do_not_refresh_and_interlock_cannot_rearm(self):
+        inputs = Inputs(self.clock.read, max_age_ns=150, max_skew_ns=80, future_ns=20, clock=self.clock.read)
+        msg = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=1, nanosec=0)))
+        for key in (*MODEL_CAMERAS, "fl", "fr"):
+            value = np.zeros(IMAGE_SHAPE, np.uint8) if key in MODEL_CAMERAS else (RIGHT, np.zeros(6))
+            inputs.record(key, msg, lambda _: value)
+        obs = inputs.snapshot("session", 1, TASK, ())
+        with self.assertRaisesRegex(ValueError, "new frame"):
+            inputs.snapshot("session", 2, TASK, obs.source_stamps_ns)
+        self.clock.now += 151
+        inputs.record("fr", msg, lambda _: (RIGHT, np.zeros(6)))
+        with self.assertRaisesRegex(ValueError, "Stale"):
+            inputs.current(execute=False)
+
+        inputs.status = (self.clock.now, True)
+        inputs.report_interlock(SimpleNamespace(data=True))
+        inputs.arm()
+        inputs.report_interlock(SimpleNamespace(data=False))
+        inputs.report_interlock(SimpleNamespace(data=True))
+        with self.assertRaisesRegex(ValueError, "interlock"):
+            inputs.arm()
+
+    def test_loopback_rpc_round_trip(self):
+        try:
+            import grpc
+            from concurrent.futures import ThreadPoolExecutor
+            from .piper_rpc import OPTIONS, PolicyClient, PolicyService, rpc
+        except ModuleNotFoundError as exc:
+            self.skipTest(f"Generate V2 bindings and install RPC dependencies: {exc.name}")
+
+        class Predict:
+            digest = "checkpoint"
+            grip_mode = "width_m"
+            manifest = {}
+
+            def __call__(self, obs):
+                return plan_for(obs)
+
+        token = "fixture_token_" * 3
+        server = grpc.server(ThreadPoolExecutor(max_workers=2), options=OPTIONS)
+        rpc.add_PolicyServicer_to_server(PolicyService(Predict(), task=TASK, policy="bar", stage=None,
+                                                      depth=None, token=token), server)
+        port = server.add_insecure_port("127.0.0.1:0")
+        server.start()
+        self.addCleanup(lambda: server.stop(0).wait())
+        with self.subTest(valid_token=True):
+            client = PolicyClient(port, token)
+            try:
+                self.assertEqual(client.info(2).checkpoint_id, "checkpoint")
+                plan, _ = client.predict(self.obs, 2)
+                self.assertEqual(self.controller().run(self.obs, plan).shape, (8, 7))
+            finally:
+                client.close()
+        try:
+            client = PolicyClient(port, "wrong")
+            with self.assertRaises(grpc.RpcError) as caught:
+                client.info(2)
+            self.assertEqual(caught.exception.code(), grpc.StatusCode.UNAUTHENTICATED)
+        finally:
+            client.close()
+
+        callbacks = {}
+        stop = threading.Event()
+
+        def subscribe(message_type, topic, callback, qos):
+            callbacks[topic] = callback
+
+        def spin(node):
+            seconds, nanoseconds = divmod(time_ns(), 1_000_000_000)
+            header = SimpleNamespace(stamp=SimpleNamespace(sec=seconds, nanosec=nanoseconds))
+            image = SimpleNamespace(header=header, encoding="rgb8", width=640, height=480,
+                                    step=1920, data=bytes(480 * 1920))
+            joints = SimpleNamespace(header=header, name=ROS_JOINTS, position=RIGHT.tolist(), velocity=[0.] * 7)
+            for topic in CAMERA_TOPICS:
+                callbacks[topic](image)
+            for topic in JOINT_TOPICS:
+                callbacks[topic](joints)
+            stop.wait(5)
+
+        node = SimpleNamespace(create_subscription=subscribe, destroy_node=lambda: None,
+                               get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=time_ns())),
+                               create_publisher=lambda *args: self.fail("Observe created a command publisher"),
+                               create_client=lambda *args: self.fail("Observe created a hardware service client"))
+        modules = {
+            "rclpy": SimpleNamespace(init=lambda **_: None, spin=spin, ok=lambda: not stop.is_set(),
+                                     create_node=lambda *_, **__: node, try_shutdown=stop.set),
+            "rclpy.qos": SimpleNamespace(qos_profile_sensor_data=object()),
+            "rclpy.signals": SimpleNamespace(SignalHandlerOptions=SimpleNamespace(NO=0)),
+            "sensor_msgs": SimpleNamespace(),
+            "sensor_msgs.msg": SimpleNamespace(Image=object(), JointState=object()),
+        }
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "token"
+            path.write_text(token)
+            args = SimpleNamespace(port=port, token_file=path, rpc_timeout_s=2, task=TASK, policy="bar",
+                                   checkpoint="checkpoint", stage=None, depth=None, session_timeout_s=4,
+                                   sensor_age_ms=2000, skew_ms=80, execute=False, cycles=1,
+                                   plan_age_ms=3000, tick_lateness_ms=15)
+            with patch.dict("sys.modules", modules), redirect_stdout(StringIO()) as output:
+                run_session(args, self.limits)
+        events = [json.loads(line) for line in output.getvalue().splitlines()]
+        self.assertEqual(events[-1]["event"], "dry_run_validated")
+        self.assertEqual(events[-1]["commands_published"], 0)

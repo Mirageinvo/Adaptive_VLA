@@ -1,0 +1,16 @@
+{
+  "calibration_reviewed": false,
+  "lower": [-2.617994, 0, -2.96706, -1.745329, -1.22173, -2.96706, 0],
+  "upper": [2.617994, 3.141593, 0, 1.745329, 1.22173, 2.96706, 0.1],
+  "max_velocity": [0.2, 0.2, 0.2, 0.2, 0.2, 0.2, 0.02],
+  "max_joint_acceleration": [0.5, 0.5, 0.5, 0.5, 0.5, 0.5],
+  "measurement_tolerance": [0.005, 0.005, 0.005, 0.005, 0.005, 0.005, 0.0005],
+  "drift_tolerance": [0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.005],
+  "tracking_tolerance": [0.03, 0.03, 0.03, 0.03, 0.03, 0.03, 0.005],
+  "close_width_m": 0.0,
+  "open_width_m": 0.1,
+  "close_probability": 0.3,
+  "open_probability": 0.7,
+  "speed_percent": 30,
+  "grip_force": 1.0
+}

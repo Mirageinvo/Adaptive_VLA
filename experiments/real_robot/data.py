@@ -18,16 +18,11 @@ import h5py
 import numpy as np
 from PIL import Image
 
+from .protocol import CAMERAS, EXECUTE, FREQUENCY_HZ, HORIZON, MODEL_CAMERAS, TASKS
 
 SCHEMA = "cobot_magic_measured_v1"
-CAMERAS = ("cam_high", "cam_left_wrist", "cam_right_wrist")
-MODEL_CAMERAS = (CAMERAS[0], CAMERAS[2])
-TASKS = {
-    "pick_place_green_beans": "Pick up the green beans can and place it in the green bowl.",
-    "stack_cans": "Pick up one can and stack it on the other can.",
-}
 ATTRS = {
-    "fps_target": 30,
+    "fps_target": FREQUENCY_HZ,
     "image_encoding": "jpeg",
     "action_source": "next measured follower qpos",
     "units": "radians, gripper width in metres; left then right",
@@ -39,7 +34,6 @@ FIELDS = {
     "timestamps": (7, np.dtype("float64")),
     "action_timestamps": (4, np.dtype("float64")),
 }
-HORIZON, EXECUTE = 20, 8
 EPISODE = re.compile(r"episode_\d+\.hdf5")
 
 

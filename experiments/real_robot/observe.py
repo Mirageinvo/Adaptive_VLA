@@ -5,10 +5,7 @@ from time import monotonic_ns
 
 import numpy as np
 
-from .data import EXECUTE, HORIZON, MODEL_CAMERAS, TASKS
-
-
-SCHEMA_VERSION = 2
+from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, JOINT_ORDER, MODEL_CAMERAS, SCHEMA_VERSION, TASKS
 
 
 @dataclass(frozen=True)
@@ -20,6 +17,7 @@ class Observation:
     cameras: tuple[str, ...]
     images: np.ndarray
     state: np.ndarray
+    source_stamps_ns: tuple[int, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -34,13 +32,42 @@ class Plan:
     schema_version: int = SCHEMA_VERSION
     horizon: int = HORIZON
     execute: int = EXECUTE
-    frequency_hz: int = 30
+    frequency_hz: int = FREQUENCY_HZ
     side: str = "right"
-    joint_order: tuple[str, ...] = ("J1", "J2", "J3", "J4", "J5", "J6")
+    joint_order: tuple[str, ...] = JOINT_ORDER
     units: str = "rad"
     position_mode: str = "absolute"
     grip_mode: str = "open_probability"
     grip_width_m: np.ndarray | None = None
+
+
+def validate_observation(observation):
+    if (not observation.session_id or len(observation.session_id) > 128 or observation.observation_id < 0
+            or observation.task not in TASKS or observation.cameras != MODEL_CAMERAS
+            or observation.images.shape != (len(MODEL_CAMERAS), *IMAGE_SHAPE)
+            or observation.images.dtype != np.uint8 or observation.state.shape != (14,)
+            or observation.state.dtype != np.float32 or not np.isfinite(observation.state).all()):
+        raise ValueError("Malformed PiPER observation")
+
+
+def validate_plan(observation, plan, checkpoint_id, grip_mode, last_plan=-1):
+    if ((plan.session_id, plan.observation_id, plan.task, plan.checkpoint_id)
+            != (observation.session_id, observation.observation_id, observation.task, checkpoint_id)
+            or plan.plan_id <= last_plan):
+        raise ValueError("Plan does not match the observation or repeats an old plan ID")
+    if ((plan.schema_version, plan.horizon, plan.execute, plan.frequency_hz, plan.side)
+            != (SCHEMA_VERSION, HORIZON, EXECUTE, FREQUENCY_HZ, "right")
+            or (plan.units, plan.position_mode, plan.grip_mode) != ("rad", "absolute", grip_mode)
+            or plan.joint_order != JOINT_ORDER):
+        raise ValueError("Plan has an incompatible action contract")
+    width_plan = grip_mode == "width_m"
+    grip = plan.grip_width_m if width_plan else plan.open_probability
+    alternate = plan.open_probability if width_plan else plan.grip_width_m
+    if (plan.joints_rad.shape != (HORIZON, 6) or grip is None or grip.shape != (HORIZON,)
+            or alternate is not None or not np.isfinite(plan.joints_rad).all() or not np.isfinite(grip).all()
+            or (not width_plan and np.any((grip < 0) | (grip > 1)))):
+        raise ValueError("Nonfinite or invalid plan values")
+    return grip
 
 
 class ObservationRunner:
@@ -69,29 +96,11 @@ class ObservationRunner:
         self.last_observation = observation.observation_id
         if not 0 <= self.clock() - observation.received_ns <= self.max_age_ns:
             raise ValueError("Observation outside the local time budget")
-        if (observation.cameras != MODEL_CAMERAS or observation.images.shape != (2, 480, 640, 3)
-                or observation.images.dtype != np.uint8 or observation.state.shape != (14,)
-                or observation.state.dtype != np.float32 or not np.isfinite(observation.state).all()):
-            raise ValueError("Malformed PiPER observation")
+        validate_observation(observation)
         plan = self.predictor(observation)
         if not 0 <= self.clock() - observation.received_ns <= self.max_age_ns:
             raise ValueError("Plan arrived after the observation time budget")
-        if ((plan.session_id, plan.observation_id, plan.task, plan.checkpoint_id)
-                != (self.session_id, observation.observation_id, self.task, self.checkpoint_id)
-                or plan.plan_id <= self.last_plan):
-            raise ValueError("Plan does not match the observation or repeats an old plan ID")
-        if ((plan.schema_version, plan.horizon, plan.execute, plan.frequency_hz, plan.side)
-                != (SCHEMA_VERSION, HORIZON, EXECUTE, 30, "right")
-                or (plan.units, plan.position_mode, plan.grip_mode) != ("rad", "absolute", self.grip_mode)
-                or plan.joint_order != Plan.joint_order):
-            raise ValueError("Plan has an incompatible action contract")
-        width_plan = self.grip_mode == "width_m"
-        grip = plan.grip_width_m if width_plan else plan.open_probability
-        alternate = plan.open_probability if width_plan else plan.grip_width_m
-        if (plan.joints_rad.shape != (HORIZON, 6) or grip is None or grip.shape != (HORIZON,)
-                or alternate is not None or not np.isfinite(plan.joints_rad).all() or not np.isfinite(grip).all()
-                or (not width_plan and np.any((grip < 0) | (grip > 1)))):
-            raise ValueError("Nonfinite or invalid plan values")
+        grip = validate_plan(observation, plan, self.checkpoint_id, self.grip_mode, self.last_plan)
         self.last_plan = plan.plan_id
         prefix = plan.joints_rad[:EXECUTE].copy(), grip[:EXECUTE].copy()
         self.predictions.append((plan.plan_id, *prefix))
