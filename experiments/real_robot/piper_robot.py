@@ -4,6 +4,7 @@ from argparse import ArgumentParser
 import json
 from pathlib import Path
 import signal
+import sys
 import threading
 from time import monotonic_ns
 from uuid import uuid4
@@ -20,6 +21,10 @@ JOINT_TOPICS = ("/fl/joint_states", "/fr/joint_states")
 CAMERA_TOPICS = ("/head_camera/color/image_raw", "/fr_camera/color/image_raw")
 COMMAND_TOPIC = "/fr/joint_ctrl_single"
 STATUS_TOPIC = "/fr/arm_status"
+DRIVER_SERVICE = "/fr/driver_command"
+JOINT_STATE_TYPE = "sensor_msgs/msg/JointState"
+STATUS_TYPE = "piper_msgs/msg/PiperStatusMsg"
+DRIVER_SERVICE_TYPE = "motion_interfaces/srv/DriverCommand"
 
 
 class AwaitingFrame(ValueError):
@@ -144,6 +149,14 @@ class Inputs:
             _, _, values = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
             return values[-1]
 
+    def commit(self, send):
+        # Interlock/status callbacks acquire this same lock. Keep ROS message
+        # preparation and graph discovery outside the commit critical section.
+        with self.lock:
+            self._check_interlock()
+            self._fresh((*MODEL_CAMERAS, "fl", "fr"))
+            send()
+
 
 def install_inputs(node, inputs, image_type, joint_type, qos):
     def receive(key, message, decode):
@@ -160,14 +173,52 @@ def install_inputs(node, inputs, image_type, joint_type, qos):
                                  lambda msg, key=side: receive(key, msg, decode_joints), qos)
 
 
+def driver_contract(node):
+    def identities(endpoints, message_type):
+        return {(item.node_name, item.node_namespace) for item in endpoints
+                if item.topic_type == message_type}
+
+    status = identities(node.get_publishers_info_by_topic(STATUS_TOPIC), STATUS_TYPE)
+    joint = identities(node.get_subscriptions_info_by_topic(COMMAND_TOPIC), JOINT_STATE_TYPE)
+    legacy = joint & status
+    service_types = dict(node.get_service_names_and_types()).get(DRIVER_SERVICE, ())
+    service = set(service_types) == {DRIVER_SERVICE_TYPE}
+    if len(status) == 1 and len(joint) == len(legacy) == 1 and not service_types:
+        variant = "joint_state_topic"
+    elif len(status) == 1 and service and not joint:
+        variant = "driver_command_service"
+    else:
+        variant = "ambiguous" if status or joint or service_types else "missing"
+    return dict(variant=variant, status_providers=sorted(status), command_receivers=sorted(joint),
+                driver_command_service=service, can_publish_v2=variant == "joint_state_topic")
+
+
+def probe_driver(timeout_s):
+    import rclpy
+
+    rclpy.init()
+    node = rclpy.create_node("adaptive_vla_driver_probe", enable_rosout=False, start_parameter_services=False)
+    try:
+        deadline = monotonic_ns() + round(timeout_s * 1e9)
+        while monotonic_ns() < deadline:
+            rclpy.spin_once(node, timeout_sec=.1)
+        return driver_contract(node)
+    finally:
+        node.destroy_node()
+        rclpy.try_shutdown()
+
+
 def command_output(node, execute, message_type, limits):
     if not execute:
         return None
     if node.count_publishers(COMMAND_TOPIC):
         raise ValueError("An existing controller already publishes to the right arm")
+    contract = driver_contract(node)
+    if not contract["can_publish_v2"]:
+        raise ValueError(f"Unsupported or ambiguous right-arm ROS driver: {contract['variant']}")
     publisher = node.create_publisher(message_type, COMMAND_TOPIC, 1)
 
-    def publish(target):
+    def prepare(target):
         if node.count_publishers(COMMAND_TOPIC) != 1 or publisher.get_subscription_count() < 1:
             raise ValueError("Lost the right-arm driver or detected a competing command publisher")
         message = message_type()
@@ -176,9 +227,9 @@ def command_output(node, execute, message_type, limits):
         message.position = target.tolist()
         message.velocity = [0.] * 6 + [float(limits.speed_percent)]
         message.effort = [0.] * 6 + [limits.grip_force]
-        publisher.publish(message)
+        return lambda: publisher.publish(message)
 
-    return publish
+    return prepare
 
 
 def check_policy_info(info, args):
@@ -231,6 +282,12 @@ def run_session(args, limits):
                 check_alive()
                 return inputs.current(execute=args.execute)
 
+            def commit(send):
+                def checked_send():
+                    check_alive()
+                    send()
+                inputs.commit(checked_send)
+
             session, previous = uuid4().hex, ()
             last_reason = "Waiting for sensors"
             for observation_id in range(args.cycles):
@@ -249,12 +306,13 @@ def run_session(args, limits):
                             last_reason = str(exc)
                         halted.wait(.02)
                 if controller is None:
-                    publish = command_output(node, args.execute, JointState, limits)
+                    prepare_publish = command_output(node, args.execute, JointState, limits)
                     controller = Controller(limits=limits, session_id=session, checkpoint_id=info.checkpoint_id,
                                             grip_mode=info.grip_mode, task=args.task,
                                             max_plan_age_ns=args.plan_age_ms * 1_000_000,
                                             max_tick_lateness_ns=args.tick_lateness_ms * 1_000_000,
-                                            io=io, publish=publish)
+                                            io=io, prepare_publish=prepare_publish, commit=commit,
+                                            timing=args.timing)
                 previous = obs.source_stamps_ns
                 started = monotonic_ns()
                 remaining = min(deadline, obs.received_ns + controller.max_plan_age_ns) - started
@@ -272,8 +330,11 @@ def run_session(args, limits):
                                       first_joint_delta_rad=(plan.joints_rad[0] - obs.state[7:13]).tolist()),
                                  allow_nan=False), flush=True)
                 checked = controller.run(obs, plan)
+                schedule = controller.last_retimed
                 print(json.dumps(dict(event="prefix_complete" if args.execute else "dry_run_validated",
                                       plan_id=plan.plan_id, targets=checked.tolist(),
+                                      timing=args.timing, duration_s=len(checked) / FREQUENCY_HZ,
+                                      waypoint_ticks=schedule.waypoint_ticks if schedule else list(range(1, EXECUTE + 1)),
                                       commands_published=len(checked) if args.execute else 0)), flush=True)
         finally:
             if controller is not None:
@@ -289,6 +350,17 @@ def run_session(args, limits):
 
 
 def main():
+    if sys.argv[1:2] == ["probe-driver"]:
+        parser = ArgumentParser(description="Inspect the right PiPER ROS graph without sending commands")
+        parser.add_argument("--discovery-s", type=float, default=3)
+        args = parser.parse_args(sys.argv[2:])
+        if not np.isfinite(args.discovery_s) or args.discovery_s <= 0:
+            parser.error("Positive discovery timeout required")
+        report = probe_driver(args.discovery_s)
+        print(json.dumps(report, indent=2))
+        if not report["can_publish_v2"]:
+            raise SystemExit(2)
+        return
     parser = ArgumentParser(description=__doc__, allow_abbrev=False)
     parser.add_argument("mode", choices=("observe", "execute"))
     parser.add_argument("--task", choices=TASKS, required=True)
@@ -307,6 +379,7 @@ def main():
     parser.add_argument("--skew-ms", type=int, default=80)
     parser.add_argument("--plan-age-ms", type=int, default=500)
     parser.add_argument("--tick-lateness-ms", type=int, default=15)
+    parser.add_argument("--timing", choices=("raw", "retimed"), default="raw")
     args = parser.parse_args()
     args.execute = args.mode == "execute"
     if (not 1 <= args.port <= 65535 or min(args.cycles, args.sensor_age_ms, args.skew_ms, args.plan_age_ms) <= 0

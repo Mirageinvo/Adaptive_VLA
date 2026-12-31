@@ -15,9 +15,9 @@ from unittest.mock import patch
 import numpy as np
 
 from .observe import Observation, Plan
-from .piper_control import Controller, Limits, TICK_NS
+from .piper_control import Controller, Limits, TICK_NS, retimed_targets, verify_prefix
 from .piper_robot import (CAMERA_TOPICS, COMMAND_TOPIC, JOINT_TOPICS, Inputs, ROS_JOINTS,
-                          command_output, decode_image, decode_joints, run_session)
+                          command_output, decode_image, decode_joints, driver_contract, run_session)
 from .protocol import IMAGE_SHAPE, MODEL_CAMERAS
 
 
@@ -60,7 +60,8 @@ class PiperV2Tests(unittest.TestCase):
     def controller(self, *, publish=None, io=None, mode="width_m", wait=None):
         return Controller(limits=self.limits, session_id="session", checkpoint_id="checkpoint", grip_mode=mode,
                           task=TASK, max_plan_age_ns=500_000_000, max_tick_lateness_ns=10_000_000,
-                          publish=publish, io=io or (lambda: (RIGHT, np.zeros(6))),
+                          prepare_publish=(lambda row: lambda: publish(row)) if publish is not None else None,
+                          io=io or (lambda: (RIGHT, np.zeros(6))),
                           clock=self.clock.read, wait=wait or self.clock.wait)
 
     def test_prefix_right_only_and_separate_grip_contracts(self):
@@ -73,9 +74,11 @@ class PiperV2Tests(unittest.TestCase):
         np.testing.assert_allclose(np.stack([row for _, row in commands]), prefix)
         np.testing.assert_allclose(prefix[:, :6], bar.joints_rad[:8])
         np.testing.assert_allclose(prefix[:, 6], RIGHT[6])
-        tree = self.controller(mode="open_probability").run(observation(self.clock),
-                                                            plan_for(self.obs, "open_probability"))
+        plan = plan_for(self.obs, "open_probability")
+        tree = self.controller(mode="open_probability").run(observation(self.clock), plan)
         np.testing.assert_allclose(tree[:, 6], RIGHT[6] + .02 * np.arange(1, 9) / 30)
+        retimed = retimed_targets(plan, plan.open_probability, RIGHT, np.zeros(6), self.limits, 30)
+        np.testing.assert_array_equal(retimed.targets[np.asarray(retimed.waypoint_ticks) - 1], tree)
 
     def test_rejects_bad_tail_width_and_out_of_range_start_targets(self):
         for channel in (1, 2, 3, 6):
@@ -149,6 +152,57 @@ class PiperV2Tests(unittest.TestCase):
                 self.controller(publish=commands.append).run(self.obs, wrong)
         self.assertEqual(len(commands), 1)
 
+    def test_revocation_during_publication_preparation(self):
+        inputs = Inputs(self.clock.read, max_age_ns=500_000_000, max_skew_ns=80, future_ns=20,
+                        clock=self.clock.read)
+        inputs.status = (self.clock.now, True)
+        inputs.report_interlock(SimpleNamespace(data=True))
+        inputs.arm()
+        controller = self.controller()
+        controller.commit = inputs.commit
+
+        def prepare(_):
+            inputs.report_interlock(SimpleNamespace(data=False))
+            return lambda: self.fail("Command published after the local interlock revoked permission")
+
+        controller.prepare_publish = prepare
+        with self.assertRaisesRegex(ValueError, "interlock"):
+            controller.run(self.obs, plan_for(self.obs))
+        self.assertTrue(controller.stopped.is_set())
+
+    def test_absolute_deadline_after_last_tick_preparation(self):
+        commands = []
+        controller = self.controller()
+        obs = replace(self.obs, received_ns=self.clock.now - 230_000_000)
+
+        def prepare(row):
+            if len(commands) == 7:
+                self.clock.wait(.008)
+            return lambda: commands.append(row)
+
+        controller.prepare_publish = prepare
+        with self.assertRaisesRegex(ValueError, "expired on the robot clock"):
+            controller.run(obs, plan_for(obs))
+        self.assertEqual(len(commands), 7)
+        self.assertTrue(controller.stopped.is_set())
+
+    def test_retiming_shares_waypoint_ticks_and_respects_both_dynamic_limits(self):
+        plan = plan_for(self.obs)
+        plan.joints_rad[:8, 0] += np.linspace(.01, .05, 8)
+        plan.grip_width_m[:8] = np.linspace(.041, .045, 8)
+        velocity = np.array([.07, 0, 0, 0, 0, 0])
+        result = retimed_targets(plan, plan.grip_width_m, RIGHT, velocity, self.limits, 300)
+        expected = np.column_stack((plan.joints_rad[:8], plan.grip_width_m[:8]))
+        np.testing.assert_array_equal(result.targets[np.asarray(result.waypoint_ticks) - 1], expected)
+        self.assertGreater(result.brake_ticks, 0)
+        self.assertGreater(result.seconds, 8 / 30)
+        verify_prefix(result.targets, RIGHT, velocity, self.limits)
+        with self.assertRaisesRegex(ValueError, "requires .* ticks"):
+            retimed_targets(plan, plan.grip_width_m, RIGHT, velocity, self.limits, 8)
+        plan.joints_rad[-1, 0] = 10
+        with self.assertRaisesRegex(ValueError, "Raw BAR plan"):
+            retimed_targets(plan, plan.grip_width_m, RIGHT, velocity, self.limits, 300)
+
     def test_ros_images_joints_and_driver_publication(self):
         padded = np.zeros((480, 640 * 3 + 4), dtype=np.uint8)
         padded[0, :3] = [3, 2, 1]
@@ -167,16 +221,35 @@ class PiperV2Tests(unittest.TestCase):
             self.assertEqual((topic, depth), (COMMAND_TOPIC, 1))
             return publisher
 
+        status = SimpleNamespace(node_name="piper", node_namespace="/fr", topic_type="piper_msgs/msg/PiperStatusMsg")
+        subscriber = SimpleNamespace(node_name="piper", node_namespace="/fr", topic_type="sensor_msgs/msg/JointState")
         node = SimpleNamespace(count_publishers=lambda topic: next(topic_counts), create_publisher=make_publisher,
+                               get_publishers_info_by_topic=lambda topic: [status],
+                               get_subscriptions_info_by_topic=lambda topic: [subscriber],
+                               get_service_names_and_types=lambda: [],
                                get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(to_msg=lambda: 7)))
-        publish = command_output(node, True, lambda: SimpleNamespace(header=SimpleNamespace()), self.limits)
-        publish(RIGHT)
+        prepare = command_output(node, True, lambda: SimpleNamespace(header=SimpleNamespace()), self.limits)
+        dispatch = prepare(RIGHT)
+        self.assertEqual(messages, [])
+        dispatch()
         with self.assertRaisesRegex(ValueError, "competing"):
-            publish(RIGHT)
+            prepare(RIGHT)
         self.assertEqual(len(messages), 1)
         self.assertEqual(messages[0].position, RIGHT.tolist())
         self.assertEqual(messages[0].velocity[-1], 30.)
         self.assertEqual(messages[0].effort[-1], 1.)
+
+        node.get_service_names_and_types = lambda: [("/fr/driver_command", ["motion_interfaces/srv/DriverCommand"])]
+        self.assertEqual(driver_contract(node)["variant"], "ambiguous")
+        node.get_subscriptions_info_by_topic = lambda topic: []
+        report = driver_contract(node)
+        self.assertEqual(report["variant"], "driver_command_service")
+        self.assertFalse(report["can_publish_v2"])
+        node.get_service_names_and_types = lambda: []
+        replace_subscriber = SimpleNamespace(node_name="other_arm", node_namespace="/fr",
+                                             topic_type="sensor_msgs/msg/JointState")
+        node.get_subscriptions_info_by_topic = lambda topic: [subscriber, replace_subscriber]
+        self.assertEqual(driver_contract(node)["variant"], "ambiguous")
 
     def test_sensor_duplicates_do_not_refresh_and_interlock_cannot_rearm(self):
         inputs = Inputs(self.clock.read, max_age_ns=150, max_skew_ns=80, future_ns=20, clock=self.clock.read)
@@ -275,9 +348,14 @@ class PiperV2Tests(unittest.TestCase):
             args = SimpleNamespace(port=port, token_file=path, rpc_timeout_s=2, task=TASK, policy="bar",
                                    checkpoint="checkpoint", stage=None, depth=None, session_timeout_s=4,
                                    sensor_age_ms=2000, skew_ms=80, execute=False, cycles=1,
-                                   plan_age_ms=3000, tick_lateness_ms=15)
-            with patch.dict("sys.modules", modules), redirect_stdout(StringIO()) as output:
-                run_session(args, self.limits)
-        events = [json.loads(line) for line in output.getvalue().splitlines()]
-        self.assertEqual(events[-1]["event"], "dry_run_validated")
-        self.assertEqual(events[-1]["commands_published"], 0)
+                                   plan_age_ms=3000, tick_lateness_ms=15, timing="raw")
+            for timing in ("raw", "retimed"):
+                stop.clear()
+                args.timing = timing
+                with self.subTest(timing=timing):
+                    with patch.dict("sys.modules", modules), redirect_stdout(StringIO()) as output:
+                        run_session(args, self.limits)
+                    events = [json.loads(line) for line in output.getvalue().splitlines()]
+                    self.assertEqual(events[-1]["event"], "dry_run_validated")
+                    self.assertEqual(events[-1]["timing"], timing)
+                    self.assertEqual(events[-1]["commands_published"], 0)

@@ -7,6 +7,7 @@ from time import monotonic_ns
 import numpy as np
 
 from .observe import validate_observation, validate_plan
+from .piper_trajectory import MotionRejected, retime
 from .protocol import EXECUTE, FREQUENCY_HZ
 
 
@@ -66,8 +67,8 @@ def check_targets(values, lower, upper, label):
     if len(outside):
         row, channel = map(int, outside[0])
         name = f"J{channel + 1}" if channel < 6 else "gripper"
-        raise ValueError(f"{label} row {row + 1} {name}={values[row, channel]:.6f} outside "
-                         f"[{lower[channel]:.6f}, {upper[channel]:.6f}]")
+        raise MotionRejected("bounds", f"{label} row {row + 1} {name}={values[row, channel]:.6f} outside "
+                             f"[{lower[channel]:.6f}, {upper[channel]:.6f}]")
 
 
 def checked_measurement(values, limits):
@@ -79,51 +80,78 @@ def checked_measurement(values, limits):
     return measured
 
 
-def plan_targets(plan, grip, measured, velocity, limits):
-    """Validate H20, then prepare eight synchronous ticks in driver units."""
+def requested_waypoints(plan, grip, measured, limits):
     arm = plan.joints_rad.astype(float)
     if plan.grip_mode == "width_m":
         full = np.column_stack((arm, grip))
         check_targets(full, limits.lower, limits.upper, "Raw BAR plan")
-        prefix = full[:EXECUTE]
-    else:
-        check_targets(arm, limits.lower[:6], limits.upper[:6], "Raw Tree plan")
-        width, desired = measured[6], measured[6]
-        limit = limits.max_velocity[6] / FREQUENCY_HZ
-        widths = []
-        for probability in grip[:EXECUTE]:
-            if probability >= limits.open_probability:
-                desired = limits.open_width_m
-            elif probability <= limits.close_probability:
-                desired = limits.close_width_m
-            width += float(np.clip(desired - width, -limit, limit))
-            widths.append(width)
-        prefix = np.column_stack((arm[:EXECUTE], widths))
+        return full[:EXECUTE]
+    check_targets(arm, limits.lower[:6], limits.upper[:6], "Raw Tree plan")
+    width = desired = measured[6]
+    width_step = limits.max_velocity[6] / FREQUENCY_HZ
+    widths = []
+    for probability in grip[:EXECUTE]:
+        if probability >= limits.open_probability:
+            desired = limits.open_width_m
+        elif probability <= limits.close_probability:
+            desired = limits.close_width_m
+        # The probability specifies an intent. Both timing modes use the same
+        # width waypoints from the nominal controller's slew-limited conversion.
+        width += float(np.clip(desired - width, -width_step, width_step))
+        widths.append(width)
+    return np.column_stack((arm[:EXECUTE], widths))
+
+
+def checked_velocity(velocity):
+    velocity = np.asarray(velocity, dtype=float)
+    if velocity.shape != (6,) or not np.isfinite(velocity).all():
+        raise MotionRejected("feedback_velocity", "Six measured joint velocities are required to check acceleration")
+    return velocity
+
+
+def verify_prefix(prefix, measured, velocity, limits):
+    if not np.isfinite(prefix).all():
+        raise MotionRejected("nonfinite", "Nonfinite command prefix")
     check_targets(prefix, limits.lower, limits.upper, "Command prefix")
     speeds = np.diff(np.vstack((measured, prefix)), axis=0) * FREQUENCY_HZ
     if np.any(np.abs(speeds) > limits.max_velocity + 1e-12):
-        raise ValueError("Command prefix exceeds the velocity limit, including its first step")
-    velocity = np.asarray(velocity, dtype=float)
-    if velocity.shape != (6,) or not np.isfinite(velocity).all():
-        raise ValueError("Six measured joint velocities are required to check acceleration")
-    acceleration = np.diff(np.vstack((velocity, speeds[:, :6])), axis=0) * FREQUENCY_HZ
+        raise MotionRejected("velocity", "Command prefix exceeds the velocity limit, including its first step")
+    acceleration = np.diff(np.vstack((checked_velocity(velocity), speeds[:, :6])), axis=0) * FREQUENCY_HZ
     if np.any(np.abs(acceleration) > limits.max_joint_acceleration + 1e-12):
-        raise ValueError("Command prefix exceeds the joint acceleration limit")
+        raise MotionRejected("acceleration", "Command prefix exceeds the joint acceleration limit")
+
+
+def plan_targets(plan, grip, measured, velocity, limits):
+    """Validate H20, then prepare eight synchronous ticks in driver units."""
+    prefix = requested_waypoints(plan, grip, measured, limits)
+    verify_prefix(prefix, measured, velocity, limits)
     return prefix
+
+
+def retimed_targets(plan, grip, measured, velocity, limits, max_ticks):
+    waypoints = requested_waypoints(plan, grip, measured, limits)
+    check_targets(waypoints, limits.lower, limits.upper, "Requested waypoints")
+    result = retime(np.vstack((measured, waypoints)), checked_velocity(velocity), limits.lower, limits.upper,
+                    limits.max_velocity, limits.max_joint_acceleration, max_ticks)
+    verify_prefix(result.targets, measured, velocity, limits)
+    return result
 
 
 class Controller:
     """Local guard. With no publisher it evaluates targets without sending commands."""
 
     def __init__(self, *, limits, session_id, checkpoint_id, grip_mode, task, max_plan_age_ns,
-                 max_tick_lateness_ns, io, publish=None, clock=monotonic_ns, wait=None):
+                 max_tick_lateness_ns, io, prepare_publish=None, commit=None, timing="raw",
+                 clock=monotonic_ns, wait=None):
         if (max_plan_age_ns <= 0 or not 0 < max_tick_lateness_ns < TICK_NS
-                or grip_mode not in ("width_m", "open_probability")):
+                or grip_mode not in ("width_m", "open_probability") or timing not in ("raw", "retimed")):
             raise ValueError("Invalid local plan deadline or tick tolerance")
         self.limits, self.session_id, self.task = limits, session_id, task
         self.checkpoint_id, self.grip_mode = checkpoint_id, grip_mode
         self.max_plan_age_ns, self.max_tick_lateness_ns = max_plan_age_ns, max_tick_lateness_ns
-        self.io, self.publish, self.clock = io, publish, clock
+        self.io, self.prepare_publish, self.clock = io, prepare_publish, clock
+        self.commit = (lambda send: send()) if commit is None else commit
+        self.timing, self.last_retimed = timing, None
         self.stopped = threading.Event()
         self.wait = self.stopped.wait if wait is None else wait
         self.guard, self.busy = threading.Lock(), threading.Lock()
@@ -133,10 +161,10 @@ class Controller:
         with self.guard:
             self.stopped.set()
 
-    def check_deadline(self, observation):
+    def check_deadline(self, observation, now=None):
         if self.stopped.is_set():
             raise ValueError("Session stopped")
-        if not 0 <= self.clock() - observation.received_ns <= self.max_plan_age_ns:
+        if not 0 <= (self.clock() if now is None else now) - observation.received_ns <= self.max_plan_age_ns:
             raise ValueError("Observation expired on the robot clock")
 
     def run(self, observation, plan):
@@ -162,27 +190,39 @@ class Controller:
         original = checked_measurement(observation.state[7:], self.limits)
         if np.any(np.abs(measured - original) > self.limits.drift_tolerance):
             raise ValueError("Right arm moved since its planning observation")
-        prefix = plan_targets(plan, grip, measured, velocity, self.limits)
+        if self.timing == "retimed":
+            remaining = observation.received_ns + self.max_plan_age_ns - self.clock()
+            self.last_retimed = retimed_targets(plan, grip, measured, velocity, self.limits, remaining // TICK_NS)
+            prefix = self.last_retimed.targets
+        else:
+            prefix = plan_targets(plan, grip, measured, velocity, self.limits)
         self.check_deadline(observation)
         start = self.clock()
-        if start + EXECUTE * TICK_NS > observation.received_ns + self.max_plan_age_ns:
+        if start + len(prefix) * TICK_NS > observation.received_ns + self.max_plan_age_ns:
             raise ValueError("There is no time to finish R8 inside the observation deadline")
         self.last_plan, self.last_observation = plan.plan_id, observation.observation_id
-        if self.publish is None:
+        if self.prepare_publish is None:
             return prefix
 
         previous = measured
         for index, target in enumerate(prefix, start=1):
             due = start + index * TICK_NS
             self.wait(max(0., (due - self.clock()) / 1e9))
-            with self.guard:
-                self.check_deadline(observation)
-                position, _ = self.io()
-                actual = checked_measurement(position, self.limits)
-                if np.any(np.abs(actual - previous) > self.limits.tracking_tolerance):
-                    raise ValueError("Right arm stopped following the command prefix")
-                if not 0 <= self.clock() - due <= self.max_tick_lateness_ns:
+            self.check_deadline(observation)
+            position, _ = self.io()
+            actual = checked_measurement(position, self.limits)
+            if np.any(np.abs(actual - previous) > self.limits.tracking_tolerance):
+                raise ValueError("Right arm stopped following the command prefix")
+            send = self.prepare_publish(target)
+
+            def guarded_send():
+                now = self.clock()
+                self.check_deadline(observation, now)
+                if not 0 <= now - due <= self.max_tick_lateness_ns:
                     raise ValueError("Command tick missed its local deadline")
-                self.publish(target)
-                previous = target
+                send()
+
+            with self.guard:
+                self.commit(guarded_send)
+            previous = target
         return prefix
