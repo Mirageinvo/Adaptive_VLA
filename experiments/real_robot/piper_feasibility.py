@@ -80,7 +80,7 @@ def reconstruct_velocities(position, timestamps):
 
 
 def audit_episode(path, task, limits, scores, predictor=None, windows=None, first_index=0, expected_rows=None,
-                  prefix_audit=None):
+                  prefix_audit=None, capture_actions=False):
     with h5py.File(path, "r") as file:
         rows = check_header(file, task)
         state = file["observations/qpos"][:, 7:].astype(float)
@@ -91,6 +91,7 @@ def audit_episode(path, task, limits, scores, predictor=None, windows=None, firs
     velocity = reconstruct_velocities(state, joint_time)
     episode_scores = {group: Scores() for group in scores}
     episode_prefix = PrefixAudit() if prefix_audit is not None else None
+    captured = []
     for offset in range(0, rows - HORIZON + 1, EXECUTE):
         if predictor is None:
             target = actions[offset:offset + HORIZON]
@@ -105,13 +106,17 @@ def audit_episode(path, task, limits, scores, predictor=None, windows=None, firs
                               sample["images"], sample["state"])
             plan = predictor(obs)
             grip = validate_plan(obs, plan, predictor.digest, predictor.grip_mode)
-        if prefix_audit is not None:
+        if capture_actions:
+            captured.append(np.column_stack((plan.joints_rad, grip)).tolist())
+        elif prefix_audit is not None:
             prefix_audit.evaluate(plan, grip, state[offset], velocity[offset], limits, episode_prefix)
         else:
             for mode, initial in (("zero", np.zeros(6)), ("backward_difference", velocity[offset])):
                 result = evaluate_window(plan, grip, state[offset], initial, limits)
                 scores[mode].add(result)
                 episode_scores[mode].add(result)
+    if capture_actions:
+        return captured
     if episode_prefix is not None:
         return episode_prefix.report()
     return {mode: score.report() for mode, score in episode_scores.items()}
@@ -149,23 +154,37 @@ def audit(args):
     prefix_audit = PrefixAudit() if args.variable_study else None
     episodes, first_index = {}, 0
     for path, rows in entries:
-        result = audit_episode(path, task, limits, scores, predictor, windows, first_index, rows, prefix_audit)
+        result = audit_episode(path, task, limits, scores, predictor, windows, first_index, rows, prefix_audit,
+                               capture_actions=args.capture_actions)
         episodes[path.name] = result
-        count = result["first_action"]["windows"] if args.variable_study else result["zero"]["windows"]
+        if args.capture_actions:
+            count = len(result)
+        else:
+            count = result["first_action"]["windows"] if args.variable_study else result["zero"]["windows"]
         print(f"Audited {task} {args.policy} {path.name}, {count} windows", flush=True)
         if windows is not None:
             first_index += (rows + EXECUTE - 1) // EXECUTE
+    if args.capture_actions:
+        aggregate = {"windows": sum(map(len, episodes.values()))}
+        retiming = None
+    elif prefix_audit is not None:
+        aggregate = prefix_audit.report()
+        retiming = "uniform_and_variable_cubic_30hz"
+    else:
+        aggregate = {mode: score.report() for mode, score in scores.items()}
+        retiming = "synchronized_monotone_cubic_30hz"
     return dict(task=task, policy=args.policy, partition=partition, horizon=HORIZON, stride=EXECUTE,
                 limits_sha256=sha256_file(args.limits), split_sha256=sha256_file(args.split) if args.split else None,
                 source_sha256=sha256_file(args.root) if not args.split else None,
                 checkpoint_id=predictor.digest if predictor else None, stage=args.stage, depth=args.depth,
                 checkpoint_provenance=predictor.manifest if predictor else None,
-                retiming="uniform_and_variable_cubic_30hz" if args.variable_study else "synchronized_monotone_cubic_30hz",
+                capture_contract="h20_right_six_rad_and_grip" if args.capture_actions else None,
+                grip_mode=predictor.grip_mode if predictor else "width_m",
+                retiming=retiming,
                 gripper_waypoints="slew_limited_intent" if args.policy == "tree" else "absolute_width",
                 scope="trajectory duration only, excludes sensor age and inference",
                 first_window_velocity="zero when a prior feedback sample is unavailable",
-                aggregate=prefix_audit.report() if prefix_audit is not None else
-                {mode: score.report() for mode, score in scores.items()}, episodes=episodes)
+                aggregate=aggregate, episodes=episodes)
 
 
 def main():
@@ -177,7 +196,9 @@ def main():
     p.add_argument("--partition", choices=("all", "train", "dev", "test"))
     p.add_argument("--limits", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
-    p.add_argument("--variable-study", action="store_true", help="Compare uniform and variable timing for R1/R2/R4/R8")
+    mode = p.add_mutually_exclusive_group()
+    mode.add_argument("--variable-study", action="store_true", help="Compare uniform and variable timing for R1/R2/R4/R8")
+    mode.add_argument("--capture-actions", action="store_true", help="Cache unmodified model actions, without retiming")
     for key in ("base", "bar-run", "codec-run", "tree-run"):
         p.add_argument(f"--{key}", type=Path)
     p.add_argument("--stage", choices=("final_only", "joint"))
@@ -188,11 +209,15 @@ def main():
         p.error("--partition requires a frozen split")
     if args.policy != "expert" and (args.split is None or args.partition == "all"):
         p.error("A prediction audit requires one frozen partition")
+    if args.capture_actions and args.policy == "expert":
+        p.error("Expert actions are already available in the HDF5 episodes")
     if args.out.exists():
         raise FileExistsError(args.out)
     report = audit(args)
     write_new_json(args.out, report)
-    if args.variable_study:
+    if args.capture_actions:
+        print(json.dumps({"windows": report["aggregate"]["windows"], "report": str(args.out)}))
+    elif args.variable_study:
         print(json.dumps({"windows": report["aggregate"]["first_action"]["windows"], "report": str(args.out)}))
     else:
         print(json.dumps(report["aggregate"], allow_nan=False))

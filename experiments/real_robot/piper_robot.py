@@ -13,6 +13,7 @@ import numpy as np
 
 from .observe import Observation
 from .piper_control import Controller, Limits
+from .piper_trajectory import MotionRejected
 from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, MODEL_CAMERAS, SCHEMA_VERSION, TASKS
 
 
@@ -299,7 +300,7 @@ def run_session(args, limits):
                             inputs.arm()
                         break
                     except ValueError as exc:
-                        if args.execute and controller is not None and not isinstance(exc, AwaitingFrame):
+                        if controller is not None and not isinstance(exc, AwaitingFrame):
                             raise
                         if str(exc) != last_reason:
                             print(json.dumps(dict(event="waiting", reason=str(exc))), flush=True)
@@ -312,7 +313,7 @@ def run_session(args, limits):
                                             max_plan_age_ns=args.plan_age_ms * 1_000_000,
                                             max_tick_lateness_ns=args.tick_lateness_ms * 1_000_000,
                                             io=io, prepare_publish=prepare_publish, commit=commit,
-                                            timing=args.timing)
+                                            timing=args.timing, continue_after_rejection=not args.execute)
                 previous = obs.source_stamps_ns
                 started = monotonic_ns()
                 remaining = min(deadline, obs.received_ns + controller.max_plan_age_ns) - started
@@ -329,7 +330,15 @@ def run_session(args, limits):
                                       first_grip=float(grip[0]) if grip is not None and len(grip) else None,
                                       first_joint_delta_rad=(plan.joints_rad[0] - obs.state[7:13]).tolist()),
                                  allow_nan=False), flush=True)
-                checked = controller.run(obs, plan)
+                try:
+                    checked = controller.run(obs, plan)
+                except MotionRejected as exc:
+                    if args.execute:
+                        raise
+                    print(json.dumps(dict(event="dry_run_rejected", session=session, observation=observation_id,
+                                          plan_id=plan.plan_id, reason=exc.reason, detail=str(exc),
+                                          timing=args.timing, commands_published=0)), flush=True)
+                    continue
                 schedule = controller.last_retimed
                 print(json.dumps(dict(event="prefix_complete" if args.execute else "dry_run_validated",
                                       plan_id=plan.plan_id, targets=checked.tolist(),

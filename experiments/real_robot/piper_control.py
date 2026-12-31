@@ -156,7 +156,7 @@ class Controller:
 
     def __init__(self, *, limits, session_id, checkpoint_id, grip_mode, task, max_plan_age_ns,
                  max_tick_lateness_ns, io, prepare_publish=None, commit=None, timing="raw",
-                 clock=monotonic_ns, wait=None):
+                 clock=monotonic_ns, wait=None, continue_after_rejection=False):
         if (max_plan_age_ns <= 0 or not 0 < max_tick_lateness_ns < TICK_NS
                 or grip_mode not in ("width_m", "open_probability") or timing not in ("raw", "retimed")):
             raise ValueError("Invalid local plan deadline or tick tolerance")
@@ -164,6 +164,9 @@ class Controller:
         self.checkpoint_id, self.grip_mode = checkpoint_id, grip_mode
         self.max_plan_age_ns, self.max_tick_lateness_ns = max_plan_age_ns, max_tick_lateness_ns
         self.io, self.prepare_publish, self.clock = io, prepare_publish, clock
+        if continue_after_rejection and prepare_publish is not None:
+            raise ValueError("Only observation sessions can continue after a rejected plan")
+        self.continue_after_rejection = continue_after_rejection
         self.commit = (lambda send: send(self.io()[0])) if commit is None else commit
         self.timing, self.last_retimed = timing, None
         self.stopped = threading.Event()
@@ -191,6 +194,10 @@ class Controller:
             raise ValueError("Another prefix is executing")
         try:
             return self._run(observation, plan)
+        except MotionRejected:
+            if not self.continue_after_rejection:
+                self.stop()
+            raise
         except Exception:
             self.stop()
             raise
@@ -205,10 +212,15 @@ class Controller:
             raise ValueError("Wrong session, wrong task or duplicate observation")
         grip = validate_plan(observation, plan, self.checkpoint_id, self.grip_mode, self.last_plan)
         position, velocity = self.io()
-        measured = checked_measurement(position, self.limits)
-        original = checked_measurement(observation.state[7:], self.limits)
+        try:
+            measured = checked_measurement(position, self.limits)
+            original = checked_measurement(observation.state[7:], self.limits)
+            checked_velocity(velocity)
+        except MotionRejected as exc:
+            raise ValueError(str(exc)) from exc
         if np.any(np.abs(measured - original) > self.limits.drift_tolerance):
             raise ValueError("Right arm moved since its planning observation")
+        self.last_plan, self.last_observation = plan.plan_id, observation.observation_id
         if self.timing == "retimed":
             remaining = observation.received_ns + self.max_plan_age_ns - self.clock()
             self.last_retimed = retimed_targets(plan, grip, measured, velocity, self.limits, remaining // TICK_NS)
@@ -218,8 +230,7 @@ class Controller:
         self.check_deadline(observation)
         start = self.clock()
         if start + len(prefix) * TICK_NS > observation.received_ns + self.max_plan_age_ns:
-            raise ValueError("There is no time to finish R8 inside the observation deadline")
-        self.last_plan, self.last_observation = plan.plan_id, observation.observation_id
+            raise MotionRejected("duration", "There is no time to finish R8 inside the observation deadline")
         if self.prepare_publish is None:
             return prefix
 

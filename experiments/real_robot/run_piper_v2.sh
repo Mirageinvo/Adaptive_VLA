@@ -7,8 +7,8 @@ python=${PIPER_V2_PYTHON:-python3}
 generated=${PIPER_V2_PROTO_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/adaptive-vla-piper-v2}
 mode=${1:-}
 case "$mode" in
-    proto|server|observe|execute|audit-start|audit-feasibility|probe-driver) shift ;;
-    *) echo "Usage: $0 {proto|server|observe|execute|audit-start|audit-feasibility|probe-driver} [options]" >&2; exit 2 ;;
+    proto|server|observe|execute|audit-start|audit-feasibility|audit-execution|probe-driver) shift ;;
+    *) echo "Usage: $0 {proto|server|observe|execute|audit-start|audit-feasibility|audit-execution|probe-driver} [options]" >&2; exit 2 ;;
 esac
 
 export PYTHONPATH="$generated:$root:$root/experiments:$root/third_party/actioncodec${PYTHONPATH:+:$PYTHONPATH}"
@@ -23,6 +23,9 @@ fi
 if [[ "$mode" == audit-feasibility ]]; then
     export HF_HUB_OFFLINE=1 HF_DATASETS_OFFLINE=1
     exec "$python" -m experiments.real_robot.piper_feasibility "$@"
+fi
+if [[ "$mode" == audit-execution ]]; then
+    exec "$python" -m experiments.real_robot.piper_execution_audit "$@"
 fi
 if [[ "$mode" == probe-driver ]]; then
     exec "$python" -m experiments.real_robot.piper_robot "$mode" "$@"

@@ -18,7 +18,7 @@ from .observe import Observation, Plan
 from .piper_control import Controller, Limits, TICK_NS, requested_waypoints, retimed_targets, verify_prefix
 from .piper_robot import (CAMERA_TOPICS, COMMAND_TOPIC, JOINT_TOPICS, Inputs, ROS_JOINTS,
                           command_output, decode_image, decode_joints, driver_contract, run_session)
-from .piper_trajectory import monotone_coefficients, polynomial_peaks, retime_variable
+from .piper_trajectory import MotionRejected, monotone_coefficients, polynomial_peaks, retime_variable
 from .protocol import IMAGE_SHAPE, MODEL_CAMERAS
 
 
@@ -238,6 +238,47 @@ class PiperV2Tests(unittest.TestCase):
         np.testing.assert_allclose(result.targets[:, :6], np.broadcast_to(RIGHT[:6], result.targets[:, :6].shape))
         verify_prefix(result.targets, RIGHT, velocity, self.limits)
 
+    def test_optimized_prefix_can_continue_and_checks_room_to_brake(self):
+        from .piper_execution_optimizer import optimized_prefix
+
+        velocity = np.array([.10, 0, 0, 0, 0, 0])
+        reference = np.tile(RIGHT, (15, 1))
+        reference[:, 0] += .025
+        output = optimized_prefix(reference, RIGHT, velocity, self.limits)
+        verify_prefix(output, RIGHT, velocity, self.limits)
+        self.assertGreater(output[0, 0] - RIGHT[0], .10 / 30)
+        self.assertAlmostEqual(output[-1, 0], reference[-1, 0], places=5)
+
+        near_limit = RIGHT.copy()
+        near_limit[0] = self.limits.upper[0] - .003
+        with self.assertRaisesRegex(MotionRejected, "braking trajectory"):
+            optimized_prefix(reference, near_limit, velocity, self.limits)
+
+    def test_optimized_prefix_handles_position_velocity_and_width_saturation(self):
+        from .piper_execution_optimizer import optimized_prefix
+
+        velocity = np.array([.18, 0, 0, 0, 0, 0])
+        reference = np.tile(RIGHT, (15, 1))
+        reference[:, 0] += .4
+        reference[:, 1] = -.5
+        reference[:, 6] = .15
+        output = optimized_prefix(reference, RIGHT, velocity, self.limits)
+        self.assertGreater(output[-1, 0] - RIGHT[0], .04)
+        self.assertAlmostEqual(output[-1, 6], RIGHT[6] + .02 * .5)
+        verify_prefix(output, RIGHT, velocity, self.limits)
+
+    def test_triangular_profile_reaches_goal_that_variable_cubic_rejects(self):
+        goal = RIGHT.copy()
+        goal[0] += .025
+        with self.assertRaisesRegex(MotionRejected, "requires 17 ticks"):
+            retime_variable(np.vstack((RIGHT, goal)), np.zeros(6), self.limits.lower, self.limits.upper,
+                            self.limits.max_velocity, self.limits.max_joint_acceleration, 15)
+        time = np.arange(1, 16) / 30
+        prefix = np.tile(RIGHT, (15, 1))
+        prefix[:, 0] += np.where(time <= .25, .2 * time**2, .025 - .2 * (.5 - time)**2)
+        np.testing.assert_array_equal(prefix[-1], goal)
+        verify_prefix(prefix, RIGHT, np.zeros(6), self.limits)
+
     def test_retiming_shares_waypoint_ticks_and_respects_both_dynamic_limits(self):
         plan = plan_for(self.obs)
         plan.joints_rad[:8, 0] += np.linspace(.01, .05, 8)
@@ -345,7 +386,12 @@ class PiperV2Tests(unittest.TestCase):
             manifest = {}
 
             def __call__(self, obs):
-                return plan_for(obs)
+                if obs.observation_id == 2:
+                    raise RuntimeError("RPC fixture failure")
+                plan = replace(plan_for(obs), plan_id=obs.observation_id + 1)
+                if obs.observation_id == 0:
+                    plan.joints_rad[-1, 0] = 10
+                return plan
 
         token = "fixture_token_" * 3
         server = grpc.server(ThreadPoolExecutor(max_workers=2), options=OPTIONS)
@@ -377,16 +423,18 @@ class PiperV2Tests(unittest.TestCase):
             callbacks[topic] = callback
 
         def spin(node):
-            seconds, nanoseconds = divmod(time_ns(), 1_000_000_000)
-            header = SimpleNamespace(stamp=SimpleNamespace(sec=seconds, nanosec=nanoseconds))
-            image = SimpleNamespace(header=header, encoding="rgb8", width=640, height=480,
-                                    step=1920, data=bytes(480 * 1920))
-            joints = SimpleNamespace(header=header, name=ROS_JOINTS, position=RIGHT.tolist(), velocity=[0.] * 7)
-            for topic in CAMERA_TOPICS:
-                callbacks[topic](image)
-            for topic in JOINT_TOPICS:
-                callbacks[topic](joints)
-            stop.wait(5)
+            pixels = bytes(480 * 1920)
+            while not stop.is_set():
+                seconds, nanoseconds = divmod(time_ns(), 1_000_000_000)
+                header = SimpleNamespace(stamp=SimpleNamespace(sec=seconds, nanosec=nanoseconds))
+                image = SimpleNamespace(header=header, encoding="rgb8", width=640, height=480,
+                                        step=1920, data=pixels)
+                joints = SimpleNamespace(header=header, name=ROS_JOINTS, position=RIGHT.tolist(), velocity=[0.] * 7)
+                for topic in CAMERA_TOPICS:
+                    callbacks[topic](image)
+                for topic in JOINT_TOPICS:
+                    callbacks[topic](joints)
+                stop.wait(.015)
 
         node = SimpleNamespace(create_subscription=subscribe, destroy_node=lambda: None,
                                get_clock=lambda: SimpleNamespace(now=lambda: SimpleNamespace(nanoseconds=time_ns())),
@@ -405,15 +453,20 @@ class PiperV2Tests(unittest.TestCase):
             path.write_text(token)
             args = SimpleNamespace(port=port, token_file=path, rpc_timeout_s=2, task=TASK, policy="bar",
                                    checkpoint="checkpoint", stage=None, depth=None, session_timeout_s=4,
-                                   sensor_age_ms=2000, skew_ms=80, execute=False, cycles=1,
+                                   sensor_age_ms=2000, skew_ms=80, execute=False, cycles=3,
                                    plan_age_ms=3000, tick_lateness_ms=15, timing="raw")
             for timing in ("raw", "retimed"):
                 stop.clear()
                 args.timing = timing
                 with self.subTest(timing=timing):
                     with patch.dict("sys.modules", modules), redirect_stdout(StringIO()) as output:
-                        run_session(args, self.limits)
+                        with self.assertRaises(grpc.RpcError):
+                            run_session(args, self.limits)
                     events = [json.loads(line) for line in output.getvalue().splitlines()]
-                    self.assertEqual(events[-1]["event"], "dry_run_validated")
-                    self.assertEqual(events[-1]["timing"], timing)
-                    self.assertEqual(events[-1]["commands_published"], 0)
+                    rejected = [e for e in events if e["event"] == "dry_run_rejected"]
+                    validated = [e for e in events if e["event"] == "dry_run_validated"]
+                    self.assertEqual([e["plan_id"] for e in rejected], [1])
+                    self.assertEqual(rejected[0]["reason"], "bounds")
+                    self.assertEqual([e["plan_id"] for e in validated], [2])
+                    self.assertEqual(validated[0]["timing"], timing)
+                    self.assertEqual([e["commands_published"] for e in rejected + validated], [0, 0])
