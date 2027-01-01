@@ -137,9 +137,12 @@ def audit_policy(client, policy, dataset, reviewed, holds, limits, frame_age_ms)
             except MotionRejected as error:
                 reason, detail = error.reason, str(error)
             except ValueError as error:
-                if "expired" not in str(error):
+                if isinstance(error.__cause__, MotionRejected):
+                    reason, detail = error.__cause__.reason, str(error)
+                elif "expired" in str(error):
+                    reason, detail = "deadline", str(error)
+                else:
                     raise
-                reason, detail = "deadline", str(error)
             reasons[reason] += 1
             if start == 0:
                 start_plans[reason] += 1

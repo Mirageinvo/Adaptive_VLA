@@ -27,10 +27,10 @@ bash experiments/real_robot/serve_right7_aicenter3.sh L8-right7
 
 Дождитесь `candidate_warmed` и `ready`. Клиент прогревает SciPy до открытия журнала, сервер прогревает GPU до объявления готовности. `L16-right7` — резервный кандидат, для него нужен отдельный запуск сервера.
 
-**ПК робота.** Доставьте JSON-манифесты кандидатов в каталог `ARTIFACT_DIR`. Файлы Safetensors остаются на сервере. Укажите каталог `TRIAL_ROOT` на локальном диске, согласованный `PIPER_LIMITS` и фактически установленный топик `PIPER_INTERLOCK`. Затем выполните проверку в рабочем ROS-окружении.
+**ПК робота.** Установите [офлайн-клиент Humble](ROBOT_CLIENT_INSTALL.md) и доставьте JSON-манифесты кандидатов в каталог `ARTIFACT_DIR`. Файлы Safetensors остаются на сервере. Укажите `TRIAL_ROOT`, согласованный `PIPER_LIMITS`, параметры interlock и маршрут, подтверждённые владельцем. Для штатного прокси MIPT используется `PIPER_COMMAND_ROUTE=mipt-safety`. Если источник разрешения — одобренная проводная кнопка, запустите `robot_client.sh interlock "$PERMIT_CONFIG"` в отдельном терминале.
 
 ```bash
-bash experiments/real_robot/prepare_robot_v3.sh preflight L8-right7
+bash experiments/real_robot/robot_client.sh preflight L8-right7
 ```
 
 Preflight проверяет зависимости, ROS-граф, interlock, позиции и скорости, камеры, gRPC и допустимость первого плана. `observe` доступен для проверки камер и RPC до подключения interlock. Обе команды работают без издателя команд. Правое положение и углы должны находиться внутри утверждённых лимитов, включая калибровку ширины. Владелец стенда подтверждает конкретную прошивку, внешний аппаратный останов, отзыв interlock, удержание и совместимость `/fr/joint_ctrl_single`. В локальных копиях MIPT нужный источник разрешения руки не обнаружен. [Контракт MIPT и проверка среды](STACK_CANS_DRIVER.md)
@@ -38,7 +38,7 @@ Preflight проверяет зависимости, ROS-граф, interlock, п
 После проверки оборудования на месте ответственный оператор проводит 2–3 пилота. При успешном прохождении фиксируется серия из 20 попыток L8. Вторая модель используется с отдельным согласованным планом оценок.
 
 ```bash
-runner=experiments/real_robot/run_stack_cans.sh
+runner=experiments/real_robot/robot_client.sh
 bash "$runner" pilot L8-right7
 bash "$runner" trials init L8-right7 --n 20
 bash "$runner" trials status

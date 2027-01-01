@@ -21,7 +21,11 @@ print(sys.executable, sys.version)
 print("grpcio", grpc.__version__, "protobuf", protobuf, "numpy", numpy.__version__,
       "scipy", scipy.__version__, "Pillow", PIL.__version__)
 PY
-        bash "$runner" proto
+        generated=${PIPER_V3_PROTO_DIR:-${XDG_CACHE_HOME:-$HOME/.cache}/adaptive-vla-piper-v3}
+        if [[ ! -s "$generated/piper_v3_pb2.py" || ! -s "$generated/piper_v3_pb2_grpc.py" ]]; then
+            bash "$runner" proto
+        fi
+        PYTHONPATH="$generated${PYTHONPATH:+:$PYTHONPATH}" "$python" -c 'from piper_v3_pb2_grpc import PolicyStub'
         bash "$runner" probe-driver
         ;;
     preflight)

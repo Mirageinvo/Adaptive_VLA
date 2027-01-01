@@ -12,6 +12,7 @@ from uuid import uuid4
 
 import numpy as np
 
+from .interlock import DEFAULT_NODE, StationPermit, absolute_name, publisher_gid
 from .observe import Observation
 from .piper_control import Controller, Limits, checked_velocity, warm_projector
 from .piper_trajectory import MotionRejected
@@ -24,6 +25,8 @@ JOINT_TOPIC = "/fr/joint_states"
 OBSERVATION_KEYS = (*MODEL_CAMERAS, "fr")
 CAMERA_TOPICS = ("/head_camera/color/image_raw", "/fr_camera/color/image_raw")
 COMMAND_TOPIC = "/fr/joint_ctrl_single"
+SAFETY_INPUT = "/arms/fr/joint_cmd"
+SAFETY_NODE = "/safety"
 STATUS_TOPIC = "/fr/arm_status"
 DRIVER_SERVICE = "/fr/driver_command"
 JOINT_STATE_TYPE = "sensor_msgs/msg/JointState"
@@ -104,10 +107,20 @@ class Inputs:
             self.tripped |= self.armed and not healthy
 
     def report_interlock(self, message):
+        self.update_interlock(message.data is True)
+
+    def update_interlock(self, allowed, *, age_ns=0):
         with self.lock:
-            self._note_control_gap(self.interlock)
-            self.interlock = (self.clock(), message.data is True)
-            self.tripped |= self.armed and not self.interlock[1]
+            now = self.clock()
+            if self.armed and self.interlock is not None and now - self.interlock[0] > min(self.max_age_ns, 150_000_000):
+                self.tripped = True
+            self.interlock = (now - age_ns, allowed)
+            self.tripped |= self.armed and not allowed
+
+    def revoke_interlock(self):
+        with self.lock:
+            self.interlock = None
+            self.tripped = True
 
     def _note_control_gap(self, previous):
         if self.armed and previous is not None and self.clock() - previous[0] > self.max_age_ns:
@@ -143,8 +156,10 @@ class Inputs:
 
     def _check_interlock(self):
         now = self.clock()
-        if self.tripped or any(sample is None or not sample[1] or not 0 <= now - sample[0] <= self.max_age_ns
-                               for sample in (self.interlock, self.status)):
+        checks = ((self.interlock, min(self.max_age_ns, 150_000_000)), (self.status, self.max_age_ns))
+        if self.tripped or any(sample is None or not sample[1] or not 0 <= now - sample[0] <= age
+                               for sample, age in checks):
+            self.tripped |= self.armed
             raise ValueError("Local interlock or PiPER status missing, stale or faulted")
 
     def arm(self):
@@ -227,19 +242,47 @@ def probe_driver(timeout_s):
         rclpy.try_shutdown()
 
 
-def command_output(node, execute, message_type, limits):
-    if not execute:
-        return None
-    if node.count_publishers(COMMAND_TOPIC):
-        raise ValueError("An existing controller already publishes to the right arm")
+def armgate_signature(node):
+    """Only accept the declared right-arm path of the existing MIPT ArmGate."""
+    upstream = node.get_subscriptions_info_by_topic(SAFETY_INPUT)
+    downstream = node.get_publishers_info_by_topic(COMMAND_TOPIC)
+    endpoints = upstream + downstream
+    if len(upstream) != 1 or len(downstream) != 1 or any(
+            item.node_namespace.rstrip("/") + "/" + item.node_name != SAFETY_NODE
+            or item.topic_type != JOINT_STATE_TYPE for item in endpoints):
+        raise ValueError("Expected exclusive MIPT /safety endpoints for the right arm")
+    driver = node.get_subscriptions_info_by_topic(COMMAND_TOPIC)
+    if len(driver) != 1 or not driver_contract(node)["can_publish_v3"]:
+        raise ValueError("MIPT ArmGate does not reach one compatible right-arm driver")
+    return tuple(publisher_gid(item.endpoint_gid) for item in endpoints + driver)
+
+
+def check_command_route(node, route):
     contract = driver_contract(node)
     if not contract["can_publish_v3"]:
         raise ValueError(f"Unsupported or ambiguous right-arm ROS driver: {contract['variant']}")
-    publisher = node.create_publisher(message_type, COMMAND_TOPIC, 1)
+    if route == "mipt-safety":
+        if node.count_publishers(SAFETY_INPUT):
+            raise ValueError("A controller already publishes on the MIPT right-arm input")
+        return SAFETY_INPUT, armgate_signature(node)
+    if route != "direct":
+        raise ValueError("Unknown right-arm route")
+    if node.count_publishers(COMMAND_TOPIC):
+        raise ValueError("An existing controller already publishes to the right arm")
+    return COMMAND_TOPIC, None
+
+
+def command_output(node, execute, message_type, limits, *, route="direct"):
+    if not execute:
+        return None
+    topic, signature = check_command_route(node, route)
+    publisher = node.create_publisher(message_type, topic, 1)
 
     def prepare(target):
-        if node.count_publishers(COMMAND_TOPIC) != 1 or publisher.get_subscription_count() < 1:
+        if node.count_publishers(topic) != 1 or publisher.get_subscription_count() != 1:
             raise ValueError("Lost the right-arm driver or detected a competing command publisher")
+        if signature is not None and armgate_signature(node) != signature:
+            raise ValueError("MIPT ArmGate endpoint changed during execution")
         message = message_type()
         message.header.stamp = node.get_clock().now().to_msg()
         message.name = list(ROS_JOINTS)
@@ -318,12 +361,18 @@ def run_session(args, limits, trial=None):
                             max_age_ns=args.sensor_age_ms * 1_000_000, max_skew_ns=args.skew_ms * 1_000_000,
                             future_ns=20_000_000)
             install_inputs(node, inputs, Image, JointState, qos_profile_sensor_data, trial)
+            permit = None
             if args.execute or diagnose:
                 from piper_msgs.msg import PiperStatusMsg
+                from rclpy.qos import DurabilityPolicy, HistoryPolicy, QoSProfile, ReliabilityPolicy
                 from std_msgs.msg import Bool
 
                 node.create_subscription(PiperStatusMsg, STATUS_TOPIC, inputs.report_status, qos_profile_sensor_data)
-                node.create_subscription(Bool, args.interlock_topic, inputs.report_interlock, qos_profile_sensor_data)
+                permit = StationPermit(node, args.interlock_topic, args.interlock_node, inputs)
+                permit_qos = QoSProfile(history=HistoryPolicy.KEEP_LAST, depth=1,
+                                        reliability=ReliabilityPolicy.BEST_EFFORT,
+                                        durability=DurabilityPolicy.VOLATILE)
+                node.create_subscription(Bool, args.interlock_topic, permit.receive, permit_qos)
             spin = threading.Thread(target=rclpy.spin, args=(node,), daemon=True)
             spin.start()
 
@@ -339,6 +388,8 @@ def run_session(args, limits, trial=None):
 
             def io():
                 check_alive()
+                if permit is not None:
+                    permit.check()
                 position, velocity = inputs.current(execute=args.execute or diagnose)
                 if trial is not None:
                     trial.event("feedback", position=position.tolist(),
@@ -346,6 +397,9 @@ def run_session(args, limits, trial=None):
                 return position, velocity
 
             def commit(send):
+                if permit is not None:
+                    permit.check()
+
                 def checked_send(latest_position):
                     check_alive()
                     send(latest_position)
@@ -374,6 +428,8 @@ def run_session(args, limits, trial=None):
                 while not finish_requested.is_set():
                     check_alive()
                     try:
+                        if permit is not None:
+                            permit.check()
                         obs = inputs.snapshot(session, observation_id, args.task, previous)
                         if (args.execute or diagnose) and controller is None:
                             inputs.arm()
@@ -388,20 +444,18 @@ def run_session(args, limits, trial=None):
                 if finish_requested.is_set():
                     break
                 if controller is None:
+                    if permit is not None:
+                        record("interlock_pinned", topic=permit.topic, node=permit.expected_node,
+                               endpoint_gid=permit.gid.hex())
                     if diagnose:
-                        driver = driver_contract(node)
-                        command_publishers = node.count_publishers(COMMAND_TOPIC)
-                        interlock = node.get_publishers_info_by_topic(args.interlock_topic)
-                        if (not driver["can_publish_v3"] or command_publishers
-                                or len(interlock) != 1 or interlock[0].topic_type != "std_msgs/msg/Bool"):
-                            raise ValueError(f"Driver, command publisher or interlock contract mismatch: "
-                                             f"{driver['variant']}, {command_publishers} command publishers, "
-                                             f"{len(interlock)} interlock publishers")
+                        topic, _ = check_command_route(node, args.command_route)
                         position, velocity = io()
-                        record("diagnostics", driver=driver["variant"], interlock_topic=args.interlock_topic,
-                               interlock_node=interlock[0].node_name, right_gripper_mm=position[6] * 1000,
+                        record("diagnostics", command_topic=topic, interlock_topic=args.interlock_topic,
+                               interlock_node=args.interlock_node, interlock_gid=permit.gid.hex(),
+                               right_gripper_mm=position[6] * 1000,
                                right_joint_velocity_rad_s=checked_velocity(velocity).tolist(), commands_published=0)
-                    prepare_publish = recorded_output(command_output(node, args.execute, JointState, limits))
+                    prepare_publish = recorded_output(command_output(
+                        node, args.execute, JointState, limits, route=getattr(args, "command_route", "direct")))
                     controller = Controller(limits=limits, session_id=session, checkpoint_id=info.checkpoint_id,
                                             grip_mode=info.grip_mode, task=args.task,
                                             max_plan_age_ns=args.plan_age_ms * 1_000_000,
@@ -460,6 +514,7 @@ def run_session(args, limits, trial=None):
                 while True:
                     check_alive()
                     try:
+                        permit.check()
                         obs = inputs.snapshot(session, args.cycles, args.task, previous)
                     except AwaitingFrame:
                         halted.wait(.01)
@@ -507,6 +562,8 @@ def main():
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--port", type=int, default=50073)
     parser.add_argument("--interlock-topic")
+    parser.add_argument("--interlock-node", default=DEFAULT_NODE)
+    parser.add_argument("--command-route", choices=("direct", "mipt-safety"), default="direct")
     parser.add_argument("--cycles", type=int, default=1)
     parser.add_argument("--session-timeout-s", type=float, default=30)
     parser.add_argument("--rpc-timeout-s", type=float, default=2)
@@ -530,8 +587,10 @@ def main():
         parser.error("Choose the trained Tree stage and exit")
     if args.policy != "tree" and (args.stage or args.depth):
         parser.error("Stage and depth apply only to Tree")
-    if args.execute and (args.policy == "hold" or not args.interlock_topic or not args.interlock_topic.startswith("/")):
+    if args.execute and args.policy == "hold":
         parser.error("Execution requires a trained policy and a local absolute interlock topic")
+    if (args.execute or args.diagnose) and not (absolute_name(args.interlock_topic) and absolute_name(args.interlock_node)):
+        parser.error("Supply the absolute interlock topic and publisher node")
     profile = json.loads(args.limits.read_text())
     if (args.execute or args.diagnose) and profile.get("calibration_reviewed") is not True:
         parser.error("Execution and its diagnostics require the locally reviewed calibration and command limits")
@@ -567,7 +626,7 @@ def main():
                            for field in ("measurement_tolerance", "drift_tolerance", "tracking_tolerance"))
                     or args.tick_lateness_ms > 15 or args.sensor_age_ms > 150 or args.skew_ms > 80):
                 raise ValueError("Profile exceeds the tested control envelope")
-            modules = ["piper_robot.py", "piper_control.py", "piper_execution_optimizer.py",
+            modules = ["piper_robot.py", "piper_control.py", "piper_execution_optimizer.py", "interlock.py",
                        "stack_trials.py", "stack_policy.py"]
             protocol = dict(checkpoint=args.checkpoint, task=args.task, schema_version=SCHEMA_VERSION,
                             proprio_dim=PROPRIO_DIM, limits_sha256=sha256(args.limits.read_bytes()).hexdigest(),
@@ -575,7 +634,8 @@ def main():
                                   for name in modules},
                             cycles=args.cycles, timeout_s=args.session_timeout_s, timing=args.timing,
                             sensor_age_ms=args.sensor_age_ms, skew_ms=args.skew_ms, plan_age_ms=args.plan_age_ms,
-                            tick_lateness_ms=args.tick_lateness_ms, interlock_topic=args.interlock_topic)
+                            tick_lateness_ms=args.tick_lateness_ms, interlock_topic=args.interlock_topic,
+                            interlock_node=args.interlock_node, command_route=args.command_route)
             with Trial(args.trial_dir, args.candidate, args.trial_mode or "observe", dict(protocol=protocol),
                        expected_setup=args.setup) as trial:
                 trial.event("projector_ready", warmup_ms=warmup_ms)

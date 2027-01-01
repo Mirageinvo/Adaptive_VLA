@@ -64,14 +64,18 @@ args=(--limits "$profile" --checkpoint "$digest" --timing projected --plan-age-m
       --session-timeout-s "${SESSION_SECONDS:-90}")
 if [[ "$mode" == diagnose ]]; then
   exec bash "$runner" observe "${common[@]}" "${args[@]}" --diagnose \
-    --interlock-topic "${PIPER_INTERLOCK:?Set the installed operator interlock topic}"
+      --interlock-topic "${PIPER_INTERLOCK:-/piper/operator_interlock}" \
+      --interlock-node "${PIPER_INTERLOCK_NODE:-/piper_operator_interlock}" \
+      --command-route "${PIPER_COMMAND_ROUTE:-direct}"
 fi
 if [[ "$mode" == observe ]]; then
   exec bash "$runner" observe "${common[@]}" "${args[@]}"
 fi
 
 : "${PIPER_LIMITS:?Provide the locally reviewed PiPER profile}"
-args+=(--trial-mode "$mode" --interlock-topic "${PIPER_INTERLOCK:?Set the installed operator interlock topic}")
+args+=(--trial-mode "$mode" --interlock-topic "${PIPER_INTERLOCK:-/piper/operator_interlock}"
+       --interlock-node "${PIPER_INTERLOCK_NODE:-/piper_operator_interlock}"
+       --command-route "${PIPER_COMMAND_ROUTE:-direct}")
 if [[ "$mode" == scored ]]; then
   args+=(--setup "$3")
 fi

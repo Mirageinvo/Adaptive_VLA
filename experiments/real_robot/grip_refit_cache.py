@@ -3,6 +3,7 @@ import argparse
 from contextlib import nullcontext
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import numpy as np
 import torch
@@ -128,12 +129,25 @@ def cache(args):
         raise ValueError("Reviewed events and holds must refer only to dev")
     labels, edits, marks = label_sources(args, split, split_hash)
     args.policy, args.stage, args.depth = "tree", "joint", 24
-    policy = ReplayPolicy(args, split)
-    cfg = policy.bar_config
     report = read(args.tree_run / "joint.json")
     excluded = sha256_file(args.train_exclusions) if args.train_exclusions else None
     if report.get("train_exclusions_sha256") != excluded:
         raise ValueError("Use the same Tree training exclusions for grip refitting")
+    # The source labels are needed to reproduce the corrections, but the
+    # Tree loader must verify the corrected label file used during training.
+    label_bytes = ((json.dumps(labels, ensure_ascii=False, allow_nan=False, indent=2) + "\n").encode("utf-8")
+                   if edits else args.labels.read_bytes())
+    from hashlib import sha256
+
+    if report["labels_sha256"] != sha256(label_bytes).hexdigest():
+        raise ValueError("Reproduced labels do not match the adapted Tree's training labels")
+    args.out.mkdir(parents=True)
+    correct_path = args.out / "labels.json"
+    with correct_path.open("xb") as destination:
+        destination.write(label_bytes)
+    args_for_model = SimpleNamespace(**(vars(args) | {"labels": correct_path}))
+    policy = ReplayPolicy(args_for_model, split)
+    cfg = policy.bar_config
     policy.model.requires_grad_(False)
     features, handles = attach_features(policy.model)
     cached = {d: read(args.cache / f"tree_L{d}.json") for d in DEPTHS} if args.cache else {}
@@ -141,15 +155,7 @@ def cache(args):
         if (bank["checkpoint_id"] != policy.digest or bank["checkpoint_provenance"] != dict(policy.manifest, depth=d)
                 or bank["partition"] != "dev" or bank["split_sha256"] != sha256_file(args.split)):
             raise ValueError("Wrong parent prediction cache")
-    args.out.mkdir(parents=True)
-    if not edits:
-        with (args.out / "labels.json").open("xb") as destination:
-            destination.write(args.labels.read_bytes())
-    else:
-        write_new_json(args.out / "labels.json", labels)
     write_new_json(args.out / "edits.json", edits)
-    if report["labels_sha256"] != sha256_file(args.out / "labels.json"):
-        raise ValueError("Reproduced labels do not match the adapted Tree's training labels")
     doc = dict(schema=FEATURE_SCHEMA, model_schema=MODEL_SCHEMA, **STATE_CONTRACT,
                task=split["task"], parent=policy.digest, manifest=policy.manifest, split=split_hash,
                labels=sha256_file(args.out / "labels.json"), edits=sha256_file(args.out / "edits.json"),

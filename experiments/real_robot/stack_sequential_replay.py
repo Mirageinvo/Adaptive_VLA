@@ -143,10 +143,10 @@ def main():
                 raise ValueError(f"Invalid right-arm feedback timestamps: {entry['file']}")
             velocities = np.vstack((np.zeros(6), np.diff(measured[:, :6], axis=0) / intervals[:, None]))
             comparisons = {}
-            for name, sequential in (("sequential", True), ("recorded_feedback", False)):
+            for feedback_mode, sequential in (("sequential", True), ("recorded_feedback", False)):
                 rows = replay_episode(client, dataset, episode_index, measured, limits, velocities, sequential=sequential, checkpoint=checkpoint)
-                write_new_json(args.out / f"{Path(entry['file']).stem}.{name}.json", rows)
-                comparisons[name] = stats(rows)
+                write_new_json(args.out / f"{Path(entry['file']).stem}.{feedback_mode}.json", rows)
+                comparisons[feedback_mode] = stats(rows)
             episodes[entry["file"]] = dict(sha256=entry["sha256"], **comparisons)
             print(entry["file"], json.dumps(comparisons), flush=True)
     finally:

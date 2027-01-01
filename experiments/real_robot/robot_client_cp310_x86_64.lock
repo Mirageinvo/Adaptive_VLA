@@ -1,0 +1,8 @@
+# Offline runtime, CPython 3.10, glibc >= 2.35, Linux x86_64.
+# Hashes are for the exact PyPI wheels staged by build_robot_client_bundle.sh.
+grpcio==1.73.1 --hash=sha256:68b84d65bbdebd5926eb5c53b0b9ec3b3f83408a30e4c20c373c5337b4219ec5
+h5py==3.15.1 --hash=sha256:64ce3f6470adb87c06e3a8dd1b90e973699f1759ad79bfa70c230939bff356c9
+numpy==1.26.4 --hash=sha256:ffa75af20b44f8dba823498024771d5ac50620e6915abac414251bd971b4529f
+pillow==12.0.0 --hash=sha256:c7b2a63fd6d5246349f3d3f37b14430d73ee7e8173154461785e43036ffa96ca
+protobuf==6.31.1 --hash=sha256:4ee898bf66f7a8b0bd21bce523814e6fbd8c6add948045ce958b73af7e8878c6
+scipy==1.15.3 --hash=sha256:9e2abc762b0811e09a0d3258abee2d98e0c703eee49464ce0069590846f31d40

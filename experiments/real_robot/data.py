@@ -7,7 +7,7 @@ from bisect import bisect_right
 from collections import Counter
 from concurrent.futures import ProcessPoolExecutor
 from functools import partial
-from hashlib import file_digest, sha256
+from hashlib import sha256
 from io import BytesIO
 from itertools import accumulate
 import json
@@ -64,8 +64,11 @@ def observation_stamps_ns(raw):
 
 
 def sha256_file(path):
+    digest = sha256()
     with Path(path).open("rb") as stream:
-        return file_digest(stream, "sha256").hexdigest()
+        while chunk := stream.read(1 << 20):
+            digest.update(chunk)
+    return digest.hexdigest()
 
 
 def decoded_rgb(encoded):

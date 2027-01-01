@@ -1,0 +1,656 @@
+{
+  "stack_BAR": {
+    "manifest_sha256": "34c703ad4e9449c896eab1522376fed6597ee4b16550491e7f7aec77da667eea",
+    "schema": "cobot_magic_right7_v3",
+    "state_dim": 7,
+    "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+    "weights_sha256": "498ad55211872129bd662937ba77552884b136604cc36c9817e9a884a2250275",
+    "best_step": 900,
+    "last_step": 2400,
+    "dev_prefix_mae": [
+      0.05758848786354065,
+      0.0783691257238388,
+      0.07044912874698639,
+      0.030477946624159813,
+      0.07433369755744934,
+      0.031633228063583374,
+      0.0025910574477165937
+    ],
+    "full_dev": {
+      "windows": 565,
+      "motion_mae": {
+        "commands": 927,
+        "joint_mae_rad": [
+          0.053817586019382024,
+          0.07798444347691189,
+          0.0634032577726319,
+          0.03672745369903205,
+          0.06287419975121399,
+          0.012794521547845909
+        ],
+        "joint_rmse_rad": [
+          0.06726022692348092,
+          0.1032580340312053,
+          0.08377278759194565,
+          0.044484480107781346,
+          0.08262128622150708,
+          0.022108521688222336
+        ],
+        "mean_joint_mae_rad": 0.05126691037783629,
+        "mean_joint_rmse_rad": 0.0672508894273571
+      },
+      "prefix_r8_mae": {
+        "commands": 4490,
+        "joint_mae_rad": [
+          0.06195262565302408,
+          0.0856472886257695,
+          0.07669892047587906,
+          0.029809606454038542,
+          0.07874366356223772,
+          0.03108943338093155
+        ],
+        "joint_rmse_rad": [
+          0.07922105345722262,
+          0.1079464119676372,
+          0.09817775369948786,
+          0.03732284913934205,
+          0.1097461429394769,
+          0.057462387821210076
+        ],
+        "mean_joint_mae_rad": 0.06065692302531341,
+        "mean_joint_rmse_rad": 0.08164609983739611
+      },
+      "latency_ms": {
+        "p50": 176.708,
+        "p95": 217.16339999999997
+      },
+      "rpc_ms": {
+        "p50": 181.623218,
+        "p95": 221.8874566
+      },
+      "starting_states": {
+        "start_bounds": 4,
+        "accepted": 4
+      },
+      "starting_plans": {
+        "bounds": 7,
+        "start_bounds": 1
+      },
+      "controller": {
+        "bounds": 137,
+        "start_bounds": 20,
+        "optimizer": 71,
+        "duration": 93,
+        "accepted": 123,
+        "start_velocity": 100,
+        "deadline": 1
+      },
+      "both_grip_events": {
+        "reviewed": 8
+      }
+    }
+  },
+  "stack_Tree_joint": {
+    "manifest_sha256": "57b6fe1d5d28128d8b7e7575652b33d85f4b5b5df2a1e7be4b67f0441b33625f",
+    "schema": "cobot_magic_right7_v3",
+    "state_dim": 7,
+    "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+    "weights_sha256": "462a05a621e6f86fbb77d7d6cf34aee3ab9626ec1c3875faa97bf8980b89089e",
+    "best_step": 900,
+    "last_step": 2100,
+    "validation": [
+      0.056101709604263306,
+      0.06221027299761772,
+      0.06689346581697464
+    ],
+    "grip_fit": {
+      "schema": "right7_grip_v1",
+      "state_dim": 7,
+      "split": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+      "parent": "462a05a621e6f86fbb77d7d6cf34aee3ab9626ec1c3875faa97bf8980b89089e",
+      "epoch": 2,
+      "train_weighting": "right7_anticipatory_onset_v1",
+      "best": "cd2adff78bff9dced84dccdb24c77115043e7285fd9fc50ff6611681decf1e53"
+    },
+    "grip_rpc_smoke": {
+      "checkpoint": "cd2adff78bff9dced84dccdb24c77115043e7285fd9fc50ff6611681decf1e53",
+      "stage": "joint_observe",
+      "grpc": "loopback",
+      "recorded_samples": 16,
+      "max_probability_delta": 0.0,
+      "joints_exact": true,
+      "commands_published": 0
+    }
+  },
+  "green_BAR": {
+    "manifest_sha256": "be8eec3cb0bd69c651c616f7728ba20d6b601c9cefb28955603f7f6196e246ad",
+    "schema": "cobot_magic_right7_v3",
+    "state_dim": 7,
+    "split_sha256": "7b1775ee2f9afe8de18b86ad77168900e626e0dda5ee617707fc9f24fda14a02",
+    "weights_sha256": "45e1e67c070544dd920773407e5feb68a4e2745d3ee4e02627670bda3e2406f5",
+    "best_step": 1800,
+    "last_step": 2400,
+    "dev_prefix_mae": [
+      0.05551790073513985,
+      0.06853598356246948,
+      0.057907409965991974,
+      0.06556661427021027,
+      0.08345186710357666,
+      0.05252603068947792,
+      0.0025758298579603434
+    ],
+    "full_dev": {
+      "windows": 890,
+      "motion_mae": {
+        "commands": 3707,
+        "joint_mae_rad": [
+          0.05725256218701186,
+          0.08537529500999387,
+          0.06323816323170997,
+          0.06329654378360246,
+          0.08456101212931919,
+          0.053862794588684496
+        ],
+        "joint_rmse_rad": [
+          0.07614788859228193,
+          0.11136140125821128,
+          0.09105031147256867,
+          0.08911270819464606,
+          0.11414204651282295,
+          0.0762158454227333
+        ],
+        "mean_joint_mae_rad": 0.0679310618217203,
+        "mean_joint_rmse_rad": 0.09300503357554403
+      },
+      "prefix_r8_mae": {
+        "commands": 7052,
+        "joint_mae_rad": [
+          0.05706572775929145,
+          0.07502963029744926,
+          0.06098785238066858,
+          0.06653655574333991,
+          0.08679036790301936,
+          0.05726824462494612
+        ],
+        "joint_rmse_rad": [
+          0.07991474660276014,
+          0.09964406583088199,
+          0.08984403059752306,
+          0.0964400359161221,
+          0.1193639625890513,
+          0.0840820563532809
+        ],
+        "mean_joint_mae_rad": 0.06727972978478579,
+        "mean_joint_rmse_rad": 0.09488148298160325
+      },
+      "latency_ms": {
+        "p50": 170.797,
+        "p95": 213.38689999999997
+      },
+      "rpc_ms": {
+        "p50": 175.24285650000002,
+        "p95": 217.54144434999992
+      },
+      "starting_states": {
+        "accepted": 18,
+        "start_bounds": 2
+      },
+      "starting_plans": {
+        "accepted": 11,
+        "duration": 4,
+        "bounds": 5
+      },
+      "controller": {
+        "accepted": 142,
+        "start_velocity": 480,
+        "optimizer": 53,
+        "duration": 59,
+        "bounds": 103,
+        "deadline": 1,
+        "start_bounds": 6
+      },
+      "both_grip_events": {
+        "reviewed": 10
+      }
+    }
+  },
+  "stack_L8": {
+    "windows": 565,
+    "motion_mae": {
+      "commands": 927,
+      "joint_mae_rad": [
+        0.015183241587301,
+        0.04126116430674234,
+        0.023930863317548266,
+        0.0059745570623638364,
+        0.023478958262442062,
+        0.004194502452510975
+      ],
+      "joint_rmse_rad": [
+        0.02283020856926991,
+        0.052659572836835394,
+        0.03169425911117355,
+        0.010417327381669495,
+        0.031245469800483133,
+        0.00992579344815947
+      ],
+      "mean_joint_mae_rad": 0.01900388116481808,
+      "mean_joint_rmse_rad": 0.02646210519126516
+    },
+    "prefix_r8_mae": {
+      "commands": 4490,
+      "joint_mae_rad": [
+        0.012920686864462122,
+        0.028419251506733304,
+        0.02110796923228521,
+        0.00446681540753933,
+        0.027978592869910703,
+        0.009353904628956106
+      ],
+      "joint_rmse_rad": [
+        0.01810297255426855,
+        0.03764942027571467,
+        0.027810527857933035,
+        0.006859039091155077,
+        0.038043848046073775,
+        0.019985657452885216
+      ],
+      "mean_joint_mae_rad": 0.017374536751647796,
+      "mean_joint_rmse_rad": 0.02474191087967172
+    },
+    "latency_ms": {
+      "p50": 55.349,
+      "p95": 61.633199999999995
+    },
+    "rpc_ms": {
+      "p50": 59.751357,
+      "p95": 66.68825899999999
+    },
+    "starting_states": {
+      "start_bounds": 4,
+      "accepted": 4
+    },
+    "starting_plans": {
+      "start_bounds": 4,
+      "accepted": 4
+    },
+    "controller": {
+      "start_bounds": 80,
+      "optimizer": 80,
+      "accepted": 240,
+      "start_velocity": 144,
+      "duration": 1
+    },
+    "both_grip_events": {
+      "reviewed": 8,
+      "detected_in_both_executed_plans": 3
+    },
+    "approved_plan_grip_crossing": {
+      "close": {
+        "reviewed": 8,
+        "full_horizon_window": 8,
+        "reached": 5
+      },
+      "open": {
+        "reviewed": 8,
+        "full_horizon_window": 8,
+        "reached": 4
+      }
+    },
+    "projected_motion_directions": {
+      "rejected": 287,
+      "aligned": 90,
+      "opposite": 16
+    },
+    "grip_timing": {
+      "close": {
+        "reviewed": 8,
+        "matched": 4,
+        "missed_in_tolerance": 4,
+        "median_signed_commands": 1.5,
+        "mean_absolute_commands": 4.25,
+        "median_signed_ms": 50.0,
+        "mean_absolute_ms": 141.66666666666666
+      },
+      "open": {
+        "reviewed": 8,
+        "matched": 7,
+        "missed_in_tolerance": 1,
+        "median_signed_commands": 0.0,
+        "mean_absolute_commands": 2.142857142857143,
+        "median_signed_ms": 0.0,
+        "mean_absolute_ms": 71.42857142857142
+      }
+    },
+    "hold": 0.9285270354257302,
+    "premature_release": {
+      "episodes": 3,
+      "reviewed_episodes": 8
+    },
+    "anticipation": {
+      "count": 2,
+      "total": 8,
+      "inside_r8_count": 2,
+      "inside_r8_total": 6
+    }
+  },
+  "stack_dev_bank": {
+    "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+    "task": "stack_cans",
+    "partition": "dev",
+    "reviewed_events_sha256": "fe223c8a4f6a612625a054554043d9d5a0564a66fd93c0bb73646f4522ccc8da",
+    "limits_sha256": "43c15cf4535506bd9895f06c71f6d6171e4635448fc5492f669c72abd4e6a71f",
+    "evaluation_bank_sha256": "e35e10ded164f9aa57d2c83487dffb8a8e7a274f355f1156f406d26a39aad370",
+    "simulated_frame_age_ms": 40.0,
+    "schema": "cobot_magic_right7_v3",
+    "state_dim": 7,
+    "state_indices": [
+      0,
+      1,
+      2,
+      3,
+      4,
+      5,
+      6
+    ],
+    "state_source_indices": [
+      7,
+      8,
+      9,
+      10,
+      11,
+      12,
+      13
+    ]
+  },
+  "stack_L16": {
+    "windows": 565,
+    "motion_mae": {
+      "commands": 927,
+      "joint_mae_rad": [
+        0.018201142350591504,
+        0.0327393643562044,
+        0.025447622552401555,
+        0.006881971724488106,
+        0.025108203602333862,
+        0.004030827824689423
+      ],
+      "joint_rmse_rad": [
+        0.024584929329449782,
+        0.04242671942945733,
+        0.03429241323607684,
+        0.010934992374229477,
+        0.03328882933215261,
+        0.010001548352947058
+      ],
+      "mean_joint_mae_rad": 0.01873485540178481,
+      "mean_joint_rmse_rad": 0.025921572009052183
+    },
+    "prefix_r8_mae": {
+      "commands": 4490,
+      "joint_mae_rad": [
+        0.016876392853643354,
+        0.03233992239172033,
+        0.028172137795684067,
+        0.005882685553937951,
+        0.03315667547005538,
+        0.010378065650954942
+      ],
+      "joint_rmse_rad": [
+        0.023066636674070842,
+        0.04335005125753955,
+        0.03684939246699067,
+        0.008355451593699947,
+        0.045031561917294675,
+        0.02210334386312467
+      ],
+      "mean_joint_mae_rad": 0.021134313285999337,
+      "mean_joint_rmse_rad": 0.02979273962878673
+    },
+    "latency_ms": {
+      "p50": 71.054,
+      "p95": 86.05019999999999
+    },
+    "rpc_ms": {
+      "p50": 75.976409,
+      "p95": 91.80525999999998
+    },
+    "starting_states": {
+      "start_bounds": 4,
+      "accepted": 4
+    },
+    "starting_plans": {
+      "start_bounds": 4,
+      "accepted": 4
+    },
+    "controller": {
+      "start_bounds": 80,
+      "optimizer": 80,
+      "accepted": 240,
+      "start_velocity": 144,
+      "duration": 1
+    },
+    "both_grip_events": {
+      "reviewed": 8,
+      "detected_in_both_executed_plans": 2
+    },
+    "approved_plan_grip_crossing": {
+      "close": {
+        "reviewed": 8,
+        "full_horizon_window": 8,
+        "reached": 5
+      },
+      "open": {
+        "reviewed": 8,
+        "full_horizon_window": 8,
+        "reached": 2
+      }
+    },
+    "projected_motion_directions": {
+      "rejected": 287,
+      "aligned": 86,
+      "opposite": 20
+    },
+    "grip_timing": {
+      "close": {
+        "reviewed": 8,
+        "matched": 3,
+        "missed_in_tolerance": 5,
+        "median_signed_commands": 5.0,
+        "mean_absolute_commands": 5.333333333333333,
+        "median_signed_ms": 166.66666666666666,
+        "mean_absolute_ms": 177.77777777777777
+      },
+      "open": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.125,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 104.16666666666667
+      }
+    },
+    "hold": 0.9819763828464885,
+    "premature_release": {
+      "episodes": 3,
+      "reviewed_episodes": 8
+    },
+    "anticipation": {
+      "count": 0,
+      "total": 8,
+      "inside_r8_count": 0,
+      "inside_r8_total": 6
+    }
+  },
+  "stack_L24": {
+    "windows": 565,
+    "motion_mae": {
+      "commands": 927,
+      "joint_mae_rad": [
+        0.02116925494610749,
+        0.03578439806392085,
+        0.028382844507629946,
+        0.00829971580341169,
+        0.0284811579697678,
+        0.005141074135256559
+      ],
+      "joint_rmse_rad": [
+        0.028243842547025052,
+        0.046305709202018326,
+        0.03656591759320151,
+        0.012058171108383916,
+        0.037169095492080695,
+        0.010853756059552955
+      ],
+      "mean_joint_mae_rad": 0.021209740904349055,
+      "mean_joint_rmse_rad": 0.028532748667043747
+    },
+    "prefix_r8_mae": {
+      "commands": 4490,
+      "joint_mae_rad": [
+        0.019506020600262422,
+        0.03544737881325384,
+        0.03397459953956986,
+        0.007034028635125914,
+        0.038303622335946405,
+        0.01223342143671218
+      ],
+      "joint_rmse_rad": [
+        0.02674975993311829,
+        0.048774211023349986,
+        0.04492252776956415,
+        0.009301615990222147,
+        0.051722890285817995,
+        0.0241536775481885
+      ],
+      "mean_joint_mae_rad": 0.024416511893478435,
+      "mean_joint_rmse_rad": 0.034270780425043515
+    },
+    "latency_ms": {
+      "p50": 84.279,
+      "p95": 97.70419999999999
+    },
+    "rpc_ms": {
+      "p50": 88.170549,
+      "p95": 102.17421979999996
+    },
+    "starting_states": {
+      "start_bounds": 4,
+      "accepted": 4
+    },
+    "starting_plans": {
+      "start_bounds": 4,
+      "accepted": 4
+    },
+    "controller": {
+      "start_bounds": 80,
+      "optimizer": 80,
+      "accepted": 240,
+      "start_velocity": 144,
+      "duration": 1
+    },
+    "both_grip_events": {
+      "reviewed": 8,
+      "detected_in_both_executed_plans": 2
+    },
+    "approved_plan_grip_crossing": {
+      "close": {
+        "reviewed": 8,
+        "full_horizon_window": 8,
+        "reached": 4
+      },
+      "open": {
+        "reviewed": 8,
+        "full_horizon_window": 8,
+        "reached": 3
+      }
+    },
+    "projected_motion_directions": {
+      "rejected": 287,
+      "aligned": 86,
+      "opposite": 20
+    },
+    "grip_timing": {
+      "close": {
+        "reviewed": 8,
+        "matched": 2,
+        "missed_in_tolerance": 6,
+        "median_signed_commands": 4.5,
+        "mean_absolute_commands": 4.5,
+        "median_signed_ms": 150.0,
+        "mean_absolute_ms": 150.0
+      },
+      "open": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 2.5,
+        "mean_absolute_commands": 2.375,
+        "median_signed_ms": 83.33333333333333,
+        "mean_absolute_ms": 79.16666666666667
+      }
+    },
+    "hold": 0.9732753262896209,
+    "premature_release": {
+      "episodes": 2,
+      "reviewed_episodes": 8
+    },
+    "anticipation": {
+      "count": 0,
+      "total": 8,
+      "inside_r8_count": 0,
+      "inside_r8_total": 6
+    }
+  },
+  "stack_candidates": {
+    "L8": {
+      "candidate": "L8-right7",
+      "task": "stack_cans",
+      "contract": "stack_candidate_7d_v1",
+      "schema_version": 3,
+      "proprio_dim": 7,
+      "model_schema": "cobot_magic_right7_v3",
+      "timing": "projected",
+      "tree_weights_sha256": "462a05a621e6f86fbb77d7d6cf34aee3ab9626ec1c3875faa97bf8980b89089e",
+      "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+      "source_head_sha256": "cd2adff78bff9dced84dccdb24c77115043e7285fd9fc50ff6611681decf1e53",
+      "depth": 8,
+      "candidate_sha256": "a79ff648920f8c9c3be624c1cd5199cab1d3251d9afe37189a8108d1070aa733"
+    },
+    "L16": {
+      "candidate": "L16-right7",
+      "task": "stack_cans",
+      "contract": "stack_candidate_7d_v1",
+      "schema_version": 3,
+      "proprio_dim": 7,
+      "model_schema": "cobot_magic_right7_v3",
+      "timing": "projected",
+      "tree_weights_sha256": "462a05a621e6f86fbb77d7d6cf34aee3ab9626ec1c3875faa97bf8980b89089e",
+      "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+      "source_head_sha256": "cd2adff78bff9dced84dccdb24c77115043e7285fd9fc50ff6611681decf1e53",
+      "depth": 16,
+      "candidate_sha256": "f3fcd270ea6e294c7c26c09ea6bca421c0a00548fe724d6b997366084e53b237"
+    }
+  },
+  "stack_sequential": {
+    "candidate": "L8-right7",
+    "checkpoint": "a79ff648920f8c9c3be624c1cd5199cab1d3251d9afe37189a8108d1070aa733",
+    "dev_episodes": 8,
+    "start_bounds_rejections": 4,
+    "complete_episodes_after_start_check": 4,
+    "accepted_prefixes": 284,
+    "commands_published": 0
+  },
+  "green_Tree": {
+    "cluster": "aicenter3",
+    "physical_gpu_index": 1,
+    "gpu": "NVIDIA H100 80GB HBM3",
+    "queue_started_utc": "2027-01-01T19:22:33Z",
+    "smoke_updates": {
+      "final_only": 1,
+      "heads": 1,
+      "joint": 1
+    }
+  }
+}

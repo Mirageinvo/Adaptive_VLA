@@ -1,0 +1,1099 @@
+{
+  "purpose": "process cold start, real loopback gRPC, synthetic RGB fixture and policy, no ROS or actuators",
+  "environment": {
+    "platform": "Linux-6.6.114.1-microsoft-standard-WSL2-x86_64-with-glibc2.39",
+    "python": "3.10.19",
+    "numpy": "1.26.4",
+    "scipy": "1.15.3",
+    "grpcio": "1.73.1"
+  },
+  "scenario": {
+    "schema_version": 3,
+    "proprio_dim": 7,
+    "cycles_per_process": 2,
+    "sensor_age_at_fixture_ms": 40,
+    "model_service_delay_ms": 58,
+    "deadline_ms": 500,
+    "payload_bytes": 1843200
+  },
+  "source": {
+    "head": "9b8cf64a2248d73d4e5ceb830edf53a8ed6db42d",
+    "robot_sha256": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e"
+  },
+  "stats": {
+    "processes": 20,
+    "normal_exit": 20,
+    "complete_with_both_valid": 20,
+    "first_prefix_valid": 20,
+    "first_prefix_duration_rejected": 0,
+    "warmup_event_before_frames": 20,
+    "distinct_client_pids": 20,
+    "first_prefix_validation_and_logging_ms": {
+      "p50": 12.757,
+      "p95": 25.085,
+      "max": 28.146
+    },
+    "first_prefix_margin_ms": {
+      "p50": 83.245,
+      "p95": 91.978,
+      "max": 110.428
+    },
+    "first_rpc_ms": {
+      "p50": 74.393,
+      "p95": 84.062,
+      "max": 91.884
+    },
+    "whole_process_ms": {
+      "p50": 636.569,
+      "p95": 699.392,
+      "max": 887.903
+    },
+    "warmup_ms": {
+      "p50": 83.797,
+      "p95": 103.076,
+      "max": 163.898
+    }
+  },
+  "runs": [
+    {
+      "run": 1,
+      "returncode": 0,
+      "process_ms": 647.073,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 95.009,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 147.553,
+          "rpc_ms": 83.65,
+          "validation_and_logging_ms": 9.959,
+          "margin_ms": 75.752,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 118.356,
+          "rpc_ms": 69.377,
+          "validation_and_logging_ms": 14.18,
+          "margin_ms": 100.104,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317066
+    },
+    {
+      "run": 2,
+      "returncode": 0,
+      "process_ms": 657.635,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 99.875,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 135.098,
+          "rpc_ms": 72.784,
+          "validation_and_logging_ms": 13.122,
+          "margin_ms": 85.019,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 148.148,
+          "rpc_ms": 68.636,
+          "validation_and_logging_ms": 13.266,
+          "margin_ms": 71.879,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317082
+    },
+    {
+      "run": 3,
+      "returncode": 0,
+      "process_ms": 575.939,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 83.571,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 133.414,
+          "rpc_ms": 71.477,
+          "validation_and_logging_ms": 9.402,
+          "margin_ms": 90.452,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 143.984,
+          "rpc_ms": 70.256,
+          "validation_and_logging_ms": 16.268,
+          "margin_ms": 72.994,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317097
+    },
+    {
+      "run": 4,
+      "returncode": 0,
+      "process_ms": 623.646,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 80.565,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 139.834,
+          "rpc_ms": 76.987,
+          "validation_and_logging_ms": 20.401,
+          "margin_ms": 72.998,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 120.92,
+          "rpc_ms": 67.772,
+          "validation_and_logging_ms": 9.128,
+          "margin_ms": 103.213,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317118
+    },
+    {
+      "run": 5,
+      "returncode": 0,
+      "process_ms": 580.496,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 91.235,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 132.285,
+          "rpc_ms": 70.295,
+          "validation_and_logging_ms": 12.392,
+          "margin_ms": 88.571,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 147.632,
+          "rpc_ms": 69.784,
+          "validation_and_logging_ms": 8.133,
+          "margin_ms": 77.46,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317133
+    },
+    {
+      "run": 6,
+      "returncode": 0,
+      "process_ms": 608.931,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 77.085,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 133.364,
+          "rpc_ms": 71.643,
+          "validation_and_logging_ms": 10.263,
+          "margin_ms": 89.582,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 150.289,
+          "rpc_ms": 73.344,
+          "validation_and_logging_ms": 11.03,
+          "margin_ms": 71.987,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317148
+    },
+    {
+      "run": 7,
+      "returncode": 0,
+      "process_ms": 600.959,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 79.002,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 137.434,
+          "rpc_ms": 74.601,
+          "validation_and_logging_ms": 7.443,
+          "margin_ms": 88.375,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 140.697,
+          "rpc_ms": 68.075,
+          "validation_and_logging_ms": 19.293,
+          "margin_ms": 73.274,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317163
+    },
+    {
+      "run": 8,
+      "returncode": 0,
+      "process_ms": 630.32,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 84.022,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 135.249,
+          "rpc_ms": 72.652,
+          "validation_and_logging_ms": 15.118,
+          "margin_ms": 82.892,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 116.449,
+          "rpc_ms": 72.254,
+          "validation_and_logging_ms": 13.967,
+          "margin_ms": 102.834,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317178
+    },
+    {
+      "run": 9,
+      "returncode": 0,
+      "process_ms": 621.176,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 74.282,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 136.469,
+          "rpc_ms": 74.312,
+          "validation_and_logging_ms": 18.983,
+          "margin_ms": 77.8,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 120.845,
+          "rpc_ms": 71.784,
+          "validation_and_logging_ms": 8.321,
+          "margin_ms": 104.14,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317199
+    },
+    {
+      "run": 10,
+      "returncode": 0,
+      "process_ms": 689.47,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 93.307,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 142.486,
+          "rpc_ms": 79.978,
+          "validation_and_logging_ms": 18.896,
+          "margin_ms": 71.836,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 128.039,
+          "rpc_ms": 72.509,
+          "validation_and_logging_ms": 7.976,
+          "margin_ms": 97.238,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317214
+    },
+    {
+      "run": 11,
+      "returncode": 0,
+      "process_ms": 654.437,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 88.135,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 142.528,
+          "rpc_ms": 78.35,
+          "validation_and_logging_ms": 18.874,
+          "margin_ms": 71.575,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 124.63,
+          "rpc_ms": 76.502,
+          "validation_and_logging_ms": 7.325,
+          "margin_ms": 101.348,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317230
+    },
+    {
+      "run": 12,
+      "returncode": 0,
+      "process_ms": 683.69,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 87.276,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 138.564,
+          "rpc_ms": 75.136,
+          "validation_and_logging_ms": 28.146,
+          "margin_ms": 66.536,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 132.051,
+          "rpc_ms": 71.743,
+          "validation_and_logging_ms": 8.24,
+          "margin_ms": 93.014,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317247
+    },
+    {
+      "run": 13,
+      "returncode": 0,
+      "process_ms": 673.091,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 84.302,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 133.763,
+          "rpc_ms": 71.852,
+          "validation_and_logging_ms": 11.327,
+          "margin_ms": 88.202,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 147.219,
+          "rpc_ms": 72.721,
+          "validation_and_logging_ms": 13.608,
+          "margin_ms": 72.582,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317262
+    },
+    {
+      "run": 14,
+      "returncode": 0,
+      "process_ms": 591.363,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 87.076,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 140.221,
+          "rpc_ms": 77.368,
+          "validation_and_logging_ms": 24.924,
+          "margin_ms": 68.087,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 126.399,
+          "rpc_ms": 69.357,
+          "validation_and_logging_ms": 7.428,
+          "margin_ms": 99.453,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317283
+    },
+    {
+      "run": 15,
+      "returncode": 0,
+      "process_ms": 644.255,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 81.717,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 135.416,
+          "rpc_ms": 73.396,
+          "validation_and_logging_ms": 13.96,
+          "margin_ms": 83.598,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 153.831,
+          "rpc_ms": 72.69,
+          "validation_and_logging_ms": 6.257,
+          "margin_ms": 73.195,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317298
+    },
+    {
+      "run": 16,
+      "returncode": 0,
+      "process_ms": 644.283,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 79.413,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 135.551,
+          "rpc_ms": 72.714,
+          "validation_and_logging_ms": 17.695,
+          "margin_ms": 80.014,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 162.215,
+          "rpc_ms": 77.188,
+          "validation_and_logging_ms": 8.175,
+          "margin_ms": 62.868,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317313
+    },
+    {
+      "run": 17,
+      "returncode": 0,
+      "process_ms": 642.817,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 82.569,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 5,
+          "bytes": 219020
+        },
+        "cam_right_wrist": {
+          "count": 5,
+          "bytes": 223245
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 137.479,
+          "rpc_ms": 74.475,
+          "validation_and_logging_ms": 4.822,
+          "margin_ms": 91.007,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 136.531,
+          "rpc_ms": 66.171,
+          "validation_and_logging_ms": 4.061,
+          "margin_ms": 92.716,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317328
+    },
+    {
+      "run": 18,
+      "returncode": 0,
+      "process_ms": 525.747,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 80.794,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 5,
+          "bytes": 219020
+        },
+        "cam_right_wrist": {
+          "count": 5,
+          "bytes": 223245
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 139.198,
+          "rpc_ms": 76.86,
+          "validation_and_logging_ms": 3.333,
+          "margin_ms": 90.775,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 133.089,
+          "rpc_ms": 64.415,
+          "validation_and_logging_ms": 6.017,
+          "margin_ms": 94.177,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317345
+    },
+    {
+      "run": 19,
+      "returncode": 0,
+      "process_ms": 611.371,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 83.073,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 5,
+          "bytes": 219020
+        },
+        "cam_right_wrist": {
+          "count": 5,
+          "bytes": 223245
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 115.133,
+          "rpc_ms": 72.31,
+          "validation_and_logging_ms": 7.767,
+          "margin_ms": 110.428,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 125.18,
+          "rpc_ms": 70.538,
+          "validation_and_logging_ms": 11.862,
+          "margin_ms": 96.257,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317360
+    },
+    {
+      "run": 20,
+      "returncode": 0,
+      "process_ms": 887.903,
+      "valid": true,
+      "right_only_and_v3": true,
+      "warmup_ms": 163.898,
+      "warmup_event_before_frames": true,
+      "frames": {
+        "cam_high": {
+          "count": 6,
+          "bytes": 262824
+        },
+        "cam_right_wrist": {
+          "count": 6,
+          "bytes": 267894
+        }
+      },
+      "observations": [
+        {
+          "id": 0,
+          "age_after_rpc_ms": 157.654,
+          "rpc_ms": 91.884,
+          "validation_and_logging_ms": 9.41,
+          "margin_ms": 66.154,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        },
+        {
+          "id": 1,
+          "age_after_rpc_ms": 135.755,
+          "rpc_ms": 84.026,
+          "validation_and_logging_ms": 8.496,
+          "margin_ms": 89.023,
+          "prefix_valid": true,
+          "rejection": null,
+          "commands_published": 0
+        }
+      ],
+      "no_commands_published": true,
+      "stop_reason": "completed",
+      "code": {
+        "interlock.py": "73f9eef0d60072a43aee0f4fe3c09aa4ec51bf1c7e17a0edc964774d2ba343aa",
+        "piper_control.py": "bba6ac6ff0d9fa4bcdb76fc0e6e2263c385299b5fe1b15b578abe3d377e68f8b",
+        "piper_execution_optimizer.py": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+        "piper_robot.py": "847042a1fe081130ae60103bc64a32f8a0ca83fde76737197742338aba57d96e",
+        "stack_policy.py": "e46ecc1e8f68c04b5621fc11a4451d38d460fa611d9f30dc7299146a0ffca476",
+        "stack_trials.py": "71d7a3ed59b40d18f0f2a9ac5b587e6a1edff9ae35b925350294348dc7e8ed9f"
+      },
+      "pid": 1317381
+    }
+  ]
+}
