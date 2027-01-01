@@ -55,13 +55,18 @@ fi
 
 profile=${PIPER_LIMITS:-experiments/real_robot/piper_dry_run_limits.json}
 default_cycles=100
+default_session_seconds=90
+if [[ "$task" == stack_cans && "$mode" == pilot ]]; then
+  default_cycles=480
+  default_session_seconds=210
+fi
 if [[ "$mode" == diagnose ]]; then
   : "${PIPER_LIMITS:?Provide the locally reviewed PiPER profile}"
   default_cycles=12
 fi
 args=(--limits "$profile" --checkpoint "$digest" --timing projected --plan-age-ms 500
       --trial-dir "${TRIAL_ROOT:?Set TRIAL_ROOT}" --cycles "${CYCLES:-$default_cycles}"
-      --session-timeout-s "${SESSION_SECONDS:-90}")
+      --session-timeout-s "${SESSION_SECONDS:-$default_session_seconds}")
 if [[ "$mode" == diagnose ]]; then
   exec bash "$runner" observe "${common[@]}" "${args[@]}" --diagnose \
       --interlock-topic "${PIPER_INTERLOCK:-/piper/operator_interlock}" \
