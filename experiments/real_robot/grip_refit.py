@@ -13,14 +13,20 @@ from .tracking import TrainingCurves
 
 
 class GripHead(nn.Module):
-    def __init__(self):
+    def __init__(self, *, transition=False, direct=False):
         super().__init__()
+        self.direct = direct
         self.register_buffer("center", torch.zeros(1024))
         self.register_buffer("scale", torch.ones(1024))
         self.encoder = nn.Sequential(nn.Linear(1024, 64), nn.GELU(), nn.Dropout(.15))
         self.net = nn.Sequential(nn.Linear(64*2+2, 64), nn.GELU(), nn.Linear(64, 1))
         nn.init.zeros_(self.net[-1].weight)
         nn.init.zeros_(self.net[-1].bias)
+        self.slope = None
+        if transition:
+            self.slope = nn.Linear(64, 1)
+            nn.init.zeros_(self.slope.weight)
+            nn.init.zeros_(self.slope.bias)
 
     def forward(self, x, prior):
         x = self.encoder(((x.detach().float() - self.center) / self.scale).clamp(-6, 6))
@@ -28,16 +34,25 @@ class GripHead(nn.Module):
         time = torch.linspace(-1, 1, 20, device=x.device).expand_as(prior)
         logits = prior.detach().float()
         z = torch.cat((x, context, time[..., None], logits[..., None] / 5), -1)
-        return logits + self.net(z).squeeze(-1)
+        out = self.net(z).squeeze(-1)
+        if not self.direct:
+            out = logits + out
+        if self.slope is not None:
+            # Predict change over time from the current observation only.
+            phase = (torch.arange(20, device=x.device) - 3.5) / 4
+            out = out + self.slope(context[:, 0]) * phase
+        return out
 
 
 def restore(path, digest, parent, depth, device):
     if depth not in DEPTHS or sha256_file(path) != digest:
         raise ValueError("Invalid sidecar checksum or depth")
     package = torch.load(path, map_location="cpu", weights_only=True)
-    if (package["schema"], package["parent"], package["mode"]) != ("stack_grip_v1", parent, "observe"):
+    if package["schema"] not in ("stack_grip_v1", "stack_grip_transition_v1", "stack_grip_direct_v1") or (
+            package["parent"], package["mode"]) != (parent, "observe"):
         raise ValueError("Expected observe-only grip weights for this joint checkpoint")
-    head = GripHead()
+    head = GripHead(transition=package["schema"] != "stack_grip_v1",
+                    direct=package["schema"] == "stack_grip_direct_v1")
     head.load_state_dict(package["heads"][depth], strict=True)
     if any(not torch.isfinite(p).all() for p in head.state_dict().values()) or (head.scale <= 0).any():
         raise ValueError("Invalid gripper weights")
@@ -79,9 +94,10 @@ def load_bank(root):
         yield name, meta, torch.load(path, weights_only=True, map_location="cpu")
 
 
-def targets(row, labels):
+def targets(row, labels, *, timing=False, approach_weight=5):
     # Unknown commands and right padding must have exactly zero weight.
-    times = torch.tensor(row["starts"])[:, None] + torch.arange(20)
+    starts = torch.tensor(row["starts"])[:, None]
+    times = starts + torch.arange(20)
     if len(labels) != row["rows"] or not set(labels) <= {-1, 0, 1}:
         raise ValueError("Invalid intent labels")
     value = torch.tensor(labels + [0]*19)[times]
@@ -89,32 +105,66 @@ def targets(row, labels):
     for e in row["events"]:
         gap = times - e["action_index"]
         weight[(gap >= 0) & (gap < 8)] *= 4
+    if timing:
+        # Emphasize staying open on approach and retaining the object during transport.
+        # Onset supervision comes from plans made before observing the release.
+        last_close = None
+        for e in sorted(row["events"], key=lambda item: item["action_index"]):
+            t = e["action_index"]
+            if e["direction"] == "close":
+                weight[(value == 1) & (times >= t-24) & (times < t)] *= approach_weight
+                last_close = t
+            elif e["direction"] == "open":
+                if last_close is not None:
+                    weight[(value == -1) & (times >= last_close+8) & (times < t-8)] *= 3
+                anticipatory = (starts >= t-8) & (starts < t)
+                weight[anticipatory & (value == 1) & (times >= t) & (times < t+4)] *= 4
+                last_close = None
+            else:
+                raise ValueError("Unknown grip event")
     return (value == 1).float(), weight
 
 
-def dataset(root, device):
+def dataset(root, device, *, timing=False, transition=False):
     labels = json.loads((root / "labels.json").read_text())
     banks = {"train": [], "dev": []}
     for _, meta, row in load_bank(root):
-        y, w = targets(row, labels[meta["episode_hash"]])
+        y, w = targets(row, labels[meta["episode_hash"]],
+                       timing=(timing or transition) and meta["partition"] == "train",
+                       approach_weight=2 if transition else 5)
         banks[meta["partition"]].append((row["x"], row["logits"], y, w))
     if (len(banks["train"]), len(banks["dev"])) != (64, 8):
         raise ValueError("Expected the original training and validation splits")
     return [tuple(torch.cat(t).to(device) for t in zip(*records)) for records in banks.values()]
 
 
+def switch_loss(out, y, w):
+    # Within-plan order of open and closed states, at most one R8 apart.
+    known = w > 0
+    delta = y[:, :, None] - y[:, None, :]
+    pair = torch.triu(torch.ones_like(delta, dtype=torch.bool), diagonal=1).tril(8)
+    valid = pair & (delta != 0) & known[:, :, None] & known[:, None, :]
+    margin = (out[:, :, None] - out[:, None, :]) * delta
+    return (F.softplus(2 - margin) * valid).sum() / valid.sum().clamp_min(1)
+
+
 def objective(head, batch, j, ids):
     x, logits, y, w = batch
     out = head(x[ids, j], logits[ids, j])
     per_command = F.binary_cross_entropy_with_logits(out, y[ids], reduction="none")
-    return (per_command*w[ids]).sum() / w[ids].sum().clamp_min(1)
+    loss = (per_command*w[ids]).sum() / w[ids].sum().clamp_min(1)
+    if head.training and head.slope is not None:
+        loss = loss + .15 * switch_loss(out, y[ids], w[ids])
+    return loss
 
 
 def fit(args):
     meta = json.loads((args.bank / "manifest.json").read_text())
     torch.manual_seed(101)
-    train, dev = dataset(args.bank, args.device)
-    heads = [GripHead().to(args.device) for d in DEPTHS]
+    transition = args.transition or args.direct
+    train, dev = dataset(args.bank, args.device, timing=args.timing, transition=transition)
+    weighting = "transition_v3" if transition else "timing_v2" if args.timing else "onset_v1"
+    heads = [GripHead(transition=transition, direct=args.direct).to(args.device) for d in DEPTHS]
     for i, head in enumerate(heads):
         std, center = torch.std_mean(train[0][:, i].float(), dim=(0, 1))
         head.center.copy_(center)
@@ -144,11 +194,14 @@ def fit(args):
                 curves.log(epoch, metrics)
                 history.append(dict(epoch=epoch, **metrics))
                 print(history[-1], flush=True)
-                if score < best:
+                if score < best and (epoch or not args.direct):
                     best, best_epoch = score, epoch
                     states = {d: {k: v.cpu().clone() for k, v in h.state_dict().items()} for d, h in zip(DEPTHS, heads)}
-    package = dict(schema="stack_grip_v1", mode="observe", parent=meta["parent"],
-                   labels=meta["labels"], split=meta["split"], epoch=epoch)
+    schema = "stack_grip_transition_v1" if args.transition else "stack_grip_v1"
+    if args.direct:
+        schema = "stack_grip_direct_v1"
+    package = dict(schema=schema, mode="observe", parent=meta["parent"],
+                   labels=meta["labels"], split=meta["split"], epoch=epoch, weighting=weighting)
     torch.save(dict(package, heads={d: h.cpu().state_dict() for d, h in zip(DEPTHS, heads)}),
                args.out / "last.pt")
     path = args.out / "best.pt"
@@ -163,6 +216,7 @@ def fit(args):
                    cache=sha256_file(args.bank / "manifest.json"), edits=meta["edits"], source=sha256_file(Path(__file__)),
                    best=digest, last=sha256_file(args.out / "last.pt"), epoch=best_epoch, history=history,
                    train_windows=len(train[0]), dev_windows=len(dev[0]), reload_verified=True,
+                   train_weighting=weighting, dev_weighting="onset_v1", schema=schema,
                    parameters_per_depth=sum(p.numel() for p in heads[0].parameters())))
 
 
@@ -172,4 +226,8 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--wandb", type=Path)
     parser.add_argument("--device", default="cuda:0")
+    variants = parser.add_mutually_exclusive_group()
+    variants.add_argument("--timing", action="store_true", help="Reweight train only for approach, hold and release timing")
+    variants.add_argument("--transition", action="store_true", help="Predict a slope and rank within-plan transitions")
+    variants.add_argument("--direct", action="store_true", help="Transition head with the prior as input only")
     fit(parser.parse_args())

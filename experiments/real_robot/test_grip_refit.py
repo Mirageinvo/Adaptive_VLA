@@ -7,7 +7,7 @@ import unittest
 import torch
 
 from .data import sha256_file
-from .grip_refit import GripHead, install_observer, restore, targets
+from .grip_refit import GripHead, install_observer, restore, switch_loss, targets
 from .grip_refit_cache import patch_train
 from .piper_robot import check_policy_info
 from .protocol import MODEL_CAMERAS
@@ -48,6 +48,23 @@ class GripRefitTests(unittest.TestCase):
         self.assertEqual(w[0].tolist(), [1, 1, 4, 0, 4]+[0]*15)
         self.assertEqual(y.sum(), 2)
 
+    def test_timing_penalty_only_on_known_approach_and_hold(self):
+        row = dict(rows=65, starts=[0, 20, 40, 60], events=[
+            dict(direction="close", action_index=26), dict(direction="open", action_index=60)])
+        labels = [1]*25 + [0] + [-1]*34 + [1]*5
+        labels[42] = 0
+        y, w = targets(row, labels, timing=True)
+        self.assertTrue(torch.equal(y, targets(row, labels)[0]))
+        self.assertEqual(w.flatten().tolist(), [1]*2 + [5]*23 + [0] + [4]*8 +
+                         [3]*8 + [0] + [3]*9 + [1]*8 + [4]*5 + [0]*15)
+
+    def test_release_emphasizes_predictions_before_observed_onset(self):
+        row = dict(rows=35, starts=[11, 12, 19, 20], events=[dict(direction="open", action_index=20)])
+        labels = [-1]*20 + [1, 0] + [1]*13
+        _, w = targets(row, labels, timing=True)
+        self.assertEqual([w[i, 20-t:25-t].tolist() for i, t in enumerate(row["starts"])],
+                         [[4, 0, 4, 4, 4], [16, 0, 16, 16, 4], [16, 0, 16, 16, 4], [4, 0, 4, 4, 4]])
+
     def test_sidecar_checks_and_unchanged_arm(self):
         class Readout(torch.nn.Module):
             def __init__(self):
@@ -78,6 +95,54 @@ class GripRefitTests(unittest.TestCase):
             after = tree.readout8(*inputs)
             self.assertTrue(torch.equal(before["arm"], after["arm"]))
             torch.testing.assert_close(before["grip_logit"]+2, after["grip_logit"])
+
+    def test_transition_loss_masks_and_orders_both_directions(self):
+        y = torch.tensor([[1., 0., 0.], [0., 0., 1.]])
+        w = torch.tensor([[1., 0., 1.], [1., 0., 1.]])
+        logits = (4*y-2).requires_grad_()
+        loss = switch_loss(logits, y, w)
+        self.assertLess(loss, switch_loss(-logits, y, w))
+        loss.backward()
+        self.assertTrue(torch.all(logits.grad[:, 1] == 0))
+        self.assertTrue(torch.all(logits.grad[y == 1] < 0))
+        self.assertEqual(switch_loss(logits, y, w*0).item(), 0.)
+        y = torch.eye(1, 10)
+        w = torch.zeros_like(y)
+        w[:, [0, 9]] = 1
+        self.assertEqual(switch_loss(y, y, w).item(), 0.)
+        w[:, 8] = 1
+        self.assertGreater(switch_loss(y, y, w).item(), 0.)
+
+    def test_transition_head_is_isolated_and_round_trips(self):
+        x = torch.randn(2, 20, 1024, requires_grad=True)
+        prior = torch.randn(2, 20, requires_grad=True)
+        head = GripHead(transition=True).eval()
+        self.assertTrue(torch.equal(head(x, prior), prior))
+        with torch.no_grad():
+            head.slope.bias.fill_(1)
+        result = head(x, prior)
+        (result[:, 7] - result[:, 0]).sum().backward()
+        self.assertIsNone(x.grad)
+        self.assertIsNone(prior.grad)
+        self.assertGreater(head.slope.bias.grad.item(), 0)
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "model.pt"
+            torch.save(dict(parent="p", mode="observe", schema="stack_grip_transition_v1",
+                            heads={8: head.state_dict()}), path)
+            restored = restore(path, sha256_file(path), "p", 8, "cpu")
+            torch.testing.assert_close(restored(x, prior), result)
+
+    def test_direct_head_does_not_add_frozen_logit_on_reload(self):
+        head = GripHead(transition=True, direct=True).eval()
+        x, prior = torch.randn(2, 20, 1024), torch.full((2, 20), -12.)
+        with torch.no_grad():
+            head.net[-1].bias.fill_(2)
+        with TemporaryDirectory() as temp:
+            path = Path(temp) / "direct.pt"
+            torch.save(dict(parent="p", mode="observe", schema="stack_grip_direct_v1",
+                            heads={8: head.state_dict()}), path)
+            restored = restore(path, sha256_file(path), "p", 8, "cpu")
+            torch.testing.assert_close(restored(x, prior), torch.full_like(prior, 2.))
 
     def test_observer_cannot_be_used_by_execute(self):
         info = SimpleNamespace(schema_version=2, stage="joint_observe", depth=8, task="stack_cans", policy="tree",

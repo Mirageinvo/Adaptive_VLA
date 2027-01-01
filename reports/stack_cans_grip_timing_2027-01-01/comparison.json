@@ -1,0 +1,522 @@
+{
+  "v1": {
+    "8": {
+      "close": {
+        "reviewed": 8,
+        "matched": 2,
+        "missed_in_tolerance": 6,
+        "median_signed_commands": -4.5,
+        "mean_absolute_commands": 4.5,
+        "median_signed_ms": -150.0,
+        "mean_absolute_ms": 150.0
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 3.0,
+        "mean_absolute_commands": 2.5,
+        "median_signed_ms": 100.0,
+        "mean_absolute_ms": 83.33333333333333
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -19
+        ],
+        "episode_10.hdf5": [
+          -20,
+          -9
+        ],
+        "episode_3.hdf5": [
+          -25,
+          -17
+        ],
+        "episode_75.hdf5": [
+          -13
+        ],
+        "episode_52.hdf5": [
+          -14
+        ]
+      },
+      "hold_correct": 1537,
+      "hold_total": 1609,
+      "premature_open_episodes": 1,
+      "premature_open_count": 5,
+      "accepted_width": {
+        "open": 4,
+        "close": 8
+      },
+      "release_anticipated": 1
+    },
+    "16": {
+      "close": {
+        "reviewed": 8,
+        "matched": 2,
+        "missed_in_tolerance": 6,
+        "median_signed_commands": -4.0,
+        "mean_absolute_commands": 4.0,
+        "median_signed_ms": -133.33333333333334,
+        "mean_absolute_ms": 133.33333333333334
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.625,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 120.83333333333333
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -23
+        ],
+        "episode_10.hdf5": [
+          -25
+        ],
+        "episode_70.hdf5": [
+          -12
+        ],
+        "episode_3.hdf5": [
+          -25,
+          -17
+        ],
+        "episode_75.hdf5": [
+          -16
+        ],
+        "episode_52.hdf5": [
+          -18
+        ]
+      },
+      "hold_correct": 1585,
+      "hold_total": 1609,
+      "premature_open_episodes": 2,
+      "premature_open_count": 4,
+      "accepted_width": {
+        "open": 2,
+        "close": 7
+      },
+      "release_anticipated": 0
+    },
+    "24": {
+      "close": {
+        "reviewed": 8,
+        "matched": 2,
+        "missed_in_tolerance": 6,
+        "median_signed_commands": -3.5,
+        "mean_absolute_commands": 3.5,
+        "median_signed_ms": -116.66666666666667,
+        "mean_absolute_ms": 116.66666666666667
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.125,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 104.16666666666667
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -19
+        ],
+        "episode_10.hdf5": [
+          -25
+        ],
+        "episode_70.hdf5": [
+          -12
+        ],
+        "episode_3.hdf5": [
+          -24,
+          -17
+        ],
+        "episode_75.hdf5": [
+          -16
+        ],
+        "episode_52.hdf5": [
+          -15
+        ]
+      },
+      "hold_correct": 1576,
+      "hold_total": 1609,
+      "premature_open_episodes": 2,
+      "premature_open_count": 6,
+      "accepted_width": {
+        "open": 2,
+        "close": 8
+      },
+      "release_anticipated": 1
+    }
+  },
+  "v2": {
+    "8": {
+      "close": {
+        "reviewed": 8,
+        "matched": 6,
+        "missed_in_tolerance": 2,
+        "median_signed_commands": -2.5,
+        "mean_absolute_commands": 4.333333333333333,
+        "median_signed_ms": -83.33333333333333,
+        "mean_absolute_ms": 144.44444444444443
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 7,
+        "missed_in_tolerance": 1,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 2.7142857142857144,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 90.47619047619047
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -14
+        ],
+        "episode_3.hdf5": [
+          -9
+        ],
+        "episode_8.hdf5": [
+          -31,
+          -15
+        ]
+      },
+      "hold_correct": 1467,
+      "hold_total": 1609,
+      "premature_open_episodes": 5,
+      "premature_open_count": 5,
+      "accepted_width": {
+        "open": 4,
+        "close": 1
+      },
+      "release_anticipated": 1
+    },
+    "16": {
+      "close": {
+        "reviewed": 8,
+        "matched": 4,
+        "missed_in_tolerance": 4,
+        "median_signed_commands": 0.5,
+        "mean_absolute_commands": 2.5,
+        "median_signed_ms": 16.666666666666668,
+        "mean_absolute_ms": 83.33333333333333
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 3.5,
+        "mean_absolute_commands": 2.625,
+        "median_signed_ms": 116.66666666666667,
+        "mean_absolute_ms": 87.5
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -15
+        ],
+        "episode_3.hdf5": [
+          -9
+        ]
+      },
+      "hold_correct": 1562,
+      "hold_total": 1609,
+      "premature_open_episodes": 3,
+      "premature_open_count": 6,
+      "accepted_width": {
+        "open": 3,
+        "close": 1
+      },
+      "release_anticipated": 1
+    },
+    "24": {
+      "close": {
+        "reviewed": 8,
+        "matched": 5,
+        "missed_in_tolerance": 3,
+        "median_signed_commands": -1.0,
+        "mean_absolute_commands": 3.2,
+        "median_signed_ms": -33.333333333333336,
+        "mean_absolute_ms": 106.66666666666667
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.125,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 104.16666666666667
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -15
+        ],
+        "episode_3.hdf5": [
+          -9
+        ]
+      },
+      "hold_correct": 1570,
+      "hold_total": 1609,
+      "premature_open_episodes": 3,
+      "premature_open_count": 6,
+      "accepted_width": {
+        "open": 2,
+        "close": 1
+      },
+      "release_anticipated": 1
+    }
+  },
+  "v3": {
+    "8": {
+      "close": {
+        "reviewed": 8,
+        "matched": 7,
+        "missed_in_tolerance": 1,
+        "median_signed_commands": 3.0,
+        "mean_absolute_commands": 3.5714285714285716,
+        "median_signed_ms": 100.0,
+        "mean_absolute_ms": 119.04761904761905
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 7,
+        "missed_in_tolerance": 1,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.0,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 100.0
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -14
+        ],
+        "episode_3.hdf5": [
+          -9
+        ],
+        "episode_8.hdf5": [
+          -32,
+          -23,
+          -16,
+          -9
+        ]
+      },
+      "hold_correct": 1493,
+      "hold_total": 1609,
+      "premature_open_episodes": 5,
+      "premature_open_count": 7,
+      "accepted_width": {
+        "open": 4,
+        "close": 2
+      },
+      "release_anticipated": 1
+    },
+    "16": {
+      "close": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 1.5,
+        "mean_absolute_commands": 3.625,
+        "median_signed_ms": 50.0,
+        "mean_absolute_ms": 120.83333333333333
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 7,
+        "missed_in_tolerance": 1,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.4285714285714284,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 114.28571428571428
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -15
+        ],
+        "episode_3.hdf5": [
+          -10
+        ],
+        "episode_75.hdf5": [
+          -11
+        ],
+        "episode_8.hdf5": [
+          -32,
+          -25
+        ]
+      },
+      "hold_correct": 1568,
+      "hold_total": 1609,
+      "premature_open_episodes": 4,
+      "premature_open_count": 6,
+      "accepted_width": {
+        "open": 3,
+        "close": 4
+      },
+      "release_anticipated": 1
+    },
+    "24": {
+      "close": {
+        "reviewed": 8,
+        "matched": 6,
+        "missed_in_tolerance": 2,
+        "median_signed_commands": 0.5,
+        "mean_absolute_commands": 3.6666666666666665,
+        "median_signed_ms": 16.666666666666668,
+        "mean_absolute_ms": 122.22222222222221
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.25,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 108.33333333333333
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -15
+        ],
+        "episode_3.hdf5": [
+          -10
+        ],
+        "episode_8.hdf5": [
+          -33,
+          -25,
+          -17
+        ]
+      },
+      "hold_correct": 1578,
+      "hold_total": 1609,
+      "premature_open_episodes": 3,
+      "premature_open_count": 6,
+      "accepted_width": {
+        "open": 2,
+        "close": 6
+      },
+      "release_anticipated": 1
+    }
+  },
+  "v4": {
+    "8": {
+      "close": {
+        "reviewed": 8,
+        "matched": 6,
+        "missed_in_tolerance": 2,
+        "median_signed_commands": -1.5,
+        "mean_absolute_commands": 3.1666666666666665,
+        "median_signed_ms": -50.0,
+        "mean_absolute_ms": 105.55555555555556
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 3.0,
+        "mean_absolute_commands": 2.75,
+        "median_signed_ms": 100.0,
+        "mean_absolute_ms": 91.66666666666667
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -14
+        ],
+        "episode_3.hdf5": [
+          -12
+        ],
+        "episode_8.hdf5": [
+          -32,
+          -15
+        ]
+      },
+      "hold_correct": 1538,
+      "hold_total": 1609,
+      "premature_open_episodes": 4,
+      "premature_open_count": 12,
+      "accepted_width": {
+        "open": 3,
+        "close": 4
+      },
+      "release_anticipated": 1
+    },
+    "16": {
+      "close": {
+        "reviewed": 8,
+        "matched": 7,
+        "missed_in_tolerance": 1,
+        "median_signed_commands": 0.0,
+        "mean_absolute_commands": 3.857142857142857,
+        "median_signed_ms": 0.0,
+        "mean_absolute_ms": 128.57142857142858
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.75,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 125.0
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -17
+        ],
+        "episode_3.hdf5": [
+          -13
+        ],
+        "episode_8.hdf5": [
+          -33,
+          -25,
+          -17
+        ]
+      },
+      "hold_correct": 1597,
+      "hold_total": 1609,
+      "premature_open_episodes": 3,
+      "premature_open_count": 4,
+      "accepted_width": {
+        "open": 2,
+        "close": 7
+      },
+      "release_anticipated": 1
+    },
+    "24": {
+      "close": {
+        "reviewed": 8,
+        "matched": 7,
+        "missed_in_tolerance": 1,
+        "median_signed_commands": 3.0,
+        "mean_absolute_commands": 3.7142857142857144,
+        "median_signed_ms": 100.0,
+        "mean_absolute_ms": 123.80952380952381
+      },
+      "release": {
+        "reviewed": 8,
+        "matched": 8,
+        "missed_in_tolerance": 0,
+        "median_signed_commands": 4.0,
+        "mean_absolute_commands": 3.25,
+        "median_signed_ms": 133.33333333333334,
+        "mean_absolute_ms": 108.33333333333333
+      },
+      "early_close": {
+        "episode_60.hdf5": [
+          -16
+        ],
+        "episode_3.hdf5": [
+          -14
+        ]
+      },
+      "hold_correct": 1574,
+      "hold_total": 1609,
+      "premature_open_episodes": 4,
+      "premature_open_count": 9,
+      "accepted_width": {
+        "open": 2,
+        "close": 7
+      },
+      "release_anticipated": 1
+    }
+  }
+}
