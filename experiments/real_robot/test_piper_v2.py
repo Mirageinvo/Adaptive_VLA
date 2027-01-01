@@ -15,8 +15,8 @@ from unittest.mock import patch
 import numpy as np
 
 from .observe import Observation, Plan
-from .piper_control import Controller, Limits, TICK_NS, requested_waypoints, retimed_targets, verify_prefix
-from .piper_robot import (CAMERA_TOPICS, COMMAND_TOPIC, JOINT_TOPICS, Inputs, ROS_JOINTS,
+from .piper_control import Controller, Limits, TICK_NS, requested_waypoints, retimed_targets, verify_prefix, warm_projector
+from .piper_robot import (AwaitingFrame, CAMERA_TOPICS, COMMAND_TOPIC, JOINT_TOPICS, Inputs, ROS_JOINTS,
                           command_output, decode_image, decode_joints, driver_contract, run_session)
 from .piper_trajectory import MotionRejected, monotone_coefficients, polynomial_peaks, retime_variable
 from .protocol import IMAGE_SHAPE, MODEL_CAMERAS
@@ -58,12 +58,12 @@ class PiperV2Tests(unittest.TestCase):
         self.limits = Limits.from_mapping(PROFILE)
         self.obs = observation(self.clock)
 
-    def controller(self, *, publish=None, io=None, mode="width_m", wait=None):
+    def controller(self, *, publish=None, io=None, mode="width_m", wait=None, timing="raw"):
         return Controller(limits=self.limits, session_id="session", checkpoint_id="checkpoint", grip_mode=mode,
                           task=TASK, max_plan_age_ns=500_000_000, max_tick_lateness_ns=10_000_000,
                           prepare_publish=(lambda row: lambda: publish(row)) if publish is not None else None,
                           io=io or (lambda: (RIGHT, np.zeros(6))),
-                          clock=self.clock.read, wait=wait or self.clock.wait)
+                          clock=self.clock.read, wait=wait or self.clock.wait, timing=timing)
 
     def test_prefix_right_only_and_separate_grip_contracts(self):
         commands = []
@@ -91,8 +91,8 @@ class PiperV2Tests(unittest.TestCase):
             commands.append(target.copy())
             position[:] = target
 
-        controller = self.controller(publish=publish, io=lambda: (position, np.zeros(6)), mode="open_probability")
-        controller.timing = "projected"
+        controller = self.controller(publish=publish, io=lambda: (position, np.zeros(6)), mode="open_probability",
+                                     timing="projected")
         plan = plan_for(self.obs, "open_probability")
         plan.joints_rad[:, 0] += .06
         prefix = controller.run(self.obs, plan)
@@ -516,6 +516,83 @@ class PiperV2Tests(unittest.TestCase):
         inputs.report_interlock(SimpleNamespace(data=True))
         with self.assertRaisesRegex(ValueError, "interlock"):
             inputs.arm()
+
+    def test_replan_uses_post_dispatch_capture_and_measured_position(self):
+        inputs = Inputs(self.clock.read, max_age_ns=150_000_000, max_skew_ns=80_000_000,
+                        future_ns=20_000_000, clock=self.clock.read)
+        pixels = np.zeros(IMAGE_SHAPE, np.uint8)
+        commands = []
+        streams = (*MODEL_CAMERAS, "fl", "fr")
+
+        def feedback(stamp, position=RIGHT, keys=streams):
+            seconds, nanoseconds = divmod(stamp, 1_000_000_000)
+            msg = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=seconds, nanosec=nanoseconds)))
+            for key in keys:
+                value = pixels if key in MODEL_CAMERAS else (position, np.zeros(6))
+                inputs.record(key, msg, lambda _: value)
+            inputs.status = (self.clock.now, True)
+            inputs.report_interlock(SimpleNamespace(data=True))
+
+        def wait(seconds):
+            self.clock.wait(seconds)
+            feedback(self.clock.now - 2, commands[-1] if commands else RIGHT)
+
+        feedback(self.clock.now)
+        inputs.arm()
+        first = inputs.snapshot("session", 1, TASK, ())
+        controller = self.controller(publish=lambda q: commands.append(q.copy()),
+                                     io=lambda: inputs.current(execute=True), timing="projected", wait=wait)
+        controller.commit = inputs.commit
+        first_plan = plan_for(first)
+        first_plan.joints_rad[:, 0] += .06
+        result = controller.run(first, first_plan)
+        sent_ros, _ = inputs.last_dispatch
+        self.clock.now += 10_000_000
+        # All messages can have a newer stamp than the first RPC and still
+        # describe the scene before the final command was sent.
+        feedback(sent_ros - 1, commands[-2])
+        with self.assertRaisesRegex(AwaitingFrame, "after the last dispatched command"):
+            inputs.snapshot("session", 2, TASK, first.source_stamps_ns)
+        feedback(self.clock.now, result[-1], keys=streams[:-1])
+        with self.assertRaises(AwaitingFrame):
+            inputs.snapshot("session", 2, TASK, first.source_stamps_ns)
+        feedback(self.clock.now, result[-1])
+        second = inputs.snapshot("session", 2, TASK, first.source_stamps_ns)
+        self.assertGreater(min(second.source_stamps_ns), sent_ros)
+        np.testing.assert_allclose(second.state[7:], result[-1], atol=1e-7)
+        second_plan = replace(first_plan, observation_id=2, plan_id=2)
+        second_prefix = controller.run(second, second_plan)
+        self.assertEqual(len(commands), 16)
+        self.assertGreater(second_prefix[-1, 0], result[-1, 0])
+
+    def test_projector_warmup_uses_r8_without_robot_io(self):
+        with patch("experiments.real_robot.piper_control.load_projector") as load:
+            warm_projector(self.limits)
+            project = load.return_value
+            goal, state, velocity, limits = project.call_args.args
+            self.assertIs(limits, self.limits)
+            self.assertEqual(goal.shape, (8, 7))
+            self.assertTrue(np.all(state > self.limits.lower) and np.all(state < self.limits.upper))
+            np.testing.assert_array_equal(velocity, np.zeros(6))
+            self.assertEqual(project.call_args.kwargs, dict(end_at_rest=True))
+
+    def test_server_warmup_uses_a_disposable_observation(self):
+        from .piper_rpc import warm_candidate
+
+        class Predictor:
+            digest = "checkpoint"
+            grip_mode = "width_m"
+            bar_config = {"state_center": np.tile(RIGHT, 2).tolist()}
+
+            def __call__(self, obs):
+                self.sample = obs
+                return plan_for(obs)
+
+        policy = Predictor()
+        self.assertGreaterEqual(warm_candidate(policy, TASK), 0.)
+        self.assertEqual(policy.sample.session_id, "server-warmup")
+        self.assertEqual(policy.sample.images.shape, (2, *IMAGE_SHAPE))
+        np.testing.assert_array_equal(policy.sample.state, np.tile(RIGHT, 2).astype(np.float32))
 
     def test_loopback_rpc_round_trip(self):
         try:

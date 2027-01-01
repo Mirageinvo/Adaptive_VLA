@@ -1,0 +1,352 @@
+{
+    "candidate": "L8-v1",
+    "checkpoint": "3c13ece410b78cb61ffa5c8f3af717ec45a619d85ed8473c62e00f8ea474bef8",
+    "split_sha256": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+    "limits_sha256": "43c15cf4535506bd9895f06c71f6d6171e4635448fc5492f669c72abd4e6a71f",
+    "controller_sha256": "d095f71c785f9424e0ab26191f06824a9031e7223965d1f5f19cfe85f8e3a52c",
+    "optimizer_sha256": "3c2a717cc0d42678b3c4cf62b77bac670b522d736446b5e038706ba286cbdf58",
+    "replay_sha256": "5b7f93601633a75b2980a0e84809c137f11f0ff94e969afd029a58473a554616",
+    "simulated_frame_age_ms": 40.0,
+    "deadline_ms": 500.0,
+    "recorded_images": true,
+    "simulated_right_feedback": true,
+    "commands_published": 0,
+    "rpc_warmup": {
+        "rpc_ms": 773.813846,
+        "inference_ms": 753.236
+    },
+    "episodes": {
+        "episode_66.hdf5": {
+            "sha256": "042cd6ba507261ea54a376f1b5994d1d2fdfc190738e6f1b29a41ed5d01b3e79",
+            "sequential": {
+                "checked": 1,
+                "consecutive_prefixes": 0,
+                "accepted_commands_before_abort": 0,
+                "results": {
+                    "start_bounds": 1
+                },
+                "first_rejection": {
+                    "frame": 0,
+                    "result": "start_bounds",
+                    "detail": "Measured start row 1 gripper=-0.000300 outside [0.000000, 0.100000]"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    91.578454,
+                    91.578454
+                ]
+            },
+            "recorded_feedback": {
+                "checked": 69,
+                "consecutive_prefixes": 0,
+                "accepted_commands_before_abort": 0,
+                "results": {
+                    "start_bounds": 26,
+                    "optimizer": 8,
+                    "accepted": 25,
+                    "start_velocity": 10
+                },
+                "first_rejection": {
+                    "frame": 0,
+                    "result": "start_bounds",
+                    "detail": "Measured start row 1 gripper=-0.000300 outside [0.000000, 0.100000]"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    65.139573,
+                    104.81052379999998
+                ]
+            }
+        },
+        "episode_60.hdf5": {
+            "sha256": "eff80c81bc66a032be896d9389e63053d65ce43d78849efe782e9ac6b3b684f5",
+            "sequential": {
+                "checked": 78,
+                "consecutive_prefixes": 78,
+                "accepted_commands_before_abort": 624,
+                "results": {
+                    "accepted": 78
+                },
+                "first_rejection": null,
+                "max_joint_difference_rad": 1.6352102577285832,
+                "max_gripper_difference_m": 0.09960000216960907,
+                "rpc_ms_p50_p95": [
+                    66.5914075,
+                    105.75825689999998
+                ]
+            },
+            "recorded_feedback": {
+                "checked": 78,
+                "consecutive_prefixes": 3,
+                "accepted_commands_before_abort": 24,
+                "results": {
+                    "accepted": 44,
+                    "start_velocity": 24,
+                    "optimizer": 10
+                },
+                "first_rejection": {
+                    "frame": 24,
+                    "result": "start_velocity",
+                    "detail": "Measured start is above the joint velocity limit"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    65.3458035,
+                    96.17632464999998
+                ]
+            }
+        },
+        "episode_10.hdf5": {
+            "sha256": "e538f6a48e5980d414563ade172ff55ef659a5c3089c2e9704c8f7318f154864",
+            "sequential": {
+                "checked": 1,
+                "consecutive_prefixes": 0,
+                "accepted_commands_before_abort": 0,
+                "results": {
+                    "start_bounds": 1
+                },
+                "first_rejection": {
+                    "frame": 0,
+                    "result": "start_bounds",
+                    "detail": "Measured start row 1 gripper=-0.000400 outside [0.000000, 0.100000]"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    59.614293,
+                    59.614293
+                ]
+            },
+            "recorded_feedback": {
+                "checked": 62,
+                "consecutive_prefixes": 0,
+                "accepted_commands_before_abort": 0,
+                "results": {
+                    "start_bounds": 16,
+                    "accepted": 25,
+                    "optimizer": 6,
+                    "start_velocity": 15
+                },
+                "first_rejection": {
+                    "frame": 0,
+                    "result": "start_bounds",
+                    "detail": "Measured start row 1 gripper=-0.000400 outside [0.000000, 0.100000]"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    62.935413,
+                    96.71025865
+                ]
+            }
+        },
+        "episode_70.hdf5": {
+            "sha256": "576da7b322f7c4ecf1897f4e97929ff61697d53b49caaaa10bd13ab69f634d0d",
+            "sequential": {
+                "checked": 1,
+                "consecutive_prefixes": 0,
+                "accepted_commands_before_abort": 0,
+                "results": {
+                    "start_bounds": 1
+                },
+                "first_rejection": {
+                    "frame": 0,
+                    "result": "start_bounds",
+                    "detail": "Measured start row 1 gripper=-0.000400 outside [0.000000, 0.100000]"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    74.728324,
+                    74.728324
+                ]
+            },
+            "recorded_feedback": {
+                "checked": 70,
+                "consecutive_prefixes": 0,
+                "accepted_commands_before_abort": 0,
+                "results": {
+                    "start_bounds": 22,
+                    "accepted": 26,
+                    "start_velocity": 15,
+                    "optimizer": 7
+                },
+                "first_rejection": {
+                    "frame": 0,
+                    "result": "start_bounds",
+                    "detail": "Measured start row 1 gripper=-0.000400 outside [0.000000, 0.100000]"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    64.5206695,
+                    99.73590869999998
+                ]
+            }
+        },
+        "episode_3.hdf5": {
+            "sha256": "ab7f431002ae20abf23851c96ce65ae4f658f357a0c6b5d2eadc47f6d30a7e0e",
+            "sequential": {
+                "checked": 66,
+                "consecutive_prefixes": 66,
+                "accepted_commands_before_abort": 528,
+                "results": {
+                    "accepted": 66
+                },
+                "first_rejection": null,
+                "max_joint_difference_rad": 1.6157931233812475,
+                "max_gripper_difference_m": 0.09950000047683716,
+                "rpc_ms_p50_p95": [
+                    63.442057500000004,
+                    91.09854125
+                ]
+            },
+            "recorded_feedback": {
+                "checked": 66,
+                "consecutive_prefixes": 4,
+                "accepted_commands_before_abort": 32,
+                "results": {
+                    "accepted": 25,
+                    "optimizer": 18,
+                    "start_velocity": 23
+                },
+                "first_rejection": {
+                    "frame": 32,
+                    "result": "optimizer",
+                    "detail": "The joint solver did not find a checked trajectory"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    68.04117149999999,
+                    92.03627125
+                ]
+            }
+        },
+        "episode_75.hdf5": {
+            "sha256": "d3b94ce552d0b6394d855b5dfdda85ff9a397193738644f27709f81f00d1245e",
+            "sequential": {
+                "checked": 79,
+                "consecutive_prefixes": 79,
+                "accepted_commands_before_abort": 632,
+                "results": {
+                    "accepted": 79
+                },
+                "first_rejection": null,
+                "max_joint_difference_rad": 1.5117805653782246,
+                "max_gripper_difference_m": 0.09160000216960906,
+                "rpc_ms_p50_p95": [
+                    65.13404,
+                    88.39000789999999
+                ]
+            },
+            "recorded_feedback": {
+                "checked": 79,
+                "consecutive_prefixes": 3,
+                "accepted_commands_before_abort": 24,
+                "results": {
+                    "accepted": 43,
+                    "optimizer": 12,
+                    "start_velocity": 24
+                },
+                "first_rejection": {
+                    "frame": 24,
+                    "result": "optimizer",
+                    "detail": "The joint solver did not find a checked trajectory"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    64.269081,
+                    90.9170173
+                ]
+            }
+        },
+        "episode_52.hdf5": {
+            "sha256": "78b763ea21cd58128424d91d9c11f1dddbee12d57ef986523b2fa3171aca2e80",
+            "sequential": {
+                "checked": 61,
+                "consecutive_prefixes": 61,
+                "accepted_commands_before_abort": 488,
+                "results": {
+                    "accepted": 61
+                },
+                "first_rejection": null,
+                "max_joint_difference_rad": 1.6404282046861787,
+                "max_gripper_difference_m": 0.09139999747276306,
+                "rpc_ms_p50_p95": [
+                    63.25811,
+                    95.650763
+                ]
+            },
+            "recorded_feedback": {
+                "checked": 61,
+                "consecutive_prefixes": 4,
+                "accepted_commands_before_abort": 32,
+                "results": {
+                    "accepted": 32,
+                    "start_velocity": 24,
+                    "optimizer": 5
+                },
+                "first_rejection": {
+                    "frame": 32,
+                    "result": "start_velocity",
+                    "detail": "Measured start is above the joint velocity limit"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    65.414413,
+                    90.216916
+                ]
+            }
+        },
+        "episode_8.hdf5": {
+            "sha256": "171845e73a073bb124b01fdad9c58b25bb657a238b1532f4bbe335dea718b3c5",
+            "sequential": {
+                "checked": 1,
+                "consecutive_prefixes": 0,
+                "accepted_commands_before_abort": 0,
+                "results": {
+                    "start_bounds": 1
+                },
+                "first_rejection": {
+                    "frame": 0,
+                    "result": "start_bounds",
+                    "detail": "Measured start row 1 gripper=-0.000300 outside [0.000000, 0.100000]"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    96.161698,
+                    96.161698
+                ]
+            },
+            "recorded_feedback": {
+                "checked": 60,
+                "consecutive_prefixes": 0,
+                "accepted_commands_before_abort": 0,
+                "results": {
+                    "start_bounds": 16,
+                    "accepted": 21,
+                    "optimizer": 14,
+                    "start_velocity": 9
+                },
+                "first_rejection": {
+                    "frame": 0,
+                    "result": "start_bounds",
+                    "detail": "Measured start row 1 gripper=-0.000300 outside [0.000000, 0.100000]"
+                },
+                "max_joint_difference_rad": 0.0,
+                "max_gripper_difference_m": 0.0,
+                "rpc_ms_p50_p95": [
+                    64.55379350000001,
+                    90.51127754999999
+                ]
+            }
+        }
+    }
+}

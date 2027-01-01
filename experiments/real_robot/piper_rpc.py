@@ -138,6 +138,18 @@ class PolicyClient:
         self.channel.close()
 
 
+def warm_candidate(predictor, task):
+    """Initialize the loaded candidate on a disposable observation before serving RPC."""
+    started = monotonic_ns()
+    obs = Observation("server-warmup", 0, task, started, MODEL_CAMERAS,
+                      np.zeros((len(MODEL_CAMERAS), *IMAGE_SHAPE), dtype=np.uint8),
+                      np.asarray(predictor.bar_config["state_center"], dtype=np.float32), (started,) * 4)
+    validate_observation(obs)
+    plan = predictor(obs)
+    validate_plan(obs, plan, predictor.digest, predictor.grip_mode)
+    return (monotonic_ns() - started) / 1e6
+
+
 def main():
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("--port", type=int, default=50072)
@@ -186,17 +198,22 @@ def main():
     if args.observe_grip_head:
         from .grip_refit import install_observer
         install_observer(predictor, args.observe_grip_head, args.grip_sha256)
-    server = grpc.server(ThreadPoolExecutor(max_workers=2), options=OPTIONS, maximum_concurrent_rpcs=2)
-    rpc.add_PolicyServicer_to_server(PolicyService(predictor, task=args.task, policy=args.policy,
-                                                  stage=args.stage, depth=args.depth, token=token), server)
-    if not server.add_insecure_port(f"127.0.0.1:{args.port}"):
-        raise RuntimeError("Cannot bind loopback policy port")
-    server.start()
-    print(f"V2 policy {args.policy} {predictor.digest} ready on 127.0.0.1:{args.port}", flush=True)
-    try:
-        server.wait_for_termination()
-    finally:
-        server.stop(0)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        if args.candidate:
+            elapsed_ms = workers.submit(warm_candidate, predictor, args.task).result()
+            print(json.dumps(dict(event="candidate_warmed", warmup_ms=elapsed_ms,
+                                  checkpoint=predictor.digest)), flush=True)
+        server = grpc.server(workers, options=OPTIONS, maximum_concurrent_rpcs=2)
+        rpc.add_PolicyServicer_to_server(PolicyService(predictor, task=args.task, policy=args.policy,
+                                                      stage=args.stage, depth=args.depth, token=token), server)
+        if not server.add_insecure_port(f"127.0.0.1:{args.port}"):
+            raise RuntimeError("Cannot bind loopback policy port")
+        server.start()
+        print(f"V2 policy {args.policy} {predictor.digest} ready on 127.0.0.1:{args.port}", flush=True)
+        try:
+            server.wait_for_termination()
+        finally:
+            server.stop(0).wait()
 
 
 if __name__ == "__main__":

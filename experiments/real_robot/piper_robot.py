@@ -13,7 +13,7 @@ from uuid import uuid4
 import numpy as np
 
 from .observe import Observation
-from .piper_control import Controller, Limits, checked_velocity
+from .piper_control import Controller, Limits, checked_velocity, warm_projector
 from .piper_trajectory import MotionRejected
 from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, MODEL_CAMERAS, SCHEMA_VERSION, TASKS
 
@@ -70,6 +70,7 @@ class Inputs:
         self.lock = threading.Lock()
         self.samples = {}
         self.status = self.interlock = None
+        self.last_dispatch = None
         self.armed = self.tripped = False
 
     def record(self, key, message, decode):
@@ -110,7 +111,7 @@ class Inputs:
         if self.armed and previous is not None and self.clock() - previous[0] > self.max_age_ns:
             self.tripped = True
 
-    def _fresh(self, keys):
+    def _fresh(self, keys, *, after_dispatch=False):
         wall, local = self.ros_clock(), self.clock()
         samples = [self.samples.get(key) for key in keys]
         if any(value is None for value in samples):
@@ -119,6 +120,10 @@ class Inputs:
         if (any(not -self.future_ns <= wall - time <= self.max_age_ns for time in stamps)
                 or any(not 0 <= local - time <= self.max_age_ns for time in arrivals)):
             raise ValueError("Stale or future camera or joint feedback")
+        if after_dispatch and self.last_dispatch is not None:
+            ros_ns, local_ns = self.last_dispatch
+            if min(stamps) <= ros_ns or min(arrivals) <= local_ns:
+                raise AwaitingFrame("Waiting for captures after the last dispatched command")
         if max(stamps) - min(stamps) > self.max_skew_ns:
             raise ValueError("Camera and joint timestamps exceed the synchronization limit")
         oldest = min(min(arrivals), local - max(0, wall - min(stamps)))
@@ -128,7 +133,7 @@ class Inputs:
         with self.lock:
             if self.armed:
                 self._check_interlock()
-            stamps, oldest, (head, wrist, left, right) = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
+            stamps, oldest, (head, wrist, left, right) = self._fresh((*MODEL_CAMERAS, "fl", "fr"), after_dispatch=True)
             if previous_stamps and any(a <= b for a, b in zip(stamps, previous_stamps, strict=True)):
                 raise AwaitingFrame("Waiting for a new frame from every stream")
         return Observation(session, observation_id, task, oldest, MODEL_CAMERAS, np.stack((head, wrist)),
@@ -162,6 +167,7 @@ class Inputs:
             if speed_limit is not None and np.any(np.abs(checked_velocity(velocity)) > speed_limit):
                 raise MotionRejected("feedback_velocity", "Joint speed exceeded its limit before dispatch")
             send(position)
+            self.last_dispatch = (self.ros_clock(), self.clock())
 
 
 def install_inputs(node, inputs, image_type, joint_type, qos, trial=None):
@@ -283,13 +289,14 @@ def run_session(args, limits, trial=None):
     from .piper_rpc import PolicyClient, read_token
 
     client = PolicyClient(args.port, read_token(args.token_file))
+    diagnose = getattr(args, "diagnose", False)
     halted = threading.Event()
     finish_requested = threading.Event()
 
     def record(event, **fields):
         if trial is not None:
             trial.event(event, **fields)
-            if not args.execute and event in ("waiting", "dry_run_rejected", "dry_run_validated"):
+            if not args.execute and event in ("waiting", "dry_run_rejected", "dry_run_validated", "diagnostics"):
                 console = {k: v for k, v in fields.items() if k != "targets"}
                 print(json.dumps(dict(event=event, **console), allow_nan=False), flush=True)
         else:
@@ -311,7 +318,7 @@ def run_session(args, limits, trial=None):
                             max_age_ns=args.sensor_age_ms * 1_000_000, max_skew_ns=args.skew_ms * 1_000_000,
                             future_ns=20_000_000)
             install_inputs(node, inputs, Image, JointState, qos_profile_sensor_data, trial)
-            if args.execute:
+            if args.execute or diagnose:
                 from piper_msgs.msg import PiperStatusMsg
                 from std_msgs.msg import Bool
 
@@ -332,7 +339,7 @@ def run_session(args, limits, trial=None):
 
             def io():
                 check_alive()
-                position, velocity = inputs.current(execute=args.execute)
+                position, velocity = inputs.current(execute=args.execute or diagnose)
                 if trial is not None:
                     trial.event("feedback", position=position.tolist(),
                                 velocity=None if velocity is None else velocity.tolist())
@@ -368,7 +375,7 @@ def run_session(args, limits, trial=None):
                     check_alive()
                     try:
                         obs = inputs.snapshot(session, observation_id, args.task, previous)
-                        if args.execute and controller is None:
+                        if (args.execute or diagnose) and controller is None:
                             inputs.arm()
                         break
                     except ValueError as exc:
@@ -381,6 +388,19 @@ def run_session(args, limits, trial=None):
                 if finish_requested.is_set():
                     break
                 if controller is None:
+                    if diagnose:
+                        driver = driver_contract(node)
+                        command_publishers = node.count_publishers(COMMAND_TOPIC)
+                        interlock = node.get_publishers_info_by_topic(args.interlock_topic)
+                        if (not driver["can_publish_v2"] or command_publishers
+                                or len(interlock) != 1 or interlock[0].topic_type != "std_msgs/msg/Bool"):
+                            raise ValueError(f"Driver, command publisher or interlock contract mismatch: "
+                                             f"{driver['variant']}, {command_publishers} command publishers, "
+                                             f"{len(interlock)} interlock publishers")
+                        position, velocity = io()
+                        record("diagnostics", driver=driver["variant"], interlock_topic=args.interlock_topic,
+                               interlock_node=interlock[0].node_name, right_gripper_mm=position[6] * 1000,
+                               right_joint_velocity_rad_s=checked_velocity(velocity).tolist(), commands_published=0)
                     prepare_publish = recorded_output(command_output(node, args.execute, JointState, limits))
                     controller = Controller(limits=limits, session_id=session, checkpoint_id=info.checkpoint_id,
                                             grip_mode=info.grip_mode, task=args.task,
@@ -402,6 +422,7 @@ def run_session(args, limits, trial=None):
                                       checkpoint=plan.checkpoint_id, depth=info.depth, grip_mode=plan.grip_mode,
                                       inference_ms=inference_ms, rpc_ms=(monotonic_ns() - started) / 1e6,
                                       observation_age_ms=age_ms, stamps_ns=previous,
+                                      last_dispatch_ros_ns=None if inputs.last_dispatch is None else inputs.last_dispatch[0],
                                       current_right=obs.state[7:].tolist(),
                                       state=obs.state.tolist(),
                                       plan_joints=plan.joints_rad.tolist(), plan_grip=grip.tolist(),
@@ -420,6 +441,8 @@ def run_session(args, limits, trial=None):
                                           plan_id=plan.plan_id, reason=exc.reason, detail=str(exc),
                                           timing=args.timing, commands_published=0,
                                           observation_age_ms=age_ms)
+                    if diagnose and observation_id == 0:
+                        raise
                     continue
                 schedule = controller.last_retimed
                 record("prefix_complete" if args.execute else "dry_run_validated",
@@ -497,6 +520,7 @@ def main():
     parser.add_argument("--trial-dir", type=Path)
     parser.add_argument("--trial-mode", choices=("pilot", "scored"))
     parser.add_argument("--setup", type=int)
+    parser.add_argument("--diagnose", action="store_true")
     args = parser.parse_args()
     args.execute = args.mode == "execute"
     if (not 1 <= args.port <= 65535 or min(args.cycles, args.sensor_age_ms, args.skew_ms, args.plan_age_ms) <= 0
@@ -509,8 +533,8 @@ def main():
     if args.execute and (args.policy == "hold" or not args.interlock_topic or not args.interlock_topic.startswith("/")):
         parser.error("Execution requires a trained policy and a local absolute interlock topic")
     profile = json.loads(args.limits.read_text())
-    if args.execute and profile.get("calibration_reviewed") is not True:
-        parser.error("Execution requires the locally reviewed calibration and command limits")
+    if (args.execute or args.diagnose) and profile.get("calibration_reviewed") is not True:
+        parser.error("Execution and its diagnostics require the locally reviewed calibration and command limits")
     if args.candidate and (args.timing != "projected" or args.plan_age_ms > 500 or args.trial_dir is None):
         parser.error("A Stack Cans candidate requires projected R8, a budget no greater than 500 ms and a trial directory")
     if args.execute and args.timing == "projected" and not args.candidate:
@@ -521,8 +545,16 @@ def main():
         parser.error("Pilot and scored are execution modes of the Stack Cans launcher")
     if (args.trial_mode == "scored") != (args.setup is not None) or (args.setup is not None and args.setup <= 0):
         parser.error("Scored trials require the physical setup number shown by status")
+    if args.diagnose and (args.execute or not args.candidate or not args.interlock_topic
+                          or not args.interlock_topic.startswith("/")):
+        parser.error("Diagnostics require candidate observe mode and the installed interlock topic")
     try:
         limits = Limits.from_mapping(profile)
+        warmup_ms = None
+        if args.timing == "projected":
+            start = monotonic_ns()
+            warm_projector(limits)
+            warmup_ms = (monotonic_ns() - start) / 1e6
         if args.candidate:
             from hashlib import sha256
             from .stack_trials import Trial
@@ -545,6 +577,7 @@ def main():
                             tick_lateness_ms=args.tick_lateness_ms, interlock_topic=args.interlock_topic)
             with Trial(args.trial_dir, args.candidate, args.trial_mode or "observe", dict(protocol=protocol),
                        expected_setup=args.setup) as trial:
+                trial.event("projector_ready", warmup_ms=warmup_ms)
                 print(json.dumps(dict(event="trial", path=str(trial.path), pid=os.getpid(), setup=trial.setup)),
                       flush=True)
                 run_session(args, limits, trial)

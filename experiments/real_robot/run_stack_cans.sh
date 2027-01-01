@@ -11,12 +11,12 @@ case "${1:-}" in
     shift
     exec "$piper_python" -m experiments.real_robot.stack_trials "${TRIAL_ROOT:?Set TRIAL_ROOT}" "$@"
     ;;
-  server|observe|pilot|scored)
+  server|observe|diagnose|pilot|scored)
     mode=$1
     model=${2:-}
     ;;
   *)
-    echo "Usage: $0 {server|observe|pilot|scored} MODEL [SETUP], or $0 trials COMMAND" >&2
+    echo "Usage: $0 {server|observe|diagnose|pilot|scored} MODEL [SETUP], or $0 trials COMMAND" >&2
     exit 2
     ;;
 esac
@@ -48,9 +48,18 @@ if [[ "$mode" == server ]]; then
 fi
 
 profile=${PIPER_LIMITS:-experiments/real_robot/piper_dry_run_limits.json}
+default_cycles=100
+if [[ "$mode" == diagnose ]]; then
+  : "${PIPER_LIMITS:?Provide the locally reviewed PiPER profile}"
+  default_cycles=12
+fi
 args=(--limits "$profile" --checkpoint "$digest" --timing projected --plan-age-ms 500
-      --trial-dir "${TRIAL_ROOT:?Set TRIAL_ROOT}" --cycles "${CYCLES:-100}"
+      --trial-dir "${TRIAL_ROOT:?Set TRIAL_ROOT}" --cycles "${CYCLES:-$default_cycles}"
       --session-timeout-s "${SESSION_SECONDS:-90}")
+if [[ "$mode" == diagnose ]]; then
+    exec bash "$runner" observe "${common[@]}" "${args[@]}" --diagnose \
+      --interlock-topic "${PIPER_INTERLOCK:?Set the installed operator interlock topic}"
+fi
 if [[ "$mode" == observe ]]; then
   exec bash "$runner" observe "${common[@]}" "${args[@]}"
 fi

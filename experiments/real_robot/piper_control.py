@@ -158,6 +158,24 @@ def retimed_targets(plan, grip, measured, velocity, limits, max_ticks):
     return result
 
 
+def load_projector():
+    """Load scipy outside the timed plan path and only for projected timing."""
+    from .piper_execution_optimizer import optimized_prefix
+
+    return optimized_prefix
+
+
+def warm_projector(limits):
+    """Exercise the real R8 solver using synthetic state before opening a trial."""
+    project = load_projector()
+    position = (limits.lower + limits.upper) / 2
+    goals = np.repeat(position[None], EXECUTE, axis=0)
+    step = np.minimum((limits.upper[:6] - limits.lower[:6]) / 8,
+                      limits.max_joint_acceleration / FREQUENCY_HZ**2)
+    goals[:, :6] += np.linspace(0., 1., EXECUTE)[:, None] * step
+    project(goals, position, np.zeros(6), limits, end_at_rest=True)
+
+
 class Controller:
     """Local guard. With no publisher it evaluates targets without sending commands."""
 
@@ -176,6 +194,7 @@ class Controller:
         self.continue_after_rejection = continue_after_rejection
         self.commit = (lambda send: send(self.io()[0])) if commit is None else commit
         self.timing, self.last_retimed = timing, None
+        self.project_prefix = load_projector() if timing == "projected" else None
         self.stopped = threading.Event()
         self.wait = self.stopped.wait if wait is None else wait
         self.guard, self.busy = threading.Lock(), threading.Lock()
@@ -232,14 +251,13 @@ class Controller:
             raise ValueError("Right arm moved since its planning observation")
         self.last_plan, self.last_observation = plan.plan_id, observation.observation_id
         if self.timing == "projected":
-            from .piper_execution_optimizer import optimized_prefix
             if self.last_command is not None:
                 self.check_tracking(measured, self.last_command)
             check_plan_bounds(plan, grip, self.limits)
             goals = (tree_gripper_goals(grip[:EXECUTE], measured[6], self.limits)
                      if self.grip_mode == "open_probability" else grip[:EXECUTE])
             desired = np.column_stack((plan.joints_rad[:EXECUTE], goals))
-            prefix = optimized_prefix(desired, measured, checked_velocity(velocity), self.limits, end_at_rest=True)
+            prefix = self.project_prefix(desired, measured, checked_velocity(velocity), self.limits, end_at_rest=True)
         elif self.timing == "retimed":
             remaining = observation.received_ns + self.max_plan_age_ns - self.clock()
             self.last_retimed = retimed_targets(plan, grip, measured, velocity, self.limits, remaining // TICK_NS)

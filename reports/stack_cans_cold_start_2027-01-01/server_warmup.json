@@ -1,0 +1,87 @@
+{
+  "first": {
+    "episode": "episode_66.hdf5",
+    "t": 0,
+    "rpc_ms": 122.782675,
+    "inference_ms": 95.352,
+    "age_ms": 162.782675,
+    "projected": {
+      "result": "start_bounds",
+      "detail": "Measured start row 1 gripper=-0.000300 outside [0.000000, 0.100000]"
+    }
+  },
+  "warmup": {
+    "event": "candidate_warmed",
+    "warmup_ms": 773.190408,
+    "checkpoint": "3c13ece410b78cb61ffa5c8f3af717ec45a619d85ed8473c62e00f8ea474bef8"
+  },
+  "summary": {
+    "mode": "dev_replay",
+    "checkpoint": "3c13ece410b78cb61ffa5c8f3af717ec45a619d85ed8473c62e00f8ea474bef8",
+    "windows": 24,
+    "assumed_frame_age_ms": 40.0,
+    "commands_published": 0,
+    "no_time_for_8": 0,
+    "max_abs_delta_vs_audit": 1.4901161193847656e-07,
+    "rpc_ms_p50_p95": [
+      81.201,
+      114.756
+    ],
+    "inference_ms_p50_p95": [
+      73.584,
+      102.928
+    ],
+    "age_ms_p50_p95": [
+      121.201,
+      154.756
+    ],
+    "raw": {
+      "all": {
+        "velocity": 23,
+        "acceleration": 1
+      },
+      "start": {
+        "velocity": 7,
+        "acceleration": 1
+      },
+      "close": {
+        "velocity": 8
+      },
+      "open": {
+        "velocity": 8
+      }
+    },
+    "retimed": {
+      "all": {
+        "start_bounds": 4,
+        "duration": 20
+      },
+      "start": {
+        "start_bounds": 4,
+        "duration": 4
+      },
+      "close": {
+        "duration": 8
+      },
+      "open": {
+        "duration": 8
+      }
+    },
+    "projected": {
+      "all": {
+        "start_bounds": 4,
+        "accepted": 20
+      },
+      "start": {
+        "start_bounds": 4,
+        "accepted": 4
+      },
+      "close": {
+        "accepted": 8
+      },
+      "open": {
+        "accepted": 8
+      }
+    }
+  }
+}
