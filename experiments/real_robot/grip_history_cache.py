@@ -15,7 +15,7 @@ from .tree import model_inputs
 def masked_sample(sample, neutral):
     # model_inputs builds BOTH the text prompt and numerical projection from this copy.
     state = sample["state"].copy()
-    state[13] = neutral
+    state[6] = neutral
     return dict(sample, state=state)
 
 
@@ -32,7 +32,7 @@ def cache(args):
     policy.model.requires_grad_(False)
     features, hooks = attach_features(policy.model, [8])
     cfg = policy.bar_config
-    neutral = float(cfg["state_center"][13])
+    neutral = float(cfg["state_center"][6])
     args.out.mkdir()
     windows = Windows(args.root, split, "train")
     rng = np.random.default_rng(101)

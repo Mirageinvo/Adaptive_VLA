@@ -1,63 +1,92 @@
-"""Pinned single-exit Stack Cans candidates. Hardware approval is local to the rig."""
+"""Export and load a candidate bound to an exact 7D Tree, grip fit and task."""
 from argparse import ArgumentParser
 from hashlib import sha256
+from io import BytesIO
 import json
 from pathlib import Path
+import re
 
-PARENT = "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd"
-SPLIT = "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67"
-SOURCES = {
-    "L8-v1": (8, "e0136a7a62e230c1883be2972b31fb0531baa1955ddd4abe3f7cbda150bda83c"),
-    "L16-v4": (16, "f4e512d9124eb7c59f8f79ce8b110fb2ff0f77f00140ee38405a98c3911b7f2c"),
-}
-STAGE = "stack_candidate_v1"
-ARTIFACTS = {
-    "L8-v1": "3c13ece410b78cb61ffa5c8f3af717ec45a619d85ed8473c62e00f8ea474bef8",
-    "L16-v4": "227af83041268ba831fffa2bb605f75da8fa107fa8eb52dced103bba425c2ef5",
-}
+from .data import MODEL_CONTRACT, sha256_file
+from .protocol import PROPRIO_DIM, SCHEMA_VERSION, TASKS
 
 
-def descriptor(name):
-    depth, digest = SOURCES[name]
-    return dict(task="stack_cans", candidate=name, contract=STAGE, tree_weights_sha256=PARENT,
-                split_sha256=SPLIT, source_head_sha256=digest, depth=depth, timing="projected")
+STAGE = "stack_candidate_7d_v1"
+SOURCES = {"L8-right7": 8, "L16-right7": 16}
+_DIGEST = re.compile(r"[a-f0-9]{64}")
 
 
-def export(name, fit, out):
-    """Export one pinned head, with its own format and independent identity."""
+def descriptor(name, task, parent, split, grip):
+    return dict(candidate=name, task=task, contract=STAGE, schema_version=SCHEMA_VERSION,
+                proprio_dim=PROPRIO_DIM, model_schema=MODEL_CONTRACT["schema"], timing="projected",
+                tree_weights_sha256=parent, split_sha256=split, source_head_sha256=grip, depth=SOURCES[name])
+
+
+def check_descriptor(provenance, *, task, name, checkpoint):
+    if task not in TASKS or name not in SOURCES or not isinstance(provenance, dict):
+        raise ValueError("Unknown 7D candidate")
+    if not isinstance(checkpoint, str) or not _DIGEST.fullmatch(checkpoint):
+        raise ValueError("Expected a pinned 7D candidate checkpoint hash")
+    keys = ("tree_weights_sha256", "split_sha256", "source_head_sha256")
+    values = [provenance.get(key) for key in keys]
+    if any(not isinstance(v, str) or not _DIGEST.fullmatch(v) for v in values):
+        raise ValueError("Invalid candidate source digest")
+    expected = descriptor(name, task, *values)
+    if (any(provenance.get(k) != v for k, v in expected.items())
+            or provenance.get("candidate_sha256") != checkpoint or provenance.get("observe_only")):
+        raise ValueError("7D candidate metadata mismatch")
+    return expected["depth"]
+
+
+def export(name, fit, tree, out):
     from safetensors.torch import save
     from .grip_refit import restore
-    depth, digest = SOURCES[name]
+    from .policy import check_model_contract
+
     meta = json.loads((fit / "fit.json").read_text())
-    if (meta["best"], meta["parent"], meta["split"], meta["reload_verified"]) != (digest, PARENT, SPLIT, True):
-        raise ValueError("Unexpected source run")
-    head = restore(fit / "best.pt", digest, PARENT, depth, "cpu")
-    payload = save(head.state_dict(), metadata={"contract": json.dumps(descriptor(name), sort_keys=True)})
+    report = json.loads((tree / "joint.json").read_text())
+    check_model_contract(report)
+    lineage = (report["task"], report["split_sha256"], report["weights_sha256"])
+    task, split, parent = lineage
+    if (meta["task"], meta["split"], meta["parent"]) != lineage or not meta["reload_verified"]:
+        raise ValueError("Grip fit does not match the adapted Tree")
+    if (report.get("tree_run_role") != "full_training" or report.get("reload_verified") is not True
+            or report.get("stage") != "joint" or SOURCES[name] not in report.get("depths", [])
+            or sha256_file(tree / "tree_joint.pt") != parent):
+        raise ValueError("Invalid selected Tree or exit for candidate export")
+    head = restore(fit / "best.pt", meta["best"], parent, SOURCES[name], "cpu", task=task, split=split)
+    spec = descriptor(name, task, parent, split, meta["best"])
+    payload = save(head.state_dict(), metadata={"contract": json.dumps(spec, sort_keys=True)})
     with out.open("xb") as stream:
         stream.write(payload)
-    print(json.dumps(dict(descriptor(name), checkpoint=sha256(payload).hexdigest())))
+    identity = dict(spec, candidate_sha256=sha256(payload).hexdigest())
+    print(json.dumps(identity))
 
 
 def install_candidate(policy, name, artifact, checkpoint):
     import torch
-    from safetensors import safe_open
+    from safetensors.torch import load
     from .grip_refit import GripHead
     from .grip_refit_cache import attach_features, pool
+    from .policy import check_model_contract
 
-    expected = descriptor(name)
-    depth = expected["depth"]
-    if (policy.manifest.get("observe_only") or policy.mode != "tree" or policy.depth != depth
-            or policy.manifest.get("stage") != "joint" or policy.digest != PARENT
-            or policy.bar_config["task"] != "stack_cans" or policy.bar_config["split_sha256"] != SPLIT):
-        raise ValueError("Wrong Tree for the Stack Cans candidate")
-    if checkpoint != ARTIFACTS[name] or sha256(artifact.read_bytes()).hexdigest() != checkpoint:
+    check_model_contract(policy.bar_config)
+    payload = artifact.read_bytes()
+    if sha256(payload).hexdigest() != checkpoint:
         raise ValueError("Candidate digest mismatch")
-    direct = name == "L16-v4"
-    head = GripHead(transition=direct, direct=direct)
-    with safe_open(artifact, framework="pt", device="cpu") as store:
-        if json.loads(store.metadata()["contract"]) != expected:
-            raise ValueError("Candidate metadata mismatch")
-        head.load_state_dict({k: store.get_tensor(k) for k in store.keys()}, strict=True)
+    buf = BytesIO(payload)
+    header_size = int.from_bytes(buf.read(8), "little")
+    if not 1 <= header_size <= len(payload) - 8:
+        raise ValueError("Invalid candidate tensor header")
+    spec = json.loads(json.loads(buf.read(header_size))["__metadata__"]["contract"])
+    task = policy.bar_config["task"]
+    depth = check_descriptor(dict(spec, candidate_sha256=checkpoint), task=task, name=name,
+                             checkpoint=checkpoint)
+    if (policy.manifest.get("observe_only") or policy.mode != "tree" or policy.depth != depth
+            or policy.manifest.get("stage") != "joint" or policy.digest != spec["tree_weights_sha256"]
+            or policy.bar_config["split_sha256"] != spec["split_sha256"]):
+        raise ValueError("Wrong Tree for this 7D candidate")
+    head = GripHead()
+    head.load_state_dict(load(payload), strict=True)
     if any(not torch.isfinite(x).all() for x in head.state_dict().values()) or (head.scale <= 0).any():
         raise ValueError("Invalid head parameters")
     head.eval().requires_grad_(False).to(policy.device)
@@ -70,7 +99,7 @@ def install_candidate(policy, name, artifact, checkpoint):
             return dict(output, grip_logit=head(x, output["grip_logit"]))
 
     handles.append(getattr(tree, f"readout{depth}").register_forward_hook(replace_grip))
-    policy.manifest.update(expected, candidate_sha256=checkpoint)
+    policy.manifest.update(spec, candidate_sha256=checkpoint)
     policy.digest = checkpoint
     return handles
 
@@ -79,6 +108,7 @@ if __name__ == "__main__":
     parser = ArgumentParser(description=__doc__)
     parser.add_argument("model", choices=SOURCES)
     parser.add_argument("fit", type=Path)
+    parser.add_argument("tree", type=Path)
     parser.add_argument("out", type=Path)
     args = parser.parse_args()
-    export(args.model, args.fit, args.out)
+    export(args.model, args.fit, args.tree, args.out)

@@ -66,7 +66,7 @@ def audit(root, bank, fit, profile, published):
             or sha256_file(profile) != published["limits_sha256"] or meta["split"] != published["split_sha256"]):
         raise ValueError("Inconsistent parent, split, annotations, fit or profile")
     limits = Limits.from_mapping(json.loads(profile.read_text()))
-    heads = [restore(fit / "best.pt", train["best"], meta["parent"], d, "cpu") for d in DEPTHS]
+    heads = [restore(fit / "best.pt", train["best"], meta["parent"], d, "cpu", task=meta["task"], split=meta["split"]) for d in DEPTHS]
     names = ("original", "refit")
     storage = {(d, arm): dict(metrics=Metrics(), replay={}, open={}, close={}, changes={})
                for d in DEPTHS for arm in names}

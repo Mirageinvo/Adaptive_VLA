@@ -24,9 +24,9 @@ class TrialTests(unittest.TestCase):
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         self.image = np.zeros(IMAGE_SHAPE, dtype=np.uint8)
-        initialize(self.root, ["L8-v1", "L16-v4"], n=2)
+        initialize(self.root, ["L8-right7", "L16-right7"], n=2)
 
-    def session(self, model="L8-v1", mode="scored", meta=None):
+    def session(self, model="L8-right7", mode="scored", meta=None):
         return Trial(self.root, model, mode, meta or PROTOCOL)
 
     def add_frames(self, trial):
@@ -40,8 +40,8 @@ class TrialTests(unittest.TestCase):
         for mode in ("pilot", "observe"):
             with self.session(mode=mode) as trial:
                 self.assertIsNone(trial.setup)
-        self.assertEqual(report(self.root)["scores"]["L8-v1"]["started"], 0)
-        with self.assertRaises(ValueError), self.session("L16-v4"):
+        self.assertEqual(report(self.root)["scores"]["L8-right7"]["started"], 0)
+        with self.assertRaises(ValueError), self.session("L16-right7"):
             self.fail()
         with self.session() as trial:
             setup_one = trial.setup
@@ -52,7 +52,7 @@ class TrialTests(unittest.TestCase):
                 finish(self.root, "timeout")
             with self.assertRaises(RuntimeError), self.session(mode="pilot"):
                 self.fail()
-        pending = report(self.root)["scores"]["L8-v1"]
+        pending = report(self.root)["scores"]["L8-right7"]
         self.assertTrue(pending["preliminary"])
         self.assertEqual(pending["started"], 1)
         self.assertEqual(pending["outcomes"], {"pending": 1})
@@ -62,12 +62,12 @@ class TrialTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 finish(self.root, "success", confirmation={**CONFIRMED, field: 2.9 if field == "stable_seconds" else False})
         finish(self.root, "success", confirmation=CONFIRMED)
-        with self.session("L16-v4") as second:
+        with self.session("L16-right7") as second:
             self.assertEqual(second.setup, setup_one)
         finish(self.root, "intervention")
-        with self.assertRaisesRegex(ValueError, "configuration"), self.session("L16-v4", meta={"different": 1}):
+        with self.assertRaisesRegex(ValueError, "configuration"), self.session("L16-right7", meta={"different": 1}):
             self.fail()
-        with self.session("L16-v4") as third:
+        with self.session("L16-right7") as third:
             self.assertNotEqual(third.setup, setup_one)
             third.fail("safety", "interlock")
         with self.assertRaises(TimeoutError), self.session() as fourth:
@@ -76,10 +76,10 @@ class TrialTests(unittest.TestCase):
         result = report(self.root, export=True)
         self.assertEqual([r["result"] for r in result["trials"]], ["success", "intervention", "safety", "timeout"])
         self.assertIsNone(result["next"])
-        self.assertAlmostEqual(result["scores"]["L8-v1"]["sr"], .5)
-        self.assertAlmostEqual(result["scores"]["L8-v1"]["wilson95"][0], .09453, places=4)
-        self.assertEqual(result["scores"]["L16-v4"]["sr"], 0)
-        self.assertFalse(result["scores"]["L16-v4"]["preliminary"])
+        self.assertAlmostEqual(result["scores"]["L8-right7"]["sr"], .5)
+        self.assertAlmostEqual(result["scores"]["L8-right7"]["wilson95"][0], .09453, places=4)
+        self.assertEqual(result["scores"]["L16-right7"]["sr"], 0)
+        self.assertFalse(result["scores"]["L16-right7"]["preliminary"])
 
     def test_no_success_if_no_video_or_crash(self):
         with self.session() as trial:
@@ -90,15 +90,15 @@ class TrialTests(unittest.TestCase):
         with self.assertRaises(FileNotFoundError):
             finish(self.root, "success", confirmation=CONFIRMED)
         finish(self.root, "system")
-        self.assertEqual(report(self.root)["scores"]["L8-v1"]["outcomes"], {"system": 1})
+        self.assertEqual(report(self.root)["scores"]["L8-right7"]["outcomes"], {"system": 1})
 
     def test_requires_expected_setup_and_published_commands(self):
         next_setup = report(self.root)["next"]["setup"]
         with self.assertRaisesRegex(ValueError, "Physical setup"), \
-                Trial(self.root, "L8-v1", "scored", PROTOCOL, expected_setup=next_setup + 1):
+                Trial(self.root, "L8-right7", "scored", PROTOCOL, expected_setup=next_setup + 1):
             self.fail()
-        self.assertEqual(report(self.root)["scores"]["L8-v1"]["started"], 0)
-        with Trial(self.root, "L8-v1", "scored", PROTOCOL, expected_setup=next_setup) as trial:
+        self.assertEqual(report(self.root)["scores"]["L8-right7"]["started"], 0)
+        with Trial(self.root, "L8-right7", "scored", PROTOCOL, expected_setup=next_setup) as trial:
             self.add_frames(trial)
             trial.event("settled", seconds=3.1)
         with self.assertRaisesRegex(ValueError, "cannot be scored"):
@@ -111,7 +111,7 @@ class TrialTests(unittest.TestCase):
                 trial.writer.join(3)
                 trial.check()
         self.assertIn("disk full", (trial.path / "stop.json").read_text())
-        self.assertEqual(report(self.root)["scores"]["L8-v1"]["outcomes"], {"system": 1})
+        self.assertEqual(report(self.root)["scores"]["L8-right7"]["outcomes"], {"system": 1})
         with self.assertRaises(ValueError):
             finish(self.root, "success", confirmation=CONFIRMED)
 

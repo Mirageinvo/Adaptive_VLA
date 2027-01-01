@@ -243,7 +243,7 @@ class Controller:
         position, velocity = self.io()
         try:
             measured = checked_measurement(position, self.limits)
-            original = checked_measurement(observation.state[7:], self.limits)
+            original = checked_measurement(observation.state, self.limits)
             checked_velocity(velocity)
         except MotionRejected as exc:
             raise ValueError(str(exc)) from exc

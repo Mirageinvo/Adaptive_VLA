@@ -1,4 +1,4 @@
-"""Loopback V2 policy RPC. The service only predicts and never sees robot devices."""
+"""Loopback V3 policy RPC. The service only predicts and never sees robot devices."""
 
 from argparse import ArgumentParser
 from concurrent.futures import ThreadPoolExecutor
@@ -11,11 +11,12 @@ from time import monotonic_ns
 
 import grpc
 import numpy as np
-import piper_v2_pb2 as pb
-import piper_v2_pb2_grpc as rpc
+import piper_v3_pb2 as pb
+import piper_v3_pb2_grpc as rpc
 
 from .observe import Observation, Plan, validate_observation, validate_plan
-from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, MODEL_CAMERAS, SCHEMA_VERSION, TASKS
+from .protocol import (EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, MODEL_CAMERAS,
+                       PROPRIO_DIM, SCHEMA_VERSION, TASKS)
 
 
 OPTIONS = (("grpc.max_receive_message_length", 3 * 1024 * 1024),
@@ -25,31 +26,31 @@ OPTIONS = (("grpc.max_receive_message_length", 3 * 1024 * 1024),
 def read_token(path):
     token = path.read_text(encoding="ascii").strip()
     if not re.fullmatch(r"[A-Za-z0-9_-]{32,128}", token):
-        raise ValueError("Use a separate V2 token of 32–128 URL-safe characters")
+        raise ValueError("Use a dedicated PiPER token of 32–128 URL-safe characters")
     return token
 
 
 def encode_observation(obs):
     validate_observation(obs)
-    if len(obs.source_stamps_ns) != 4 or min(obs.source_stamps_ns) <= 0:
-        raise ValueError("V2 requires two camera and two joint source stamps")
+    if len(obs.source_stamps_ns) != len(MODEL_CAMERAS) + 1 or min(obs.source_stamps_ns) <= 0:
+        raise ValueError("PiPER V3 requires timestamps from both cameras and the right joint state")
     height, width, _ = IMAGE_SHAPE
     images = [pb.Image(name=name, height=height, width=width, rgb8=pixels.tobytes(), source_stamp_ns=stamp)
               for name, pixels, stamp in zip(obs.cameras, obs.images, obs.source_stamps_ns[:2], strict=True)]
     return pb.Observation(schema_version=SCHEMA_VERSION, session_id=obs.session_id,
                           observation_id=obs.observation_id, task=obs.task, cameras=images,
-                          state=obs.state.tolist(), joint_stamp_ns=obs.source_stamps_ns[2:])
+                          state=obs.state.tolist(), right_joint_stamp_ns=obs.source_stamps_ns[-1])
 
 
 def decode_observation(msg):
     height, width, _ = IMAGE_SHAPE
     names = tuple(image.name for image in msg.cameras)
-    stamps = tuple(image.source_stamp_ns for image in msg.cameras) + tuple(msg.joint_stamp_ns)
-    if (msg.schema_version != SCHEMA_VERSION or names != MODEL_CAMERAS or len(msg.joint_stamp_ns) != 2
-            or min(stamps) <= 0 or len(msg.state) != 14
+    stamps = tuple(image.source_stamp_ns for image in msg.cameras) + (msg.right_joint_stamp_ns,)
+    if (msg.schema_version != SCHEMA_VERSION or names != MODEL_CAMERAS
+            or min(stamps) <= 0 or len(msg.state) != PROPRIO_DIM
             or any((im.height, im.width, len(im.rgb8)) != (height, width, height * width * 3)
                    for im in msg.cameras)):
-        raise ValueError("Incompatible V2 RGB observation or source stamps")
+        raise ValueError("Incompatible V3 RGB observation, right-arm state or source stamps")
     images = np.stack([np.frombuffer(image.rgb8, dtype=np.uint8).reshape(IMAGE_SHAPE) for image in msg.cameras])
     result = Observation(msg.session_id, msg.observation_id, msg.task, monotonic_ns(), names, images,
                          np.asarray(msg.state, dtype=np.float32), stamps)
@@ -70,7 +71,7 @@ def encode_plan(plan, elapsed_us):
 
 def decode_plan(msg):
     if len(msg.joints_rad) != HORIZON * 6:
-        raise ValueError("Expected 20 × 6 joint targets in the V2 plan")
+        raise ValueError("Expected 20 × 6 joint targets in the V3 plan")
     return Plan(msg.session_id, msg.observation_id, msg.task, msg.checkpoint_id, msg.plan_id,
                 np.asarray(msg.joints_rad).reshape(HORIZON, 6),
                 np.asarray(msg.open_probability) if msg.open_probability else None,
@@ -89,13 +90,13 @@ class PolicyService(rpc.PolicyServicer):
         self.info = pb.Info(schema_version=SCHEMA_VERSION, task=task, policy=policy,
                             checkpoint_id=predictor.digest, stage=stage or "", depth=depth or 0,
                             grip_mode=predictor.grip_mode, horizon=HORIZON, execute=EXECUTE,
-                            frequency_hz=FREQUENCY_HZ, cameras=MODEL_CAMERAS,
+                            frequency_hz=FREQUENCY_HZ, cameras=MODEL_CAMERAS, proprio_dim=PROPRIO_DIM,
                             provenance_json=json.dumps(predictor.manifest, allow_nan=False))
 
     def authorize(self, context):
         provided = dict(context.invocation_metadata()).get("authorization", "")
         if not compare_digest(provided, "Bearer " + self.token):
-            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Invalid V2 token")
+            context.abort(grpc.StatusCode.UNAUTHENTICATED, "Invalid V3 token")
 
     def GetInfo(self, request, context):
         self.authorize(context)
@@ -143,7 +144,8 @@ def warm_candidate(predictor, task):
     started = monotonic_ns()
     obs = Observation("server-warmup", 0, task, started, MODEL_CAMERAS,
                       np.zeros((len(MODEL_CAMERAS), *IMAGE_SHAPE), dtype=np.uint8),
-                      np.asarray(predictor.bar_config["state_center"], dtype=np.float32), (started,) * 4)
+                      np.asarray(predictor.bar_config["state_center"], dtype=np.float32),
+                      (started,) * (len(MODEL_CAMERAS) + 1))
     validate_observation(obs)
     plan = predictor(obs)
     validate_plan(obs, plan, predictor.digest, predictor.grip_mode)
@@ -152,7 +154,7 @@ def warm_candidate(predictor, task):
 
 def main():
     parser = ArgumentParser(description=__doc__)
-    parser.add_argument("--port", type=int, default=50072)
+    parser.add_argument("--port", type=int, default=50073)
     parser.add_argument("--token-file", type=Path, required=True)
     parser.add_argument("--task", choices=TASKS, required=True)
     parser.add_argument("--policy", choices=("bar", "tree", "hold"), required=True)
@@ -161,23 +163,18 @@ def main():
     parser.add_argument("--bar-run", type=Path)
     parser.add_argument("--codec-run", type=Path)
     parser.add_argument("--tree-run", type=Path)
-    parser.add_argument("--observe-grip-head", type=Path)
-    parser.add_argument("--candidate", choices=("L8-v1", "L16-v4"))
+    from .stack_policy import SOURCES
+    parser.add_argument("--candidate", choices=SOURCES)
     parser.add_argument("--artifact", type=Path)
     parser.add_argument("--artifact-sha256")
-    parser.add_argument("--grip-sha256")
     parser.add_argument("--stage", choices=("final_only", "joint"))
     parser.add_argument("--depth", type=int, choices=(8, 16, 24))
     parser.add_argument("--device", default="cuda:0")
     args = parser.parse_args()
     if args.candidate or args.artifact or args.artifact_sha256:
-        if (not all((args.candidate, args.artifact, args.artifact_sha256)) or args.observe_grip_head
-                or args.grip_sha256 or args.task != "stack_cans" or args.policy != "tree" or args.stage != "joint"):
-            parser.error("A pinned candidate requires a distinct Stack Cans joint Tree artifact")
-    if args.observe_grip_head is not None or args.grip_sha256 is not None:
-        if (not args.observe_grip_head or not args.grip_sha256 or
-                (args.task, args.policy, args.stage, args.depth) != ("stack_cans", "tree", "joint", 8)):
-            parser.error("Supply an observe-only grip head and pinned SHA-256 for Stack Cans joint Tree L8")
+        if (not all((args.candidate, args.artifact, args.artifact_sha256))
+                or args.policy != "tree" or args.stage != "joint"):
+            parser.error("A pinned 7D candidate requires a joint Tree artifact")
     if not 1 <= args.port <= 65535 or (args.policy != "hold" and args.split is None):
         parser.error("Supply a valid port and the frozen split for a trained policy")
     if args.policy == "tree" and (not args.stage or not args.depth or (args.stage == "final_only" and args.depth != 24)):
@@ -195,9 +192,6 @@ def main():
         from .stack_policy import install_candidate, STAGE
         install_candidate(predictor, args.candidate, args.artifact, args.artifact_sha256)
         args.stage = STAGE
-    if args.observe_grip_head:
-        from .grip_refit import install_observer
-        install_observer(predictor, args.observe_grip_head, args.grip_sha256)
     with ThreadPoolExecutor(max_workers=2) as workers:
         if args.candidate:
             elapsed_ms = workers.submit(warm_candidate, predictor, args.task).result()
@@ -209,7 +203,7 @@ def main():
         if not server.add_insecure_port(f"127.0.0.1:{args.port}"):
             raise RuntimeError("Cannot bind loopback policy port")
         server.start()
-        print(f"V2 policy {args.policy} {predictor.digest} ready on 127.0.0.1:{args.port}", flush=True)
+        print(f"V3 policy {args.policy} {predictor.digest} ready on 127.0.0.1:{args.port}", flush=True)
         try:
             server.wait_for_termination()
         finally:

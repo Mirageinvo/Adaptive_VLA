@@ -1,0 +1,61 @@
+syntax = "proto3";
+package adaptive_vla.piper.v3;
+
+message Empty {}
+message Image {
+  string name = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+  bytes rgb8 = 4;
+  uint64 source_stamp_ns = 5;
+}
+message Observation {
+  uint32 schema_version = 1;
+  string session_id = 2;
+  uint64 observation_id = 3;
+  string task = 4;
+  repeated Image cameras = 5;
+  repeated float state = 6; // Right joint radians and right gripper width in metres.
+  reserved 7;
+  reserved "joint_stamp_ns";
+  uint64 right_joint_stamp_ns = 8; // Capture timestamp on the robot clock.
+}
+message Plan {
+  uint32 schema_version = 1;
+  string session_id = 2;
+  uint64 observation_id = 3;
+  string task = 4;
+  string checkpoint_id = 5;
+  uint64 plan_id = 6;
+  uint32 horizon = 7;
+  uint32 execute = 8;
+  uint32 frequency_hz = 9;
+  string side = 10;
+  repeated string joint_order = 11;
+  string units = 12;
+  string position_mode = 13;
+  string grip_mode = 14;
+  repeated double joints_rad = 15; // Row-major H20 × 6.
+  repeated double grip_width_m = 16;
+  repeated double open_probability = 17;
+  uint64 inference_us = 18;
+}
+message Info {
+  uint32 schema_version = 1;
+  string task = 2;
+  string checkpoint_id = 3;
+  string policy = 4;
+  string stage = 5;
+  uint32 depth = 6;
+  string grip_mode = 7;
+  uint32 horizon = 8;
+  uint32 execute = 9;
+  uint32 frequency_hz = 10;
+  repeated string cameras = 11;
+  string provenance_json = 12;
+  uint32 proprio_dim = 13;
+}
+service Policy {
+  rpc GetInfo(Empty) returns (Info);
+  rpc Predict(Observation) returns (Plan);
+}

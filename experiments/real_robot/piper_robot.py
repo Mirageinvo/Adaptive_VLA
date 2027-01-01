@@ -1,4 +1,4 @@
-"""Robot-side V2 coordinator for the existing pi05-inference ROS 2 interfaces."""
+"""Right-arm PiPER V3 coordinator for the existing pi05-inference ROS 2 interfaces."""
 
 from argparse import ArgumentParser
 import json
@@ -15,11 +15,13 @@ import numpy as np
 from .observe import Observation
 from .piper_control import Controller, Limits, checked_velocity, warm_projector
 from .piper_trajectory import MotionRejected
-from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, MODEL_CAMERAS, SCHEMA_VERSION, TASKS
+from .protocol import (EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, MODEL_CAMERAS,
+                       PROPRIO_DIM, SCHEMA_VERSION, TASKS)
 
 
 ROS_JOINTS = tuple(f"joint{i}" for i in range(1, 7)) + ("gripper",)
-JOINT_TOPICS = ("/fl/joint_states", "/fr/joint_states")
+JOINT_TOPIC = "/fr/joint_states"
+OBSERVATION_KEYS = (*MODEL_CAMERAS, "fr")
 CAMERA_TOPICS = ("/head_camera/color/image_raw", "/fr_camera/color/image_raw")
 COMMAND_TOPIC = "/fr/joint_ctrl_single"
 STATUS_TOPIC = "/fr/arm_status"
@@ -133,11 +135,11 @@ class Inputs:
         with self.lock:
             if self.armed:
                 self._check_interlock()
-            stamps, oldest, (head, wrist, left, right) = self._fresh((*MODEL_CAMERAS, "fl", "fr"), after_dispatch=True)
+            stamps, oldest, (head, wrist, right) = self._fresh(OBSERVATION_KEYS, after_dispatch=True)
             if previous_stamps and any(a <= b for a, b in zip(stamps, previous_stamps, strict=True)):
                 raise AwaitingFrame("Waiting for a new frame from every stream")
         return Observation(session, observation_id, task, oldest, MODEL_CAMERAS, np.stack((head, wrist)),
-                           np.concatenate((left[0], right[0])).astype(np.float32), stamps)
+                           right[0].astype(np.float32), stamps)
 
     def _check_interlock(self):
         now = self.clock()
@@ -154,7 +156,7 @@ class Inputs:
         with self.lock:
             if execute:
                 self._check_interlock()
-            _, _, values = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
+            _, _, values = self._fresh(OBSERVATION_KEYS)
             return values[-1]
 
     def commit(self, send, *, speed_limit=None):
@@ -162,7 +164,7 @@ class Inputs:
         # preparation and graph discovery outside the commit critical section.
         with self.lock:
             self._check_interlock()
-            _, _, values = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
+            _, _, values = self._fresh(OBSERVATION_KEYS)
             position, velocity = values[-1]
             if speed_limit is not None and np.any(np.abs(checked_velocity(velocity)) > speed_limit):
                 raise MotionRejected("feedback_velocity", "Joint speed exceeded its limit before dispatch")
@@ -187,9 +189,7 @@ def install_inputs(node, inputs, image_type, joint_type, qos, trial=None):
     for camera, topic in zip(MODEL_CAMERAS, CAMERA_TOPICS, strict=True):
         node.create_subscription(image_type, topic,
                                  lambda msg, key=camera: receive(key, msg, decode_image), qos)
-    for side, topic in zip(("fl", "fr"), JOINT_TOPICS, strict=True):
-        node.create_subscription(joint_type, topic,
-                                 lambda msg, key=side: receive(key, msg, decode_joints), qos)
+    node.create_subscription(joint_type, JOINT_TOPIC, lambda msg: receive("fr", msg, decode_joints), qos)
 
 
 def driver_contract(node):
@@ -209,7 +209,7 @@ def driver_contract(node):
     else:
         variant = "ambiguous" if status or joint or service_types else "missing"
     return dict(variant=variant, status_providers=sorted(status), command_receivers=sorted(joint),
-                driver_command_service=service, can_publish_v2=variant == "joint_state_topic")
+                driver_command_service=service, can_publish_v3=variant == "joint_state_topic")
 
 
 def probe_driver(timeout_s):
@@ -233,7 +233,7 @@ def command_output(node, execute, message_type, limits):
     if node.count_publishers(COMMAND_TOPIC):
         raise ValueError("An existing controller already publishes to the right arm")
     contract = driver_contract(node)
-    if not contract["can_publish_v2"]:
+    if not contract["can_publish_v3"]:
         raise ValueError(f"Unsupported or ambiguous right-arm ROS driver: {contract['variant']}")
     publisher = node.create_publisher(message_type, COMMAND_TOPIC, 1)
 
@@ -252,32 +252,32 @@ def command_output(node, execute, message_type, limits):
 
 
 def check_policy_info(info, args):
-    from .stack_policy import descriptor, STAGE, ARTIFACTS
+    from .stack_policy import STAGE
     expected_grip = "open_probability" if args.policy == "tree" else "width_m"
     stage = args.stage or ""
     name = getattr(args, "candidate", None)
     if name:
+        from .stack_policy import check_descriptor
+
         provenance = json.loads(info.provenance_json)
-        spec = descriptor(name)
-        if (info.stage != STAGE or args.task != "stack_cans" or args.policy != "tree" or args.checkpoint != ARTIFACTS[name]
-                or stage != "joint" or args.depth != spec["depth"] or args.timing != spec["timing"]
-                or provenance.get("observe_only") or provenance.get("candidate_sha256") != args.checkpoint
-                or any(provenance.get(k) != v for k, v in spec.items())):
-            raise ValueError("Stack Cans candidate contract mismatch")
+        depth = check_descriptor(provenance, task=args.task, name=name, checkpoint=args.checkpoint)
+        if (info.stage != STAGE or args.policy != "tree" or stage != "joint" or args.depth != depth
+                or args.timing != "projected" or provenance.get("observe_only")):
+            raise ValueError("7D candidate contract mismatch")
         stage = STAGE
     elif info.stage == STAGE:
-        raise ValueError("Use the dedicated Stack Cans launcher")
+        raise ValueError("Use the dedicated 7D candidate launcher")
     if info.stage == "joint_observe":
         provenance = json.loads(info.provenance_json)
-        if (args.execute or (args.task, args.policy, stage, args.depth) != ("stack_cans", "tree", "joint", 8)
+        if (args.execute or args.policy != "tree" or stage != "joint"
                 or provenance.get("observe_only") is not True or provenance.get("grip_head_sha256") != args.checkpoint):
-            raise ValueError("This grip head is restricted to Stack Cans joint L8 observe")
+            raise ValueError("This 7D grip head is restricted to observe")
         stage = "joint_observe"
-    if ((info.schema_version, info.horizon, info.execute, info.frequency_hz, tuple(info.cameras))
-            != (SCHEMA_VERSION, HORIZON, EXECUTE, FREQUENCY_HZ, MODEL_CAMERAS)
+    if ((info.schema_version, info.proprio_dim, info.horizon, info.execute, info.frequency_hz, tuple(info.cameras))
+            != (SCHEMA_VERSION, PROPRIO_DIM, HORIZON, EXECUTE, FREQUENCY_HZ, MODEL_CAMERAS)
             or (info.task, info.policy, info.checkpoint_id, info.stage, info.depth, info.grip_mode)
             != (args.task, args.policy, args.checkpoint, stage, args.depth or 0, expected_grip)):
-        raise ValueError("Server does not match the operator's pinned V2 policy")
+        raise ValueError("Server does not match the operator's pinned PiPER V3 policy")
 
 
 def run_session(args, limits, trial=None):
@@ -306,7 +306,7 @@ def run_session(args, limits, trial=None):
         info = client.info(timeout=args.rpc_timeout_s)
         check_policy_info(info, args)
         rclpy.init(signal_handler_options=SignalHandlerOptions.NO)
-        node = rclpy.create_node("adaptive_vla_piper_v2", enable_rosout=False, start_parameter_services=False)
+        node = rclpy.create_node("adaptive_vla_piper_v3", enable_rosout=False, start_parameter_services=False)
         spin = None
         controller = None
         deadline = monotonic_ns() + int(args.session_timeout_s * 1e9)
@@ -392,7 +392,7 @@ def run_session(args, limits, trial=None):
                         driver = driver_contract(node)
                         command_publishers = node.count_publishers(COMMAND_TOPIC)
                         interlock = node.get_publishers_info_by_topic(args.interlock_topic)
-                        if (not driver["can_publish_v2"] or command_publishers
+                        if (not driver["can_publish_v3"] or command_publishers
                                 or len(interlock) != 1 or interlock[0].topic_type != "std_msgs/msg/Bool"):
                             raise ValueError(f"Driver, command publisher or interlock contract mismatch: "
                                              f"{driver['variant']}, {command_publishers} command publishers, "
@@ -423,13 +423,13 @@ def run_session(args, limits, trial=None):
                                       inference_ms=inference_ms, rpc_ms=(monotonic_ns() - started) / 1e6,
                                       observation_age_ms=age_ms, stamps_ns=previous,
                                       last_dispatch_ros_ns=None if inputs.last_dispatch is None else inputs.last_dispatch[0],
-                                      current_right=obs.state[7:].tolist(),
+                                      current_right=obs.state.tolist(),
                                       state=obs.state.tolist(),
                                       plan_joints=plan.joints_rad.tolist(), plan_grip=grip.tolist(),
                                       first_grip=float(grip[0]) if grip is not None and len(grip) else None,
                                       observe_open_h20=grip.tolist() if not args.execute and
                                       plan.grip_mode == "open_probability" and grip is not None else None,
-                                      first_joint_delta_rad=(plan.joints_rad[0] - obs.state[7:13]).tolist())
+                                      first_joint_delta_rad=(plan.joints_rad[0] - obs.state[:6]).tolist())
                 try:
                     checked = controller.run(obs, plan)
                 except MotionRejected as exc:
@@ -493,7 +493,7 @@ def main():
             parser.error("Positive discovery timeout required")
         report = probe_driver(args.discovery_s)
         print(json.dumps(report, indent=2))
-        if not report["can_publish_v2"]:
+        if not report["can_publish_v3"]:
             raise SystemExit(2)
         return
     parser = ArgumentParser(description=__doc__, allow_abbrev=False)
@@ -505,7 +505,7 @@ def main():
     parser.add_argument("--checkpoint", required=True)
     parser.add_argument("--limits", type=Path, required=True)
     parser.add_argument("--token-file", type=Path, required=True)
-    parser.add_argument("--port", type=int, default=50072)
+    parser.add_argument("--port", type=int, default=50073)
     parser.add_argument("--interlock-topic")
     parser.add_argument("--cycles", type=int, default=1)
     parser.add_argument("--session-timeout-s", type=float, default=30)
@@ -536,13 +536,13 @@ def main():
     if (args.execute or args.diagnose) and profile.get("calibration_reviewed") is not True:
         parser.error("Execution and its diagnostics require the locally reviewed calibration and command limits")
     if args.candidate and (args.timing != "projected" or args.plan_age_ms > 500 or args.trial_dir is None):
-        parser.error("A Stack Cans candidate requires projected R8, a budget no greater than 500 ms and a trial directory")
+        parser.error("A 7D candidate requires projected R8, a budget no greater than 500 ms and a trial directory")
     if args.execute and args.timing == "projected" and not args.candidate:
-        parser.error("Projected execution requires a pinned Stack Cans candidate")
+        parser.error("Projected execution requires a pinned 7D candidate")
     if args.candidate and args.execute and args.trial_mode is None:
         parser.error("Choose pilot or scored for a Stack Cans attempt")
     if args.trial_mode and (not args.execute or not args.candidate):
-        parser.error("Pilot and scored are execution modes of the Stack Cans launcher")
+        parser.error("Pilot and scored require a pinned 7D candidate")
     if (args.trial_mode == "scored") != (args.setup is not None) or (args.setup is not None and args.setup <= 0):
         parser.error("Scored trials require the physical setup number shown by status")
     if args.diagnose and (args.execute or not args.candidate or not args.interlock_topic
@@ -566,10 +566,11 @@ def main():
                     or any(np.any(getattr(limits, field) > getattr(local, field))
                            for field in ("measurement_tolerance", "drift_tolerance", "tracking_tolerance"))
                     or args.tick_lateness_ms > 15 or args.sensor_age_ms > 150 or args.skew_ms > 80):
-                raise ValueError("Stack Cans profile exceeds the tested control envelope")
+                raise ValueError("Profile exceeds the tested control envelope")
             modules = ["piper_robot.py", "piper_control.py", "piper_execution_optimizer.py",
                        "stack_trials.py", "stack_policy.py"]
-            protocol = dict(checkpoint=args.checkpoint, limits_sha256=sha256(args.limits.read_bytes()).hexdigest(),
+            protocol = dict(checkpoint=args.checkpoint, task=args.task, schema_version=SCHEMA_VERSION,
+                            proprio_dim=PROPRIO_DIM, limits_sha256=sha256(args.limits.read_bytes()).hexdigest(),
                             code={name: sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
                                   for name in modules},
                             cycles=args.cycles, timeout_s=args.session_timeout_s, timing=args.timing,

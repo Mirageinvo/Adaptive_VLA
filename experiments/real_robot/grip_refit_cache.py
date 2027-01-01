@@ -1,17 +1,20 @@
-"""Cache frozen joint Tree features and labels for offline Stack Cans gripper refitting."""
+"""Cache frozen right-arm Tree features and reviewed labels on train and dev."""
 import argparse
+from contextlib import nullcontext
 import json
 from pathlib import Path
 
 import numpy as np
 import torch
 
-from .data import Windows, sha256_file, write_new_json
+from .data import MODEL_CONTRACT, MODEL_SCHEMA, Windows, sha256_file, write_new_json
 from .offline import ReplayPolicy
 from .policy import decode_tree
-from .tree import model_inputs
+from .tree import model_inputs, tree_training_indices
 
 DEPTHS = (8, 16, 24)
+FEATURE_SCHEMA = "right7_grip_feature_bank_v1"
+STATE_CONTRACT = {key: value for key, value in MODEL_CONTRACT.items() if key != "schema"}
 
 
 def patch_train(split, labels, reviews, detection):
@@ -72,53 +75,109 @@ def indices(n, events, group):
                                           for j in (-18, -14, -10, -8, -6, -4, -2, -1, 0, 2, 6, 12)})
 
 
+def label_sources(args, split, split_hash):
+    review = json.loads(args.review.read_text())
+    key = "stack_cans" if split["task"] == "stack_cans" else "green_beans"
+    reviewed = review[key]
+    labels_digest = sha256_file(args.labels)
+    approved_digest = reviewed["reviewed_labels_sha256"]
+    if (reviewed["task"], reviewed["split_sha256"]) != (split["task"], split_hash):
+        raise ValueError("Reviewed source labels do not match the requested task and split")
+    label_report = getattr(args, "label_report", None)
+    if key == "green_beans" and label_report is not None:
+        overlay = json.loads(label_report.read_text())
+        if (overlay.get("split_sha256"), overlay.get("source_reviewed_labels_sha256"),
+                overlay.get("labels_sha256")) != (split_hash, approved_digest, labels_digest):
+            raise ValueError("Green Beans verified holds are not bound to the reviewed labels")
+        approved_digest = labels_digest
+    if labels_digest != approved_digest:
+        raise ValueError("Wrong reviewed label artifact")
+    labels = json.loads(args.labels.read_text())
+    records = reviewed["reviewed_episodes"]
+    if key == "stack_cans":
+        if not args.detection:
+            raise ValueError("Stack Cans requires its validated transition corrections")
+        detection = json.loads(args.detection.read_text())
+        if (detection["split_sha256"], detection["labels_sha256"]) != (split_hash, sha256_file(args.labels)):
+            raise ValueError("Transition corrections refer to different data")
+        labels, edits, marks = patch_train(split, labels, records, detection)
+        if len(edits) != 100:
+            raise ValueError("Expected the 100 validated Stack Cans transition corrections")
+        return labels, edits, marks
+    if args.detection is not None:
+        raise ValueError("This Green Beans bank uses its reviewed intervals without additional detections")
+    marks = {}
+    for row in split["partitions"]["train"]:
+        item = records.get(row["file"])
+        if item is not None:
+            if item["partition"] != "train" or item["episode_sha256"] != row["sha256"]:
+                raise ValueError("Invalid Green Beans train event provenance")
+            marks[row["sha256"]] = item["accepted_events"]
+    return labels, [], marks
+
+
 @torch.no_grad()
 def cache(args):
     read = lambda path: json.loads(path.read_text())
-    split, reviews, detection = read(args.split), read(args.review)["stack_cans"], read(args.detection)
-    for obj in (reviews, detection, read(args.events)):
-        if obj["split_sha256"] != sha256_file(args.split):
-            raise ValueError("Wrong split")
-    if (split["task"] != "stack_cans" or reviews["reviewed_labels_sha256"] != sha256_file(args.labels)
-            or detection["labels_sha256"] != sha256_file(args.labels)):
-        raise ValueError("Wrong parent labels")
-    labels, edits, marks = patch_train(split, read(args.labels), reviews["reviewed_episodes"], detection)
-    if len(edits) != 100:
-        raise ValueError("Expected 100 train transitions")
-    args.out.mkdir(parents=True)
-    write_new_json(args.out / "labels.json", labels)
-    write_new_json(args.out / "edits.json", edits)
-    args.policy, args.stage, args.depth, args.device = "tree", "joint", 24, "cuda:0"
+    split, split_hash = read(args.split), sha256_file(args.split)
+    dev = read(args.events)
+    if (dev["task"], dev["partition"], dev["split_sha256"]) != (split["task"], "dev", split_hash):
+        raise ValueError("Grip events must use the original dev split")
+    dev_ids = {ep["sha256"] for ep in split["partitions"]["dev"]}
+    if not set(dev.get("hold_intervals", {})) <= set(dev["episodes"]) <= dev_ids:
+        raise ValueError("Reviewed events and holds must refer only to dev")
+    labels, edits, marks = label_sources(args, split, split_hash)
+    args.policy, args.stage, args.depth = "tree", "joint", 24
     policy = ReplayPolicy(args, split)
     cfg = policy.bar_config
+    report = read(args.tree_run / "joint.json")
+    excluded = sha256_file(args.train_exclusions) if args.train_exclusions else None
+    if report.get("train_exclusions_sha256") != excluded:
+        raise ValueError("Use the same Tree training exclusions for grip refitting")
     policy.model.requires_grad_(False)
     features, handles = attach_features(policy.model)
-    dev = read(args.events)
-    cached = {d: read(args.cache / f"tree_L{d}.json") for d in DEPTHS}
+    cached = {d: read(args.cache / f"tree_L{d}.json") for d in DEPTHS} if args.cache else {}
     for d, bank in cached.items():
         if (bank["checkpoint_id"] != policy.digest or bank["checkpoint_provenance"] != dict(policy.manifest, depth=d)
                 or bank["partition"] != "dev" or bank["split_sha256"] != sha256_file(args.split)):
             raise ValueError("Wrong parent prediction cache")
-    doc = dict(parent=policy.digest, manifest=policy.manifest, split=sha256_file(args.split),
+    args.out.mkdir(parents=True)
+    if not edits:
+        with (args.out / "labels.json").open("xb") as destination:
+            destination.write(args.labels.read_bytes())
+    else:
+        write_new_json(args.out / "labels.json", labels)
+    write_new_json(args.out / "edits.json", edits)
+    if report["labels_sha256"] != sha256_file(args.out / "labels.json"):
+        raise ValueError("Reproduced labels do not match the adapted Tree's training labels")
+    doc = dict(schema=FEATURE_SCHEMA, model_schema=MODEL_SCHEMA, **STATE_CONTRACT,
+               task=split["task"], parent=policy.digest, manifest=policy.manifest, split=split_hash,
                labels=sha256_file(args.out / "labels.json"), edits=sha256_file(args.out / "edits.json"),
-               events=sha256_file(args.events), detector=sha256_file(args.detection), source=sha256_file(Path(__file__)),
+               events=sha256_file(args.events), detector=sha256_file(args.detection) if args.detection else None,
+               source=sha256_file(Path(__file__)), train_exclusions_sha256=excluded, expected_episode_counts={},
                episodes={})
     print("Corrected", len(edits), "events,", sum(x["stop"]-x["start"] for x in edits), "commands", flush=True)
     for group in ("dev", "train"):
         windows = Windows(args.root, split, group)
-        batch_size = 1 if group == "dev" else 4
+        training_indices = set(tree_training_indices(windows, args.split, args.train_exclusions).tolist()) if group == "train" else None
+        batch_size = 1 if group == "dev" else args.batch_size
+        doc["expected_episode_counts"][group] = 0
         for i, ep in enumerate(windows.episodes):
             name, key, n = ep["file"], ep["sha256"], ep["rows"]
-            events = (dev["episodes"] if group == "dev" else marks)[key]
+            events = (dev["episodes"] if group == "dev" else marks).get(key, [])
             starts = indices(n, events, group)
-            if not 0 <= starts[0] <= starts[-1] < n:
-                raise ValueError("Out-of-episode observation")
+            starts = [s for s in starts if 0 <= s < n]
+            first = windows.bounds[i] - n
+            if training_indices is not None:
+                starts = [s for s in starts if first + s in training_indices]
+            if not starts:
+                continue
             collected = []
             for b in range(0, len(starts), batch_size):
-                samples = [windows[windows.bounds[i]-n+s] for s in starts[b:b+batch_size]]
+                samples = [windows[first+s] for s in starts[b:b+batch_size]]
                 batch, state = model_inputs(policy.processor, samples, cfg, policy.device, policy.dtype)
                 features.clear()
-                with torch.autocast("cuda", dtype=policy.dtype):
+                with torch.autocast("cuda", dtype=policy.dtype) if policy.device.type == "cuda" else nullcontext():
                     outputs = policy.model.forward_all(batch, policy.offset, state)["exits"]
                 rows = []
                 for d in DEPTHS:
@@ -127,7 +186,7 @@ def cache(args):
                     rows.append((pool(features[d], val["weights"]), val["grip_logit"].float(), plan["joints_rad"]))
                 collected.append([torch.stack(x, dim=1).cpu() for x in zip(*rows)])
             x, logits, joints = [torch.cat(items) for items in zip(*collected)]
-            if group == "dev":
+            if group == "dev" and cached:
                 ids = [j for j, s in enumerate(starts) if s % 8 == 0 and s+20 <= n]
                 for j, d in enumerate(DEPTHS):
                     ref = np.asarray(cached[d]["episodes"][name], dtype=np.float32)
@@ -136,9 +195,10 @@ def cache(args):
                     np.testing.assert_allclose(logits[ids, j].sigmoid().numpy(), ref[:, :, 6], atol=2e-7)
             path = args.out / (Path(name).stem + ".pt")
             torch.save(dict(x=x, logits=logits, joints=joints, starts=starts, events=events, rows=n,
-                            hold=dev["hold_intervals"][key] if group == "dev" else None), path)
+                            hold=dev.get("hold_intervals", {}).get(key) if group == "dev" else None), path)
             doc["episodes"][name] = dict(partition=group, file_hash=sha256_file(path), episode_hash=key,
                                          windows=len(starts))
+            doc["expected_episode_counts"][group] += 1
             print(group, i+1, name, len(starts), x.shape, flush=True)
     for handle in handles:
         handle.remove()
@@ -147,6 +207,13 @@ def cache(args):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    for flag in ("split", "root", "review", "detection", "base", "bar-run", "tree-run", "labels", "events", "cache", "out"):
+    for flag in ("split", "root", "review", "base", "bar-run", "tree-run", "labels", "events", "out"):
         parser.add_argument("--" + flag, type=Path, required=True)
-    cache(parser.parse_args())
+    for flag in ("cache", "detection", "train-exclusions", "label-report"):
+        parser.add_argument("--" + flag, type=Path)
+    parser.add_argument("--batch-size", type=int, default=4)
+    parser.add_argument("--device", default="cuda:0")
+    args = parser.parse_args()
+    if args.batch_size <= 0:
+        parser.error("Positive batch size required")
+    cache(args)

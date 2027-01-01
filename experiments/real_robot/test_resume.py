@@ -13,7 +13,7 @@ import torch
 import numpy as np
 
 from . import bar, bar_milestones, tree
-from .data import HORIZON, SCHEMA, sha256_file
+from .data import EXECUTE, HORIZON, MODEL_CONTRACT, PROPRIO_DIM, SCHEMA, sha256_file
 from .resume import atomic_json, save_training_state
 from .test_data import TASK, make_episode
 
@@ -157,11 +157,12 @@ class ResumeTests(unittest.TestCase):
         bar_run.mkdir()
         base_weights = bar_run / "bar_weights.pt"
         torch.save({"weight": base_bar.weight.detach()}, base_weights)
-        atomic_json(bar_run / "train.json", dict(schema=SCHEMA, task=TASK, reload_verified=True,
+        atomic_json(bar_run / "train.json", dict(MODEL_CONTRACT, task=TASK, reload_verified=True,
+                     horizon=HORIZON, execute=EXECUTE,
                      split_sha256=sha256_file(self.split), weights_sha256=sha256_file(base_weights),
                      source_files_sha256={}, dev_indices=[99], dev_loss=9.9,
                      action_center=[0] * 7, action_scale=[1] * 7,
-                     state_center=[0] * 14, state_scale=[1] * 14))
+                     state_center=[0] * PROPRIO_DIM, state_scale=[1] * PROPRIO_DIM))
         label_path = self.root / "labels.json"
         atomic_json(label_path, {e["sha256"]: [-1, 1, 0, -1, 1]
                                 for split in ("train", "dev") for e in self.partitions[split]})
@@ -191,7 +192,7 @@ class ResumeTests(unittest.TestCase):
                 patch("robomimic_bar_fitcheck.bar_processor", return_value=None), \
                 patch.object(tree, "make_tree", side_effect=lambda *args, **kwargs: SmallTree()), \
                 patch.object(tree, "losses", new=losses), \
-                patch.object(tree, "model_inputs", return_value=({}, torch.ones(1, 14))):
+                patch.object(tree, "model_inputs", return_value=({}, torch.ones(1, PROPRIO_DIM))):
             tree.train(SimpleNamespace(**args, out=full, resume=False))
             with patch.object(tree, "atomic_json", side_effect=interrupted_at(resumed, "heads_eval_000001.json")), \
                     self.assertRaises(Interruption):
@@ -216,7 +217,7 @@ class ResumeTests(unittest.TestCase):
             patch("robomimic_bar_fitcheck.bar_processor", return_value=None),
             patch.object(tree, "make_tree", side_effect=lambda *args, **kwargs: SmallTree()),
             patch.object(tree, "losses", new=losses),
-            patch.object(tree, "model_inputs", return_value=({}, torch.ones(1, 14))),
+            patch.object(tree, "model_inputs", return_value=({}, torch.ones(1, PROPRIO_DIM))),
         ):
             tree.train(SimpleNamespace(**args, out=pilot_full, resume=False, pilot=True))
             tree.train(SimpleNamespace(**args, out=pilot_paused, resume=False, pilot=True, pause_after_validation=1))
@@ -252,7 +253,7 @@ class ResumeTests(unittest.TestCase):
                    episode_sha256="demo")
         config = dict(action_center=[0] * 7, action_scale=[1] * 7)
         phases = {"demo": {"closing_candidate": (0, 2), "hold_carry": (2, 4)}}
-        with patch.object(tree, "model_inputs", return_value=({}, torch.ones(1, 14))):
+        with patch.object(tree, "model_inputs", return_value=({}, torch.ones(1, PROPRIO_DIM))):
             _, scores = tree.validate_tree(net, None, [row], [0], config, {"demo": [0, 0, 1, -1]},
                                            torch.device("cpu"), torch.float32, (24,), phases)
         prefix = scores["24"]["prefix"]

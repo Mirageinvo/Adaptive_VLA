@@ -44,6 +44,9 @@ class DataTests(unittest.TestCase):
             split = dict(schema=SCHEMA, task=TASK, partitions=dict(train=[entry]))
             window = Windows(root, split, "train")
             first, last = window[0], window[4]
+            np.testing.assert_array_equal(first["state"], np.arange(7, 14))
+            self.assertEqual(first["state"].shape, (7,))
+            self.assertEqual(first["target"].shape, (20, 7))
             np.testing.assert_array_equal(first["target"][0], np.arange(8, 15))
             np.testing.assert_array_equal(last["target"][0], np.arange(12, 19))
             self.assertEqual(int(last["valid"].sum()), 1)

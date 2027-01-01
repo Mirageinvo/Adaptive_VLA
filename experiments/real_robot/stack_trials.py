@@ -22,7 +22,7 @@ from PIL import Image
 
 from .protocol import IMAGE_SHAPE, MODEL_CAMERAS
 
-MODELS = ("L8-v1", "L16-v4", "BAR")
+MODELS = ("L8-right7", "L16-right7", "BAR")
 FAILURES = ("miss", "drop", "release", "placement", "timeout", "intervention", "safety", "system", "other")
 
 

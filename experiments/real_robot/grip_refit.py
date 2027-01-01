@@ -7,8 +7,8 @@ import torch
 from torch import nn
 from torch.nn import functional as F
 
-from .data import sha256_file, write_new_json
-from .grip_refit_cache import DEPTHS, attach_features, pool
+from .data import MODEL_SCHEMA, sha256_file, write_new_json
+from .grip_refit_cache import DEPTHS, FEATURE_SCHEMA, STATE_CONTRACT, attach_features, pool
 from .tracking import TrainingCurves
 
 
@@ -44,15 +44,23 @@ class GripHead(nn.Module):
         return out
 
 
-def restore(path, digest, parent, depth, device):
+GRIP_SCHEMA = "right7_grip_v1"
+
+
+def verify_contract(value, schema):
+    if value.get("schema") != schema or value.get("model_schema") != MODEL_SCHEMA or any(
+            value.get(key) != expected for key, expected in STATE_CONTRACT.items()):
+        raise ValueError("Expected native right-arm 7D grip provenance")
+
+
+def restore(path, digest, parent, depth, device, *, task, split):
     if depth not in DEPTHS or sha256_file(path) != digest:
         raise ValueError("Invalid sidecar checksum or depth")
     package = torch.load(path, map_location="cpu", weights_only=True)
-    if package["schema"] not in ("stack_grip_v1", "stack_grip_transition_v1", "stack_grip_direct_v1") or (
-            package["parent"], package["mode"]) != (parent, "observe"):
-        raise ValueError("Expected observe-only grip weights for this joint checkpoint")
-    head = GripHead(transition=package["schema"] != "stack_grip_v1",
-                    direct=package["schema"] == "stack_grip_direct_v1")
+    verify_contract(package, GRIP_SCHEMA)
+    if (package["parent"], package["mode"], package["task"], package["split"]) != (parent, "observe", task, split):
+        raise ValueError("Grip weights do not match the task, frozen split or joint checkpoint")
+    head = GripHead()
     head.load_state_dict(package["heads"][depth], strict=True)
     if any(not torch.isfinite(p).all() for p in head.state_dict().values()) or (head.scale <= 0).any():
         raise ValueError("Invalid gripper weights")
@@ -60,19 +68,21 @@ def restore(path, digest, parent, depth, device):
 
 
 def install_observer(policy, path, digest):
-    if (policy.mode, policy.manifest.get("stage"), policy.bar_config["task"], policy.depth) != (
-            "tree", "joint", "stack_cans", 8):
-        raise ValueError("Only joint L8 Stack Cans observations are supported")
-    head = restore(path, digest, policy.digest, 8, policy.device)
+    depth = policy.depth
+    if policy.mode != "tree" or policy.manifest.get("stage") != "joint" or depth not in DEPTHS:
+        raise ValueError("Grip observation requires a joint 7D Tree checkpoint")
+    head = restore(path, digest, policy.digest, depth, policy.device, task=policy.bar_config["task"],
+                   split=policy.bar_config["split_sha256"])
     tree = policy.model.requires_grad_(False)
-    features, handles = attach_features(tree, [8])
+    features, handles = attach_features(tree, [depth])
 
     def update(layer, inputs, output):
         with torch.no_grad(), torch.autocast(device_type=policy.device.type, enabled=False):
-            x = pool(features.pop(8), inputs[2])
+            x = pool(features.pop(depth), inputs[2])
             return dict(output, grip_logit=head(x, output["grip_logit"]))
 
-    handles.append(tree.readout8.register_forward_hook(update))
+    readout = getattr(tree, "readout" if depth == 24 else f"readout{depth}")
+    handles.append(readout.register_forward_hook(update))
     policy.digest = digest
     policy.manifest.update(grip_head_sha256=digest, observe_only=True)
     return handles
@@ -80,6 +90,7 @@ def install_observer(policy, path, digest):
 
 def load_bank(root):
     info = json.loads((root / "manifest.json").read_text())
+    verify_contract(info, FEATURE_SCHEMA)
     for field in ("labels", "edits"):
         if sha256_file(root / (field + ".json")) != info[field]:
             raise ValueError("Cache label mismatch")
@@ -94,7 +105,7 @@ def load_bank(root):
         yield name, meta, torch.load(path, weights_only=True, map_location="cpu")
 
 
-def targets(row, labels, *, timing=False, approach_weight=5):
+def targets(row, labels, *, timing=False, approach_weight=5, anticipatory=False):
     # Unknown commands and right padding must have exactly zero weight.
     starts = torch.tensor(row["starts"])[:, None]
     times = starts + torch.arange(20)
@@ -105,6 +116,9 @@ def targets(row, labels, *, timing=False, approach_weight=5):
     for e in row["events"]:
         gap = times - e["action_index"]
         weight[(gap >= 0) & (gap < 8)] *= 4
+        if anticipatory and e["direction"] == "open":
+            lead = e["action_index"] - starts
+            weight[(lead >= 1) & (lead <= 8) & (gap >= 0) & (gap < 4) & (value == 1)] *= 2
     if timing:
         # Emphasize staying open on approach and retaining the object during transport.
         # Onset supervision comes from plans made before observing the release.
@@ -125,15 +139,15 @@ def targets(row, labels, *, timing=False, approach_weight=5):
     return (value == 1).float(), weight
 
 
-def dataset(root, device, *, timing=False, transition=False):
+def dataset(root, device):
+    meta = json.loads((root / "manifest.json").read_text())
     labels = json.loads((root / "labels.json").read_text())
     banks = {"train": [], "dev": []}
     for _, meta, row in load_bank(root):
-        y, w = targets(row, labels[meta["episode_hash"]],
-                       timing=(timing or transition) and meta["partition"] == "train",
-                       approach_weight=2 if transition else 5)
+        y, w = targets(row, labels[meta["episode_hash"]], anticipatory=meta["partition"] == "train")
         banks[meta["partition"]].append((row["x"], row["logits"], y, w))
-    if (len(banks["train"]), len(banks["dev"])) != (64, 8):
+    manifest = json.loads((root / "manifest.json").read_text())
+    if not all(banks.values()) or {part: len(rows) for part, rows in banks.items()} != manifest["expected_episode_counts"]:
         raise ValueError("Expected the original training and validation splits")
     return [tuple(torch.cat(t).to(device) for t in zip(*records)) for records in banks.values()]
 
@@ -161,10 +175,10 @@ def objective(head, batch, j, ids):
 def fit(args):
     meta = json.loads((args.bank / "manifest.json").read_text())
     torch.manual_seed(101)
-    transition = args.transition or args.direct
-    train, dev = dataset(args.bank, args.device, timing=args.timing, transition=transition)
-    weighting = "transition_v3" if transition else "timing_v2" if args.timing else "onset_v1"
-    heads = [GripHead(transition=transition, direct=args.direct).to(args.device) for d in DEPTHS]
+    verify_contract(meta, FEATURE_SCHEMA)
+    train, dev = dataset(args.bank, args.device)
+    weighting = "right7_anticipatory_onset_v1"
+    heads = [GripHead().to(args.device) for _ in DEPTHS]
     for i, head in enumerate(heads):
         std, center = torch.std_mean(train[0][:, i].float(), dim=(0, 1))
         head.center.copy_(center)
@@ -172,7 +186,7 @@ def fit(args):
     args.out.mkdir()
     optim = torch.optim.AdamW([p for h in heads for p in h.parameters()], lr=.001)
     best, history = float("inf"), []
-    with TrainingCurves(args.out, "grip_refit", "stack_cans", 101, config_path=args.wandb) as curves:
+    with TrainingCurves(args.out, "grip_refit", meta["task"], 101, config_path=args.wandb) as curves:
         for epoch in range(31):
             if epoch:
                 for h in heads:
@@ -194,13 +208,11 @@ def fit(args):
                 curves.log(epoch, metrics)
                 history.append(dict(epoch=epoch, **metrics))
                 print(history[-1], flush=True)
-                if score < best and (epoch or not args.direct):
+                if score < best:
                     best, best_epoch = score, epoch
                     states = {d: {k: v.cpu().clone() for k, v in h.state_dict().items()} for d, h in zip(DEPTHS, heads)}
-    schema = "stack_grip_transition_v1" if args.transition else "stack_grip_v1"
-    if args.direct:
-        schema = "stack_grip_direct_v1"
-    package = dict(schema=schema, mode="observe", parent=meta["parent"],
+    package = dict(schema=GRIP_SCHEMA, model_schema=MODEL_SCHEMA, **STATE_CONTRACT,
+                   task=meta["task"], mode="observe", parent=meta["parent"],
                    labels=meta["labels"], split=meta["split"], epoch=epoch, weighting=weighting)
     torch.save(dict(package, heads={d: h.cpu().state_dict() for d, h in zip(DEPTHS, heads)}),
                args.out / "last.pt")
@@ -209,14 +221,15 @@ def fit(args):
     digest = sha256_file(path)
     with torch.no_grad():
         for i, d in enumerate(DEPTHS):
-            h = restore(path, digest, meta["parent"], d, args.device)
+            h = restore(path, digest, meta["parent"], d, args.device, task=meta["task"], split=meta["split"])
             if abs(objective(h, dev, i, slice(None)).item() - history[best_epoch][f"dev_L{d}"]) > 1e-6:
                 raise RuntimeError("Validation mismatch after reload")
-    write_new_json(args.out / "fit.json", dict(parent=meta["parent"], split=meta["split"], labels=meta["labels"],
+    write_new_json(args.out / "fit.json", dict(schema=GRIP_SCHEMA, model_schema=MODEL_SCHEMA, **STATE_CONTRACT,
+                   task=meta["task"], parent=meta["parent"], split=meta["split"], labels=meta["labels"],
                    cache=sha256_file(args.bank / "manifest.json"), edits=meta["edits"], source=sha256_file(Path(__file__)),
                    best=digest, last=sha256_file(args.out / "last.pt"), epoch=best_epoch, history=history,
                    train_windows=len(train[0]), dev_windows=len(dev[0]), reload_verified=True,
-                   train_weighting=weighting, dev_weighting="onset_v1", schema=schema,
+                   train_weighting=weighting, dev_weighting="onset_v1",
                    parameters_per_depth=sum(p.numel() for p in heads[0].parameters())))
 
 
@@ -226,8 +239,4 @@ if __name__ == "__main__":
     parser.add_argument("out", type=Path)
     parser.add_argument("--wandb", type=Path)
     parser.add_argument("--device", default="cuda:0")
-    variants = parser.add_mutually_exclusive_group()
-    variants.add_argument("--timing", action="store_true", help="Reweight train only for approach, hold and release timing")
-    variants.add_argument("--transition", action="store_true", help="Predict a slope and rank within-plan transitions")
-    variants.add_argument("--direct", action="store_true", help="Transition head with the prior as input only")
     fit(parser.parse_args())

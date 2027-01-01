@@ -67,13 +67,13 @@ def records(args):
             or fit["split"] != source["split"] or mask["split"] != source["split"]
             or config["split_sha256"] != source["split"] or source["labels"] != fit["labels"]
             or source["manifest"]["bar_report_sha256"] != sha256_file(args.bar_run/"train.json")
-            or fit["best"] != "e0136a7a62e230c1883be2972b31fb0531baa1955ddd4abe3f7cbda150bda83c"):
+            or fit.get("state_dim") != 7):
         raise ValueError("Expected frozen v1 and matching bank")
-    center, scale = [np.array(config["state_"+field][7:]) for field in ("center", "scale")]
+    center, scale = [np.array(config["state_"+field]) for field in ("center", "scale")]
     if mask["neutral_m"] != center[6] or (scale <= 0).any():
         raise ValueError("Unexpected normalization")
     labels = read(args.bank/"labels.json")
-    baseline = restore(args.fit/"best.pt", fit["best"], fit["parent"], 8, "cpu")
+    baseline = restore(args.fit/"best.pt", fit["best"], fit["parent"], 8, "cpu", task=fit["task"], split=fit["split"])
     train, dev = [], {}
     for name, meta, row in load_bank(args.bank):
         if sha256_file(args.root/name) != meta["episode_hash"]:

@@ -12,9 +12,10 @@ import numpy as np
 import torch
 
 from .bar import bar_plan
-from .data import ATTRS, EXECUTE, HORIZON, SCHEMA, TASKS, Windows, sha256_file, write_new_json
+from .data import (ATTRS, EXECUTE, HORIZON, MODEL_CONTRACT, SCHEMA, TASKS, Windows, observation_stamps_ns,
+                   sha256_file, write_new_json)
 from .observe import Observation, ObservationRunner, Plan
-from .policy import checked_affine, decode_tree, make_tree
+from .policy import check_model_contract, checked_affine, decode_tree, make_tree
 from .tree import model_inputs
 from .verify_codec import load_verified_best
 
@@ -31,7 +32,7 @@ class ReplayPolicy:
         self.device = torch.device(args.device)
         self.dtype = torch.bfloat16 if self.device.type == "cuda" else torch.float32
         self.grip_mode = "open_probability" if args.policy == "tree" else "width_m"
-        self.manifest = {}
+        self.manifest = dict(MODEL_CONTRACT)
         if args.policy == "hold":
             self.digest = "hold_current_right_state"
             return
@@ -42,18 +43,45 @@ class ReplayPolicy:
         if args.bar_run is None or args.base is None:
             raise ValueError("Trained policies require --base and --bar-run")
         train_json = args.bar_run / "train.json"
-        self.bar_config = json.loads(train_json.read_text())
-        config = self.bar_config
-        if (config["schema"] != SCHEMA or not config["reload_verified"]
-                or config["split_sha256"] != sha256_file(args.split) or config["task"] != split["task"]
-                or (config["horizon"], config["execute"]) != (HORIZON, EXECUTE)
-                or config["source_files_sha256"] != snapshot_file_hashes(args.base)):
-            raise ValueError("BAR experiment contract differs from the selected input files")
-        checked_affine(config["state_center"], config["state_scale"], 14)
-        checked_affine(config["action_center"], config["action_scale"], 7)
+        backbone = json.loads(train_json.read_text())
+        report = None
+        common = dict(task=split["task"], split_sha256=sha256_file(args.split), horizon=HORIZON, execute=EXECUTE,
+                      reload_verified=True, source_files_sha256=snapshot_file_hashes(args.base))
+        if any(backbone.get(key) != val for key, val in common.items()):
+            raise ValueError("BAR source differs from the selected input files")
+        if args.policy == "tree":
+            if args.tree_run is None or args.stage not in ("final_only", "joint") or self.depth not in (8, 16, 24):
+                raise ValueError("Tree inference requires a stage, depth and run")
+            tree_config_path = args.tree_run / f"{args.stage}.json"
+            report = json.loads(tree_config_path.read_text())
+            check_model_contract(report)
+            initializer = report.get("backbone_init", {})
+            expected = dict(schema=backbone["schema"], report_sha256=sha256_file(train_json),
+                            weights_sha256=backbone["weights_sha256"])
+            if any(initializer.get(key) != val for key, val in expected.items()):
+                raise ValueError("Tree backbone initializer does not match the supplied BAR")
+            if initializer.get("mode") == "legacy_bar_initializer":
+                if (backbone["schema"] != SCHEMA or backbone.get("run_role", "selected_final") != "selected_final"
+                        or report.get("initialization", {}).get("mode") != "legacy_joint_action_tree"):
+                    raise ValueError("An adapted Tree is required to use a legacy initializer")
+            else:
+                if initializer.get("mode") != "right7_bar":
+                    raise ValueError("Unknown Tree backbone contract")
+                check_model_contract(backbone)
+                if any(report[k] != backbone[k] for k in ("state_center", "state_scale")):
+                    raise ValueError("Tree and its 7D BAR disagree on normalization")
+            if (any(report.get(key) != val for key, val in common.items())
+                    or any(report[key] != backbone[key] for key in ("action_center", "action_scale"))):
+                raise ValueError("Tree checkpoint differs from the frozen training contract")
+            self.bar_config = report
+        else:
+            check_model_contract(backbone)
+            self.bar_config = backbone
+        checked_affine(self.bar_config["state_center"], self.bar_config["state_scale"], 7)
+        checked_affine(self.bar_config["action_center"], self.bar_config["action_scale"], 7)
         source_weights = args.bar_run / "bar_weights.pt"
-        require_hash(source_weights, config["weights_sha256"])
-        self.digest = config["weights_sha256"]
+        require_hash(source_weights, backbone["weights_sha256"])
+        self.digest = backbone["weights_sha256"]
         self.manifest.update(bar_weights_sha256=self.digest, bar_report_sha256=sha256_file(train_json))
         sys.path.insert(0, str(CODEC))
         self.processor = bar_processor(args.base)
@@ -62,7 +90,7 @@ class ReplayPolicy:
         if args.policy == "bar":
             self.load_codec(args)
         elif args.policy == "tree":
-            self.load_tree(args)
+            self.load_tree(args, tree_config_path, report)
         self.model.eval()
 
     def load_codec(self, args):
@@ -84,23 +112,12 @@ class ReplayPolicy:
         self.manifest.update(codec_weights_sha256=weights_hash,
                              codec_verification_sha256=sha256_file(verified_path))
 
-    def load_tree(self, args):
+    def load_tree(self, args, tree_config_path, report):
         from robomimic_can_bar_eval import restore_trainable
 
-        if args.tree_run is None or args.stage is None or args.depth is None:
-            raise ValueError("Tree inference requires --tree-run, --stage and --depth")
-        tree_config_path = args.tree_run / f"{args.stage}.json"
-        report = json.loads(tree_config_path.read_text())
-        if (report["stage"] != args.stage or self.depth not in report["depths"] or not report["reload_verified"]
+        if (report["stage"] != args.stage or self.depth not in report["depths"]
                 or report["bar_weights_sha256"] != self.digest
-                or report["bar_config_sha256"] != self.manifest["bar_report_sha256"]
-                or report["schema"] != SCHEMA or report["task"] != self.bar_config["task"]
-                or (report["horizon"], report["execute"]) != (HORIZON, EXECUTE)
-                or report["split_sha256"] != self.bar_config["split_sha256"]
-                or report["state_center"] != self.bar_config["state_center"]
-                or report["state_scale"] != self.bar_config["state_scale"]
-                or report["action_center"] != self.bar_config["action_center"]
-                or report["action_scale"] != self.bar_config["action_scale"]):
+                or report["bar_config_sha256"] != self.manifest["bar_report_sha256"]):
             raise ValueError("Tree report does not match the requested stage, depth or BAR parent")
         if getattr(args, "labels", None) is not None:
             require_hash(args.labels, report["labels_sha256"])
@@ -115,14 +132,15 @@ class ReplayPolicy:
         self.model = tree
         self.digest = report["weights_sha256"]
         self.manifest.update(tree_weights_sha256=self.digest, tree_report_sha256=sha256_file(tree_config_path),
-                             stage=args.stage, depth=args.depth, labels_sha256=report["labels_sha256"])
+                             stage=args.stage, depth=args.depth, labels_sha256=report["labels_sha256"],
+                             backbone_init=report["backbone_init"])
 
     @torch.no_grad()
     def __call__(self, observation):
         ids = (observation.session_id, observation.observation_id, observation.task, self.digest,
                observation.observation_id)
         if self.mode == "hold":
-            plan = np.repeat(observation.state[None, 7:], HORIZON, axis=0)
+            plan = np.repeat(observation.state[None], HORIZON, axis=0)
         else:
             sample = dict(images=observation.images, cameras=observation.cameras, state=observation.state,
                           instruction=TASKS[observation.task])
@@ -341,12 +359,13 @@ def replay(args):
         sample = dataset[int(index)]
         start_ns = monotonic_ns()
         observation = Observation("offline_replay", obs_id, split["task"], start_ns,
-                                  sample["cameras"], sample["images"], sample["state"])
+                                  sample["cameras"], sample["images"], sample["state"],
+                                  observation_stamps_ns(sample["timestamps"]))
         arm, grip = runner.run(observation)
         latency.append((monotonic_ns() - start_ns) / 1e6)
         n = int(sample["valid"][:EXECUTE].sum())
         target = sample["target"][:n]
-        previous = np.vstack((sample["state"][None, 7:], target[:-1]))
+        previous = np.vstack((sample["state"][None], target[:-1]))
         moving = (np.abs(target[:, :6] - previous[:, :6]).max(axis=-1) > args.motion_rad)
         joint_error = arm[:n] - target[:, :6]
         digest = sample["episode_sha256"]

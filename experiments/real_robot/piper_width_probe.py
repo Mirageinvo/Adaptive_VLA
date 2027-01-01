@@ -8,7 +8,7 @@ from .protocol import EXECUTE
 
 
 def splice(previous, current, rgb, other, width):
-    """Select two-frame input factors, in order RGB, state[:13], state[13]."""
+    """Select two-frame input factors, in order RGB, state[:6], state[6]."""
     image_source = current if rgb else previous
     state = (current if other else previous)["state"].copy()
     state[-1] = (current if width else previous)["state"][-1]

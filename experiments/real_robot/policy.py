@@ -4,7 +4,7 @@ import numpy as np
 from PIL import Image
 import torch
 
-from .data import HORIZON, MODEL_CAMERAS
+from .data import HORIZON, MODEL_CAMERAS, MODEL_CONTRACT, PROPRIO_DIM
 
 
 def images_for_model(rgb, cameras):
@@ -21,9 +21,9 @@ def images_for_model(rgb, cameras):
 
 def prepare_bar_observation(window, state_center, state_scale):
     state = np.asarray(window["state"], dtype=np.float32)
-    center, scale = checked_affine(state_center, state_scale, 14)
-    if state.shape != (14,) or not np.isfinite(state).all():
-        raise ValueError("Expected 14 finite measured joint and gripper channels")
+    center, scale = checked_affine(state_center, state_scale, PROPRIO_DIM)
+    if state.shape != (PROPRIO_DIM,) or not np.isfinite(state).all():
+        raise ValueError("Expected six right-arm joint positions and one measured gripper width")
     instruction = window["instruction"]
     images = images_for_model(window["images"], window["cameras"])
     normalized = [round(x, 3) for x in ((state - center) / scale).tolist()]
@@ -45,26 +45,53 @@ def checked_affine(center, scale, width):
     return center, scale
 
 
+def check_model_contract(manifest):
+    if any(manifest.get(key) != value for key, value in MODEL_CONTRACT.items()):
+        raise ValueError("Checkpoint is not a right-arm 7D model")
+    checked_affine(manifest["state_center"], manifest["state_scale"], PROPRIO_DIM)
+
+
+def migrate_state_projection(weight, bias, old_center, old_scale, state_center, state_scale):
+    """Transfer the old normalized right-hand affine map to the new coordinates."""
+    source_indices = MODEL_CONTRACT["state_source_indices"]
+    old_center, old_scale = checked_affine(old_center, old_scale, PROPRIO_DIM * 2)
+    center, scale = checked_affine(state_center, state_scale, PROPRIO_DIM)
+    if (weight.ndim != 2 or weight.shape[1] != 2 * PROPRIO_DIM or bias.shape != weight.shape[:1]
+            or not weight.is_floating_point() or not bias.is_floating_point()
+            or not torch.isfinite(weight).all() or not torch.isfinite(bias).all()):
+        raise ValueError("Malformed legacy state projection")
+    right_weight = weight[:, source_indices].double()
+    old_center = torch.as_tensor(old_center[source_indices], device=weight.device, dtype=torch.float64)
+    old_scale = torch.as_tensor(old_scale[source_indices], device=weight.device, dtype=torch.float64)
+    center = torch.as_tensor(center, device=weight.device, dtype=torch.float64)
+    scale = torch.as_tensor(scale, device=weight.device, dtype=torch.float64)
+    # The dropped columns contributed zero at the archived normalization
+    # center. This is an initialization convention, with no left input.
+    mapped_weight = right_weight * (scale / old_scale)
+    mapped_bias = bias.double() + right_weight @ ((center - old_center) / old_scale)
+    return mapped_weight.to(weight.dtype), mapped_bias.to(bias.dtype)
+
+
 def make_tree(bar, state_center, state_scale, *, seed, joint=False, train_text_lora=True, checkpoint=True,
               parent_state=None):
     """Use a new state projection while retaining the trained decoder's original backbone."""
     import k26_model
     import k34_model
 
-    center, scale = checked_affine(state_center, state_scale, 14)
+    center, scale = checked_affine(state_center, state_scale, PROPRIO_DIM)
     builder = k34_model.build(torch) if joint else k26_model.build(torch)
     one = np.ones(6, dtype=np.float32)
     model = builder["make"]("parents_attn24", bar, -one, one, seed=seed,
                             lora=train_text_lora, checkpoint=checkpoint)
-    model.state_indices = list(range(14))
+    model.state_indices = MODEL_CONTRACT["state_indices"].copy()
     model.state_mean = torch.as_tensor(center, device=model.state_mean.device)
     model.state_std = torch.as_tensor(scale, device=model.state_std.device)
     old = model.state_proj
-    model.state_proj = torch.nn.Linear(14, old.out_features, device=old.weight.device,
+    model.state_proj = torch.nn.Linear(PROPRIO_DIM, old.out_features, device=old.weight.device,
                                        dtype=old.weight.dtype)
     rng = torch.Generator().manual_seed(seed * 100003 + 21)
     with torch.no_grad():
-        model.state_proj.weight.copy_(torch.randn(old.out_features, 14, generator=rng) * 0.02)
+        model.state_proj.weight.copy_(torch.randn(old.out_features, PROPRIO_DIM, generator=rng) * 0.02)
         model.state_proj.bias.zero_()
     if parent_state is not None:
         model.load_state_dict(parent_state, strict=True)

@@ -1,6 +1,7 @@
 """Shared Cobot Magic observation and action conventions."""
 
-SCHEMA_VERSION = 2
+SCHEMA_VERSION = 3
+PROPRIO_DIM = 7
 HORIZON, EXECUTE, FREQUENCY_HZ = 20, 8, 30
 CAMERAS = ("cam_high", "cam_left_wrist", "cam_right_wrist")
 MODEL_CAMERAS = (CAMERAS[0], CAMERAS[2])

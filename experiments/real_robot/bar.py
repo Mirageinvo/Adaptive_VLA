@@ -13,7 +13,7 @@ import h5py
 import numpy as np
 import torch
 
-from .data import EXECUTE, HORIZON, SCHEMA, Windows
+from .data import EXECUTE, HORIZON, MODEL_CONTRACT, PROPRIO_DIM, RIGHT_SLICE, SCHEMA, Windows, sha256_file
 from .codec import fit_action_scale, normalize
 from .policy import checked_affine, prepare_bar_observation
 from .resume import (atomic_json, best_path, load_training_state, publish_weights,
@@ -27,10 +27,31 @@ from .verify_codec import load_verified_best
 
 def state_stats(windows):
     states = []
+    if windows.partition != "train":
+        raise ValueError("State normalization must be fitted on the frozen training partition")
     for entry in windows.episodes:
         with h5py.File(windows.root / entry["file"], "r") as file:
-            states.append(file["observations/qpos"][:])
-    return fit_action_scale(np.concatenate(states))
+            channel_array = file["observations/qpos"]
+            if channel_array.shape != (entry["rows"], PROPRIO_DIM * 2):
+                raise ValueError("Invalid raw PiPER observation shape")
+            states.append(channel_array[:, RIGHT_SLICE])
+    values = np.concatenate(states)
+    if not np.isfinite(values).all():
+        raise ValueError("Invalid right-arm observations in the frozen training partition")
+    return fit_action_scale(values)
+
+
+def load_legacy_bar(run, expected):
+    """Verify a legacy BAR as an initialization source, never as a 7D model."""
+    report_path, weights = run / "train.json", run / "bar_weights.pt"
+    report = json.loads(report_path.read_text())
+    if (report.get("schema") != SCHEMA or report.get("reload_verified") is not True
+            or report.get("run_role", "selected_final") != "selected_final"
+            or any(report.get(key) != value for key, value in expected.items())
+            or report.get("weights_sha256") != sha256_file(weights)):
+        raise ValueError("Legacy BAR initializer differs from the frozen build or dataset")
+    checked_affine(report["state_center"], report["state_scale"], PROPRIO_DIM * 2)
+    return report, weights
 
 
 @torch.no_grad()
@@ -118,6 +139,9 @@ def train_bar(args, split, curves):
     if args.schedule is not None and not args.schedule.is_file():
         raise FileNotFoundError(args.schedule)
     budget = load_budget(args.schedule or args.out.parent / "bar_schedule.json", Budget(args.steps, args.eval_every))
+    smoke = getattr(args, "smoke", False)
+    if smoke and budget.steps > 20:
+        raise ValueError("The BAR smoke run is limited to 20 updates")
     if min(args.batch_size, args.accumulation, args.dev_batches) < 1 or args.lr <= 0:
         raise ValueError("Positive counts and learning rate are required")
     device = torch.device(args.device)
@@ -144,14 +168,27 @@ def train_bar(args, split, curves):
     processor = bar_processor(args.base)
     model = bar_model(args.base, device, dtype, "eager")
     active = {key: p for key, p in model.named_parameters() if p.requires_grad}
+    source_files = snapshot_file_hashes(args.base)
+    init_run = getattr(args, "init_bar_run", None)
+    initialization = dict(mode="base", updates=0)
+    if init_run is not None:
+        expected = dict(task=split["task"], split_sha256=report["split_sha256"], horizon=HORIZON, execute=EXECUTE,
+                        source_files_sha256=source_files, codec_weights_sha256=codec_weights_hash,
+                        codec_config_sha256=codec_config_hash, action_center=report["center"], action_scale=report["scale"])
+        old_report, old_weights = load_legacy_bar(init_run, expected)
+        restore_weights(model, active, torch.load(old_weights, weights_only=True, map_location="cpu"))
+        initialization = dict(mode="legacy_bar_trainable", schema=SCHEMA,
+                              report_sha256=sha256_file(init_run / "train.json"),
+                              weights_sha256=old_report["weights_sha256"], best_step=old_report["best_step"])
     optimizer = torch.optim.AdamW(active.values(), lr=args.lr)
     model.train()
     model.vlm.vision_model.eval()
     indices = np.linspace(0, len(development) - 1, min(len(development), args.dev_batches), dtype=int)
-    params = dict(schema=SCHEMA, task=split["task"], split_sha256=report["split_sha256"],
+    params = dict(MODEL_CONTRACT, task=split["task"], split_sha256=report["split_sha256"],
                   horizon=HORIZON, execute=EXECUTE, codec_weights_sha256=codec_weights_hash,
                   codec_config_sha256=codec_config_hash,
-                  source_model=str(args.base), source_files_sha256=snapshot_file_hashes(args.base),
+                  source_model=str(args.base), source_files_sha256=source_files, initialization=initialization,
+                  run_role="integration_smoke" if smoke else "selected_final",
                   action_center=report["center"], action_scale=report["scale"],
                   state_center=center.tolist(), state_scale=scale.tolist(), steps=budget.steps, budget=asdict(budget),
                   lr=args.lr, seed=args.seed, batch_size=args.batch_size, accumulation=args.accumulation,
@@ -253,6 +290,8 @@ def main():
     parser.add_argument("split", type=Path)
     parser.add_argument("--codec-run", type=Path, required=True)
     parser.add_argument("--base", type=Path, required=True)
+    parser.add_argument("--init-bar-run", type=Path, help="Verified legacy BAR trainable initializer for this task")
+    parser.add_argument("--smoke", action="store_true", help="Mark a short non-release integration run")
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--steps", type=int, required=True)
     parser.add_argument("--eval-every", type=int, default=1000)

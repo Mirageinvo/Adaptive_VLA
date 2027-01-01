@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
+# Right-only V3 launcher for Stack Cans and Green Beans.
 set -euo pipefail
 umask 077
-
 cd "$(dirname -- "${BASH_SOURCE[0]}")/../.."
-runner=experiments/real_robot/run_piper_v2.sh
-piper_python=${PIPER_V2_PYTHON:-python3}
+runner=experiments/real_robot/run_piper_v3.sh
+piper_python=${PIPER_V3_PYTHON:-python3}
 
 case "${1:-}" in
   trials)
@@ -15,22 +15,13 @@ case "${1:-}" in
     mode=$1
     model=${2:-}
     ;;
-  *)
-    echo "Usage: $0 {server|observe|diagnose|pilot|scored} MODEL [SETUP], or $0 trials COMMAND" >&2
-    exit 2
-    ;;
+  *) echo "Usage: $0 {server|observe|diagnose|pilot|scored} MODEL [SETUP], or $0 trials COMMAND" >&2; exit 2 ;;
 esac
 
 case "$model" in
-  L8-v1)
-    depth=8
-    digest=3c13ece410b78cb61ffa5c8f3af717ec45a619d85ed8473c62e00f8ea474bef8
-    ;;
-  L16-v4)
-    depth=16
-    digest=227af83041268ba831fffa2bb605f75da8fa107fa8eb52dced103bba425c2ef5
-    ;;
-  *) echo "Choose L8-v1 or L16-v4" >&2; exit 2 ;;
+  L8-right7) depth=8 ;;
+  L16-right7) depth=16 ;;
+  *) echo "Choose L8-right7 or L16-right7" >&2; exit 2 ;;
 esac
 
 if [[ "$mode" == scored ]]; then
@@ -38,13 +29,28 @@ if [[ "$mode" == scored ]]; then
 else
   [[ $# -eq 2 ]] || exit 2
 fi
-token=${PIPER_TOKEN_FILE:-"$HOME/.config/adaptive-vla/piper-v2.token"}
-common=(--task stack_cans --policy tree --stage joint --depth "$depth"
-        --candidate "$model" --token-file "$token" --port "${PIPER_PORT:-50072}")
+task=${ROBOT_TASK:-stack_cans}
+manifest="${ARTIFACT_DIR:?Set ARTIFACT_DIR}/$model.json"
+digest=$("$piper_python" - "$manifest" "$task" "$model" <<'PY'
+import json
+from pathlib import Path
+import sys
+from experiments.real_robot.stack_policy import check_descriptor
+path, task, model = sys.argv[1:]
+meta = json.loads(Path(path).read_text())
+digest = meta["candidate_sha256"]
+check_descriptor(meta, task=task, name=model, checkpoint=digest)
+print(digest)
+PY
+)
+token=${PIPER_TOKEN_FILE:-"$HOME/.config/adaptive-vla/piper-v3.token"}
+common=(--task "$task" --policy tree --stage joint --depth "$depth" --candidate "$model"
+        --token-file "$token" --port "${PIPER_PORT:-50073}")
 if [[ "$mode" == server ]]; then
-  exec bash "$runner" server "${common[@]}" --artifact "${ARTIFACT_DIR:?Set ARTIFACT_DIR}/$model.safetensors" \
+  exec bash "$runner" server "${common[@]}" --artifact "$ARTIFACT_DIR/$model.safetensors" \
     --artifact-sha256 "$digest" --split "${SPLIT:?Set SPLIT}" --base "${BASE:?Set BASE}" \
-    --bar-run "${BAR_RUN:?Set BAR_RUN}" --tree-run "${TREE_RUN:?Set TREE_RUN}" --device "${DEVICE:-cuda:0}"
+    --bar-run "${BAR_RUN:?Set BAR_RUN to the Tree initializer}" --tree-run "${TREE_RUN:?Set TREE_RUN}" \
+    --device "${DEVICE:-cuda:0}"
 fi
 
 profile=${PIPER_LIMITS:-experiments/real_robot/piper_dry_run_limits.json}
@@ -57,8 +63,8 @@ args=(--limits "$profile" --checkpoint "$digest" --timing projected --plan-age-m
       --trial-dir "${TRIAL_ROOT:?Set TRIAL_ROOT}" --cycles "${CYCLES:-$default_cycles}"
       --session-timeout-s "${SESSION_SECONDS:-90}")
 if [[ "$mode" == diagnose ]]; then
-    exec bash "$runner" observe "${common[@]}" "${args[@]}" --diagnose \
-      --interlock-topic "${PIPER_INTERLOCK:?Set the installed operator interlock topic}"
+  exec bash "$runner" observe "${common[@]}" "${args[@]}" --diagnose \
+    --interlock-topic "${PIPER_INTERLOCK:?Set the installed operator interlock topic}"
 fi
 if [[ "$mode" == observe ]]; then
   exec bash "$runner" observe "${common[@]}" "${args[@]}"

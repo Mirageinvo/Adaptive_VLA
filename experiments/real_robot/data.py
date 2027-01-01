@@ -21,6 +21,11 @@ from PIL import Image
 from .protocol import CAMERAS, EXECUTE, FREQUENCY_HZ, HORIZON, MODEL_CAMERAS, TASKS
 
 SCHEMA = "cobot_magic_measured_v1"
+MODEL_SCHEMA = "cobot_magic_right7_v3"
+PROPRIO_DIM = 7
+RIGHT_SLICE = slice(7, 14)
+MODEL_CONTRACT = dict(schema=MODEL_SCHEMA, state_dim=PROPRIO_DIM, state_indices=list(range(PROPRIO_DIM)),
+                      state_source_indices=list(range(RIGHT_SLICE.start, RIGHT_SLICE.stop)))
 ATTRS = {
     "fps_target": FREQUENCY_HZ,
     "image_encoding": "jpeg",
@@ -35,6 +40,27 @@ FIELDS = {
     "action_timestamps": (4, np.dtype("float64")),
 }
 EPISODE = re.compile(r"episode_\d+\.hdf5")
+
+
+def right_channels(values):
+    """Only raw HDF5 arrays go through this boundary."""
+    values = np.asarray(values)
+    if values.ndim < 1 or values.shape[-1] != RIGHT_SLICE.stop:
+        raise ValueError("Expected the raw left-then-right HDF5 channel layout")
+    right = values[..., RIGHT_SLICE].copy()
+    if not np.isfinite(right).all():
+        raise ValueError("Nonfinite right-arm state or action")
+    return right
+
+
+def observation_stamps_ns(raw):
+    stamps = np.asarray(raw, dtype=np.float64)
+    if stamps.shape != (7,) or not np.isfinite(stamps[[0, 2, 5, 6]]).all():
+        raise ValueError("Expected source timestamps from the Cobot Magic HDF5")
+    result = tuple(round(float(t) * 1e9) for t in (stamps[0], stamps[2], min(stamps[5:7])))
+    if min(result) <= 0:
+        raise ValueError("Nonpositive source timestamp")
+    return result
 
 
 def sha256_file(path):
@@ -215,6 +241,7 @@ class Windows:
                 or not cameras or len(cameras) != len(set(cameras)) or set(cameras) - set(CAMERAS)):
             raise ValueError("Invalid dataset schema, task, stride or camera selection")
         self.episodes = split["partitions"][partition]
+        self.partition = partition
         self.task = split["task"]
         self.root = Path(root)
         self.stride = stride
@@ -243,15 +270,16 @@ class Windows:
         with h5py.File(self.root / entry["file"], "r") as file:
             if check_header(file, self.task) != entry["rows"]:
                 raise ValueError("Row count changed after the split")
-            state = file["observations/qpos"][start]
+            state = right_channels(file["observations/qpos"][start])
             target, valid = target_window(file["action"], start)
+            target = right_channels(target)
             images = np.stack([decoded_rgb(file[f"observations/images/{camera}"][start].tobytes())
                                for camera in self.cameras])
             stamp = file["timestamps"][start]
             # Preserve sub-frame precision at Unix-epoch magnitudes.
             action_time = np.zeros((HORIZON, 4), dtype=np.float64)
             action_time[valid] = file["action_timestamps"][start:start + int(valid.sum())]
-        return dict(images=images, cameras=self.cameras, state=state, target=target[:, 7:],
+        return dict(images=images, cameras=self.cameras, state=state, target=target,
                     valid=valid, timestamps=stamp, action_timestamps=action_time,
                     episode_sha256=entry["sha256"], start=start, instruction=TASKS[self.task])
 

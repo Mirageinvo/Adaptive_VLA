@@ -5,7 +5,8 @@ from time import monotonic_ns
 
 import numpy as np
 
-from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, JOINT_ORDER, MODEL_CAMERAS, SCHEMA_VERSION, TASKS
+from .protocol import (EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, JOINT_ORDER, MODEL_CAMERAS,
+                       PROPRIO_DIM, SCHEMA_VERSION, TASKS)
 
 
 @dataclass(frozen=True)
@@ -45,7 +46,7 @@ def validate_observation(observation):
     if (not observation.session_id or len(observation.session_id) > 128 or observation.observation_id < 0
             or observation.task not in TASKS or observation.cameras != MODEL_CAMERAS
             or observation.images.shape != (len(MODEL_CAMERAS), *IMAGE_SHAPE)
-            or observation.images.dtype != np.uint8 or observation.state.shape != (14,)
+            or observation.images.dtype != np.uint8 or observation.state.shape != (PROPRIO_DIM,)
             or observation.state.dtype != np.float32 or not np.isfinite(observation.state).all()):
         raise ValueError("Malformed PiPER observation")
 

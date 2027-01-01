@@ -12,8 +12,9 @@ import sys
 import numpy as np
 import torch
 
-from .data import EXECUTE, HORIZON, SCHEMA, Windows, sha256_file
-from .policy import decode_tree, make_tree, prepare_bar_observation, tree_loss
+from .bar import load_legacy_bar, state_stats
+from .data import EXECUTE, HORIZON, MODEL_CONTRACT, SCHEMA, Windows, sha256_file
+from .policy import check_model_contract, decode_tree, make_tree, migrate_state_projection, prepare_bar_observation, tree_loss
 from .resume import (atomic_json, best_path, load_training_state, publish_weights,
                      release_superseded_best, restore_training_state, restore_validation,
                      restore_weights, save_best, save_training_state,
@@ -161,6 +162,29 @@ def stage_optimizer(model, active, lr):
     return torch.optim.AdamW(parameters, lr=lr), parameters
 
 
+def initialize_legacy_tree(model, names, run, bar_config, backbone_init, state_config):
+    """Load the original joint Tree onto the 7D modules, including all exit heads."""
+    report_path, weights_path = run / "joint.json", run / "tree_joint.pt"
+    report = json.loads(report_path.read_text())
+    expected = dict(schema=SCHEMA, task=bar_config["task"], split_sha256=bar_config["split_sha256"],
+                    stage="joint", depths=[8, 16, 24], horizon=HORIZON, execute=EXECUTE, reload_verified=True,
+                    bar_config_sha256=backbone_init["report_sha256"], bar_weights_sha256=backbone_init["weights_sha256"])
+    expected.update({key: bar_config[key] for key in ("source_files_sha256", "action_center", "action_scale",
+                                                     "state_center", "state_scale")})
+    if (any(report.get(key) != value for key, value in expected.items())
+            or report.get("tree_run_role", "full_training") != "full_training"
+            or report.get("weights_sha256") != sha256_file(weights_path)):
+        raise ValueError("Legacy Tree and its exact BAR, split, stage or tensor archive do not match")
+    weights = torch.load(weights_path, map_location="cpu", weights_only=True)
+    weights["state_proj.weight"], weights["state_proj.bias"] = migrate_state_projection(
+        weights["state_proj.weight"], weights["state_proj.bias"], report["state_center"], report["state_scale"],
+        state_config["state_center"], state_config["state_scale"])
+    restore_weights(model, names, weights)
+    return dict(mode="legacy_joint_action_tree", schema=SCHEMA, report_sha256=sha256_file(report_path),
+                weights_sha256=report["weights_sha256"], best_step=report["best_step"],
+                state_projection="right_columns_reparameterized_at_legacy_center")
+
+
 def train_tree(args, split, curves):
     from robomimic_bar_fitcheck import CODEC, POSITION_OFFSET, bar_model, bar_processor, snapshot_file_hashes
     from robomimic_can_bar_eval import restore_trainable
@@ -173,21 +197,36 @@ def train_tree(args, split, curves):
     if device.type == "cuda" and not torch.cuda.is_available():
         raise RuntimeError("CUDA is unavailable")
     dtype = torch.bfloat16 if device.type == "cuda" else torch.float32
-    config = json.loads((args.bar_run / "train.json").read_text())
+    bar_report_path = args.bar_run / "train.json"
+    bar_hash = sha256_file(bar_report_path)
+    config = json.loads(bar_report_path.read_text())
     pilot = getattr(args, "pilot", False)
+    smoke = getattr(args, "smoke", False)
+    legacy_bar = getattr(args, "legacy_bar_init", False)
+    init_run = getattr(args, "init_tree_run", None)
     pause = getattr(args, "pause_after_validation", None)
-    if (config.get("run_role", "selected_final") == "milestone") != pilot:
-        raise ValueError("The integration pilot requires an intermediate BAR; full training requires the selected BAR")
+    if legacy_bar != (init_run is not None) or (smoke and pilot) or (legacy_bar and pilot):
+        raise ValueError("Legacy BAR initialization requires the paired legacy joint Tree; choose one pilot mode")
+    bar_role = config.get("run_role", "selected_final")
+    accepted_roles = {"milestone"} if pilot else {"integration_smoke", "selected_final"} if smoke else {"selected_final"}
+    if bar_role not in accepted_roles:
+        raise ValueError("BAR run role is incompatible with the requested Tree training")
     if pilot and (config.get("milestone_step") != 20000 or args.final_steps + args.warmup + args.joint_steps > 1000):
         raise ValueError("Use the 20k BAR and at most 1000 updates for the Tree integration pilot")
-    if pause is not None and (not pilot or pause < 1):
+    if pause is not None and (not (pilot or smoke) or pause < 1):
         raise ValueError("Only the integration pilot can pause at a positive validation step")
-    source_weights = args.bar_run / "bar_weights.pt"
-    if (config["schema"] != SCHEMA or config["task"] != split["task"]
-            or not config["reload_verified"] or config["split_sha256"] != sha256_file(args.split)
-            or config["weights_sha256"] != sha256_file(source_weights)
-            or config["source_files_sha256"] != snapshot_file_hashes(args.base)):
-        raise ValueError("BAR checkpoint and source model must match the frozen PiPER training configuration")
+    common = dict(task=split["task"], split_sha256=sha256_file(args.split), horizon=HORIZON, execute=EXECUTE,
+                  source_files_sha256=snapshot_file_hashes(args.base))
+    if legacy_bar:
+        config, source_weights = load_legacy_bar(args.bar_run, common)
+    else:
+        check_model_contract(config)
+        source_weights = args.bar_run / "bar_weights.pt"
+        if (any(config.get(key) != value for key, value in common.items())
+                or config.get("reload_verified") is not True or config.get("weights_sha256") != sha256_file(source_weights)):
+            raise ValueError("BAR checkpoint and source model must match the frozen PiPER training configuration")
+    backbone_init = dict(mode="legacy_bar_initializer" if legacy_bar else "right7_bar",
+                         schema=config["schema"], report_sha256=bar_hash, weights_sha256=config["weights_sha256"])
     labels = json.loads(args.labels.read_text())
     for partition in ("train", "dev"):
         for entry in split["partitions"][partition]:
@@ -197,6 +236,10 @@ def train_tree(args, split, curves):
     if not {-1, 1} <= {v for entry in split["partitions"]["train"] for v in labels[entry["sha256"]]}:
         raise ValueError("Train labels must include both open and close/hold")
     windows = Windows(args.root, split, "train")
+    old_bar_config = config
+    if legacy_bar:
+        center, scale = state_stats(windows)
+        config = dict(config, **MODEL_CONTRACT, state_center=center.tolist(), state_scale=scale.tolist())
     exclusions_path = getattr(args, "train_exclusions", None)
     train_ids = tree_training_indices(windows, args.split, exclusions_path)
     development = Windows(args.root, split, "dev", stride=EXECUTE)
@@ -229,6 +272,9 @@ def train_tree(args, split, curves):
     trainable = {id(parameter) for parameter in model.parameters() if parameter.requires_grad}
     heads = {id(parameter) for parameter in model.heads_params()}
     names = [key for key, p in model.named_parameters() if id(p) in trainable]
+    initialization = dict(mode="new_tree_on_right7_bar")
+    if legacy_bar:
+        initialization = initialize_legacy_tree(model, names, init_run, old_bar_config, backbone_init, config)
     audit_row = development[dev_ids[0]]
 
     @torch.no_grad()
@@ -256,13 +302,15 @@ def train_tree(args, split, curves):
               for name, default, depths, active, lr in defaults]
     if pilot and sum(budget.steps for _, budget, _, _, _ in stages) > 1000:
         raise ValueError("The Tree integration pilot schedule exceeds 1000 updates")
+    if smoke and sum(budget.steps for _, budget, _, _, _ in stages) > 20:
+        raise ValueError("The Tree smoke run is limited to 20 updates")
     if pause is not None:
         first_budget = stages[0][1]
         if pause >= first_budget.steps or not first_budget.due(pause):
             raise ValueError("Pause must be a scheduled validation before the end of the first pilot stage")
-    params = dict(schema=SCHEMA, task=split["task"], split_sha256=sha256_file(args.split),
-                  bar_config_sha256=sha256_file(args.bar_run / "train.json"),
-                  bar_weights_sha256=config["weights_sha256"], labels_sha256=label_hash,
+    params = dict(MODEL_CONTRACT, task=split["task"], split_sha256=sha256_file(args.split),
+                  bar_config_sha256=bar_hash, bar_weights_sha256=config["weights_sha256"],
+                  labels_sha256=label_hash, initialization=initialization, backbone_init=backbone_init,
                   seed=args.seed, batch_size=args.batch_size, accumulation=args.accumulation,
                   dtype=str(dtype), dev_indices=dev_ids,
                   grip_report_sha256=sha256_file(report_path) if report_path.is_file() else None,
@@ -300,8 +348,9 @@ def train_tree(args, split, curves):
             progress = None
             print(f"Tree restored {name} at validation step {last_step}, best={validation.best_step}", flush=True)
         elif name == "heads":
-            model.readout8.load_state_dict(model.readout.state_dict())
-            model.readout16.load_state_dict(model.readout.state_dict())
+            if not legacy_bar:
+                model.readout8.load_state_dict(model.readout.state_dict())
+                model.readout16.load_state_dict(model.readout.state_dict())
             warmup_start = final_exit()
         model.train(name != "heads")
         model.bar.vlm.vision_model.eval()
@@ -389,7 +438,7 @@ def train_tree(args, split, curves):
             params, **inputs, horizon=HORIZON, execute=EXECUTE, training_windows=len(train_ids),
             train_exclusions_sha256=params.get("train_exclusions_sha256"),
             bar_parent_best_step=config.get("best_step"),
-            tree_run_role="integration_pilot" if pilot else "full_training",
+            tree_run_role="integration_smoke" if smoke else "integration_pilot" if pilot else "full_training",
             stage=name, depths=depths, steps=budget.steps, budget=asdict(budget), seed=args.seed, lr=lr,
             batch_size=args.batch_size, accumulation=args.accumulation,
             best_step=validation.best_step, last_step=last_step, global_step=global_step, stop_reason=stop_reason,
@@ -402,6 +451,9 @@ def main():
     parser.add_argument("root", type=Path)
     parser.add_argument("split", type=Path)
     parser.add_argument("--bar-run", type=Path, required=True)
+    parser.add_argument("--legacy-bar-init", action="store_true", help="Use the exact verified legacy BAR backbone without a 14D forward")
+    parser.add_argument("--init-tree-run", type=Path, help="Verified legacy joint Tree for the specified legacy BAR")
+    parser.add_argument("--smoke", action="store_true", help="Mark a short non-release integration run")
     parser.add_argument("--base", type=Path, required=True)
     parser.add_argument("--labels", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)

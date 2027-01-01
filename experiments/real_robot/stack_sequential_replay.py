@@ -12,7 +12,7 @@ import grpc
 import h5py
 import numpy as np
 
-from .data import Windows, sha256_file, write_new_json
+from .data import Windows, observation_stamps_ns, sha256_file, write_new_json
 from .observe import Observation
 from .piper_control import Controller, Limits
 from .piper_execution_optimizer import optimized_prefix
@@ -20,27 +20,20 @@ from .piper_robot import check_policy_info
 from .piper_rpc import PolicyClient, read_token
 from .piper_trajectory import MotionRejected
 from .protocol import EXECUTE, HORIZON
-from .stack_policy import ARTIFACTS, SPLIT
+from .stack_policy import check_descriptor
 
 
-TASK, MODEL = "stack_cans", "L8-v1"
-CHECKPOINT = ARTIFACTS[MODEL]
 PROFILE = Path(__file__).with_name("piper_dry_run_limits.json")
 DEADLINE_NS = 500_000_000
 FRAME_AGE_NS = 40_000_000
 
 
-def recorded_stamps(timestamps):
-    return tuple(round(float(value) * 1e9) for value in
-                 (timestamps[0], timestamps[2], min(timestamps[3:5]), min(timestamps[5:7])))
-
-
-def replay_episode(client, dataset, episode_index, measured, limits, velocities, *, sequential):
+def replay_episode(client, dataset, episode_index, measured, limits, velocities, *, sequential, checkpoint):
     entry = dataset.episodes[episode_index]
     first_index = dataset.bounds[episode_index - 1] if episode_index else 0
     controller = Controller(
-        limits=limits, session_id=uuid4().hex, checkpoint_id=CHECKPOINT, grip_mode="open_probability",
-        task=TASK, max_plan_age_ns=DEADLINE_NS, max_tick_lateness_ns=15_000_000,
+        limits=limits, session_id=uuid4().hex, checkpoint_id=checkpoint, grip_mode="open_probability",
+        task=dataset.task, max_plan_age_ns=DEADLINE_NS, max_tick_lateness_ns=15_000_000,
         io=lambda: (right, speed), timing="projected", continue_after_rejection=not sequential,
     )
     carried = None
@@ -50,17 +43,17 @@ def replay_episode(client, dataset, episode_index, measured, limits, velocities,
         if sample["start"] != start:
             raise ValueError("Replay stride mismatch")
         state = sample["state"].astype(np.float32, copy=True)
-        right = carried if carried is not None else state[7:].astype(np.float64)
+        right = carried if carried is not None else state.astype(np.float64)
         speed = np.zeros(6) if sequential else velocities[start]
-        state[7:] = right
+        state[:] = right
         difference = right - measured[start]
         row = dict(frame=start, right_input=right.tolist(), right_velocity=speed.tolist(),
                    expert_joint_delta_max_rad=float(np.abs(difference[:6]).max()),
                    expert_gripper_delta_m=float(difference[6]))
         rows.append(row)
         started = monotonic_ns()
-        observation = Observation(controller.session_id, offset, TASK, started - FRAME_AGE_NS, sample["cameras"],
-                                  sample["images"], state, recorded_stamps(sample["timestamps"]))
+        observation = Observation(controller.session_id, offset, dataset.task, started - FRAME_AGE_NS, sample["cameras"],
+                                  sample["images"], state, observation_stamps_ns(sample["timestamps"]))
         try:
             # Allow the offline call to complete even if the plan is already stale.
             # Controller.run still measures age against the original 500 ms deadline.
@@ -112,14 +105,18 @@ def main():
     parser.add_argument("--root", required=True, type=Path)
     parser.add_argument("--split", required=True, type=Path)
     parser.add_argument("--token-file", required=True, type=Path)
-    parser.add_argument("--port", type=int, default=50072)
+    parser.add_argument("--port", type=int, default=50073)
     parser.add_argument("--out", required=True, type=Path)
+    parser.add_argument("--candidate", type=Path, required=True, help="Pinned 7D candidate manifest")
     args = parser.parse_args()
-    if sha256_file(args.split) != SPLIT:
-        raise ValueError("Expected the pinned Stack Cans split")
+    contract = json.loads(args.candidate.read_text())
+    split_hash = sha256_file(args.split)
+    if split_hash != contract.get("split_sha256"):
+        raise ValueError("Expected the candidate's frozen split")
+    name, checkpoint = contract["candidate"], contract["candidate_sha256"]
     split = json.loads(args.split.read_text())
-    if split["task"] != TASK or len(split["partitions"]["dev"]) != 8:
-        raise ValueError("Expected the eight official dev episodes")
+    task = split["task"]
+    depth = check_descriptor(contract, task=task, name=name, checkpoint=checkpoint)
     dataset = Windows(args.root, split, "dev", stride=EXECUTE)
     limits = Limits.from_mapping(json.loads(PROFILE.read_text()))
     neutral = (limits.lower + limits.upper) / 2
@@ -129,13 +126,13 @@ def main():
     episodes = {}
     try:
         check_policy_info(client.info(10.), SimpleNamespace(
-            task=TASK, policy="tree", stage="joint", candidate=MODEL, depth=8, timing="projected",
-            checkpoint=CHECKPOINT, execute=False,
+            task=task, policy="tree", stage="joint", candidate=name, depth=depth, timing="projected",
+            checkpoint=checkpoint, execute=False,
         ))
         sample = dataset[0]
         start = monotonic_ns()
-        observation = Observation(uuid4().hex, 0, TASK, start, sample["cameras"], sample["images"], sample["state"],
-                                  recorded_stamps(sample["timestamps"]))
+        observation = Observation(uuid4().hex, 0, task, start, sample["cameras"], sample["images"], sample["state"],
+                                  observation_stamps_ns(sample["timestamps"]))
         _, inference_ms = client.predict(observation, timeout=10.)
         warmup = dict(rpc_ms=(monotonic_ns() - start) / 1e6, inference_ms=inference_ms)
         for episode_index, entry in enumerate(dataset.episodes):
@@ -147,7 +144,7 @@ def main():
             velocities = np.vstack((np.zeros(6), np.diff(measured[:, :6], axis=0) / intervals[:, None]))
             comparisons = {}
             for name, sequential in (("sequential", True), ("recorded_feedback", False)):
-                rows = replay_episode(client, dataset, episode_index, measured, limits, velocities, sequential=sequential)
+                rows = replay_episode(client, dataset, episode_index, measured, limits, velocities, sequential=sequential, checkpoint=checkpoint)
                 write_new_json(args.out / f"{Path(entry['file']).stem}.{name}.json", rows)
                 comparisons[name] = stats(rows)
             episodes[entry["file"]] = dict(sha256=entry["sha256"], **comparisons)
@@ -155,7 +152,7 @@ def main():
     finally:
         client.close()
     write_new_json(args.out / "summary.json", dict(
-        candidate=MODEL, checkpoint=CHECKPOINT, split_sha256=SPLIT, limits_sha256=sha256_file(PROFILE),
+        candidate=name, checkpoint=checkpoint, split_sha256=split_hash, limits_sha256=sha256_file(PROFILE),
         controller_sha256=sha256_file(Path(__file__).with_name("piper_control.py")),
         optimizer_sha256=sha256_file(Path(__file__).with_name("piper_execution_optimizer.py")),
         replay_sha256=sha256_file(__file__), simulated_frame_age_ms=FRAME_AGE_NS / 1e6, deadline_ms=DEADLINE_NS / 1e6,

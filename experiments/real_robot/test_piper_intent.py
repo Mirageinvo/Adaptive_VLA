@@ -32,20 +32,20 @@ class IntentTests(TestCase):
             aligned(oracle, 10)
 
     def test_two_independent_state_paths_keep_all_other_inputs(self):
-        state = np.arange(14, dtype=np.float32)
+        state = np.arange(7, dtype=np.float32)
         row = {"state": state, "images": object()}
         for path in ("both", "prompt", "projection"):
             prompt, projected = modified_inputs(row, .05, path)
             self.assertIs(prompt["images"], row["images"])
-            self.assertAlmostEqual(prompt["state"][-1], 13 if path == "projection" else .05)
-            self.assertAlmostEqual(projected[-1], 13 if path == "prompt" else .05)
+            self.assertAlmostEqual(prompt["state"][-1], 6 if path == "projection" else .05)
+            self.assertAlmostEqual(projected[-1], 6 if path == "prompt" else .05)
             for values in (prompt["state"], projected):
                 np.testing.assert_array_equal(values[:-1], state[:-1])
-        np.testing.assert_array_equal(state, np.arange(14))
+        np.testing.assert_array_equal(state, np.arange(7))
 
     def test_intervention_controls_and_bounds(self):
         def sample(t):
-            return dict(start=t, images=t, state=np.array([t] * 13 + [.0995 if t == 24 else .065], np.float32))
+            return dict(start=t, images=t, state=np.array([t] * 6 + [.0995 if t == 24 else .065], np.float32))
 
         def predict(policy, row, projection):
             return row["images"], row["state"][1], row["state"][-1], projection[-1]

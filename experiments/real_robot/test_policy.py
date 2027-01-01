@@ -1,5 +1,6 @@
 """Check PiPER shapes, early exits and masked losses on the small BAR fixture."""
 
+import ast
 import copy
 from dataclasses import replace
 import unittest
@@ -11,14 +12,49 @@ import torch
 import k26_model
 import k34_model
 
-from .policy import decode_tree, make_tree, tree_loss
-from .data import MODEL_CAMERAS
+from .policy import (check_model_contract, decode_tree, make_tree, migrate_state_projection,
+                     prepare_bar_observation, tree_loss)
+from .data import MODEL_CAMERAS, MODEL_CONTRACT, PROPRIO_DIM
 from .observe import Observation, ObservationRunner, Plan
 from .offline import grip_changes, timing_summary
 from .tree import losses
 
 
 class PolicyTests(unittest.TestCase):
+    def test_prompt_contains_exactly_the_seven_calibrated_values(self):
+        row = dict(state=np.arange(PROPRIO_DIM, dtype=np.float32),
+                   images=np.zeros((2, 480, 640, 3), np.uint8), cameras=MODEL_CAMERAS, instruction="stack cans")
+        center = [2] * PROPRIO_DIM
+        scale = [2] * PROPRIO_DIM
+        prompt, images = prepare_bar_observation(row, center, scale)
+        prompt_state = prompt[1]["content"][-1]["text"].split("State: ")[1].split(". Task:")[0]
+        self.assertEqual(ast.literal_eval(prompt_state), [-1, -.5, 0, .5, 1, 1.5, 2])
+        self.assertEqual(len(images), 2)
+        check_model_contract(dict(MODEL_CONTRACT, state_center=center, state_scale=scale))
+        with self.assertRaisesRegex(ValueError, "right-arm 7D"):
+            check_model_contract(dict(MODEL_CONTRACT, state_center=center, state_scale=scale, state_dim=14))
+        for width in (6, 14):
+            row["state"] = np.zeros(width, dtype=np.float32)
+            with self.assertRaisesRegex(ValueError, "six right-arm"):
+                prepare_bar_observation(row, center, scale)
+
+    def test_migration_transfers_right_affine_map_with_bias(self):
+        rng = torch.Generator().manual_seed(4333)
+        weight = torch.randn(6, 14, generator=rng, dtype=torch.float64)
+        bias = torch.randn(6, generator=rng, dtype=torch.float64)
+        old_center = np.arange(14, dtype=np.float32) / 4
+        old_scale = np.arange(1, 15, dtype=np.float32) / 2
+        center = np.arange(-3, 4, dtype=np.float32) / 7
+        scale = np.arange(3, 10, dtype=np.float32) / 5
+        new_weight, new_bias = migrate_state_projection(weight, bias, old_center, old_scale, center, scale)
+        q = torch.randn(5, PROPRIO_DIM, generator=rng, dtype=torch.float64)
+        reference = (q - torch.tensor(old_center[7:])) / torch.tensor(old_scale[7:])
+        expected = reference @ weight[:, 7:].T + bias
+        result = ((q - torch.tensor(center)) / torch.tensor(scale)) @ new_weight.T + new_bias
+        torch.testing.assert_close(result, expected, atol=1e-12, rtol=0)
+        with self.assertRaisesRegex(ValueError, "Malformed legacy"):
+            migrate_state_projection(new_weight, new_bias, old_center, old_scale, center, scale)
+
     def test_grip_switch_timing_uses_ordered_prefixes_and_skips_jitter(self):
         probability = np.ones(40)
         probability[4] = 0
@@ -85,7 +121,7 @@ class PolicyTests(unittest.TestCase):
     def test_observation_only_prefix_and_rejections(self):
         task = "pick_place_green_beans"
         observation = Observation("demo", 0, task, 0, MODEL_CAMERAS,
-                                  np.zeros((2, 480, 640, 3), np.uint8), np.zeros(14, np.float32))
+                                  np.zeros((2, 480, 640, 3), np.uint8), np.zeros(PROPRIO_DIM, np.float32))
         plan = Plan("demo", 0, task, "fixture", 0,
                     np.arange(120, dtype=np.float32).reshape(20, 6), np.linspace(0, 1, 20))
         runner = ObservationRunner(lambda obs: plan, session_id="demo", task=task,
@@ -115,12 +151,14 @@ class PolicyTests(unittest.TestCase):
 
     def test_piper_early_exits_and_masked_targets(self):
         bar = k26_model.fake_bar(torch)
-        center = np.linspace(-1, 1, 14, dtype=np.float32)
-        scale = np.linspace(0.1, 1, 14, dtype=np.float32)
+        center = np.linspace(-1, 1, PROPRIO_DIM, dtype=np.float32)
+        scale = np.linspace(0.1, 1, PROPRIO_DIM, dtype=np.float32)
         source = make_tree(copy.deepcopy(bar), center, scale, seed=101, checkpoint=False).eval()
         model = make_tree(bar, center, scale, seed=101, joint=True, parent_state=source.state_dict(),
                           checkpoint=False).eval()
-        state = torch.ones(2, 14)
+        state = torch.ones(2, PROPRIO_DIM)
+        self.assertEqual(model.state_proj.in_features, PROPRIO_DIM)
+        self.assertEqual(model.state_indices, list(range(PROPRIO_DIM)))
         inputs = k26_model.fake_batch(torch, B=2)
         with torch.no_grad():
             reference = source(inputs, 1, state)

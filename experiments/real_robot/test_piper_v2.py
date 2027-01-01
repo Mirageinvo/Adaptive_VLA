@@ -16,7 +16,7 @@ import numpy as np
 
 from .observe import Observation, Plan
 from .piper_control import Controller, Limits, TICK_NS, requested_waypoints, retimed_targets, verify_prefix, warm_projector
-from .piper_robot import (AwaitingFrame, CAMERA_TOPICS, COMMAND_TOPIC, JOINT_TOPICS, Inputs, ROS_JOINTS,
+from .piper_robot import (AwaitingFrame, CAMERA_TOPICS, COMMAND_TOPIC, JOINT_TOPIC, Inputs, ROS_JOINTS,
                           command_output, decode_image, decode_joints, driver_contract, run_session)
 from .piper_trajectory import MotionRejected, monotone_coefficients, polynomial_peaks, retime_variable
 from .protocol import IMAGE_SHAPE, MODEL_CAMERAS
@@ -39,7 +39,7 @@ class Clock:
 
 def observation(clock):
     return Observation("session", 1, TASK, clock.now, MODEL_CAMERAS, np.zeros((2, *IMAGE_SHAPE), np.uint8),
-                       np.r_[np.zeros(7), RIGHT].astype(np.float32), (101, 102, 103, 104))
+                       RIGHT.astype(np.float32), (101, 102, 103))
 
 
 def plan_for(obs, mode="width_m"):
@@ -52,7 +52,7 @@ def plan_for(obs, mode="width_m"):
     return Plan(obs.session_id, obs.observation_id, obs.task, "checkpoint", 1, arm, probability, **fields)
 
 
-class PiperV2Tests(unittest.TestCase):
+class PiperV3Tests(unittest.TestCase):
     def setUp(self):
         self.clock = Clock()
         self.limits = Limits.from_mapping(PROFILE)
@@ -105,7 +105,7 @@ class PiperV2Tests(unittest.TestCase):
         self.assertLess(prefix[-1, 0], plan.joints_rad[7, 0])
 
         position[0] += 2 * self.limits.tracking_tolerance[0]
-        new = replace(self.obs, state=np.r_[np.zeros(7), position].astype(np.float32),
+        new = replace(self.obs, state=position.astype(np.float32),
                       received_ns=self.clock.now, observation_id=2)
         with self.assertRaisesRegex(ValueError, "stopped following"):
             controller.run(new, replace(plan, observation_id=2, plan_id=2))
@@ -135,25 +135,28 @@ class PiperV2Tests(unittest.TestCase):
 
     def test_stack_candidate_contract_pins_artifact_depth_and_projection(self):
         from .piper_robot import check_policy_info
-        from .stack_policy import ARTIFACTS, STAGE, descriptor
-        from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, SCHEMA_VERSION
+        from .stack_policy import STAGE
+        from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, PROPRIO_DIM, SCHEMA_VERSION
 
-        name = "L16-v4"
-        checkpoint = ARTIFACTS[name]
+        name = "L16-right7"
+        checkpoint = "1" * 64
+        provenance = dict(candidate=name, candidate_sha256=checkpoint, task=TASK, proprio_dim=PROPRIO_DIM)
         fields = dict(stage=STAGE, task=TASK, policy="tree", depth=16, grip_mode="open_probability",
                       schema_version=SCHEMA_VERSION, horizon=HORIZON, execute=EXECUTE, frequency_hz=FREQUENCY_HZ,
-                      checkpoint_id=checkpoint, cameras=MODEL_CAMERAS,
-                      provenance_json=json.dumps(dict(descriptor(name), candidate_sha256=checkpoint)))
+                      checkpoint_id=checkpoint, cameras=MODEL_CAMERAS, proprio_dim=PROPRIO_DIM,
+                      provenance_json=json.dumps(provenance))
         args = dict(stage="joint", task=TASK, policy="tree", depth=16, candidate=name,
                     timing="projected", execute=True, checkpoint=checkpoint)
-        check_policy_info(SimpleNamespace(**fields), SimpleNamespace(**args))
-        for changes in (dict(timing="raw"), dict(depth=8), dict(candidate=None), dict(checkpoint="wrong")):
-            with self.subTest(changes=changes), self.assertRaises(ValueError):
-                check_policy_info(SimpleNamespace(**fields), SimpleNamespace(**(args | changes)))
-        with self.assertRaises(ValueError):
-            forged = fields | dict(provenance_json=json.dumps(dict(descriptor(name), candidate_sha256=checkpoint,
-                                                                    observe_only=True)))
-            check_policy_info(SimpleNamespace(**forged), SimpleNamespace(**args))
+        with patch("experiments.real_robot.stack_policy.check_descriptor", return_value=16) as validate:
+            check_policy_info(SimpleNamespace(**fields), SimpleNamespace(**args))
+            validate.assert_called_once_with(provenance, task=TASK, name=name, checkpoint=checkpoint)
+            for changes in (dict(timing="raw"), dict(depth=8), dict(candidate=None), dict(checkpoint="wrong")):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    check_policy_info(SimpleNamespace(**fields), SimpleNamespace(**(args | changes)))
+            for changes in (dict(schema_version=2), dict(proprio_dim=14),
+                            dict(provenance_json=json.dumps(dict(provenance, observe_only=True)))):
+                with self.subTest(changes=changes), self.assertRaises(ValueError):
+                    check_policy_info(SimpleNamespace(**(fields | changes)), SimpleNamespace(**args))
 
     def test_rejects_bad_tail_width_and_out_of_range_start_targets(self):
         for channel in (1, 2, 3, 6):
@@ -165,8 +168,8 @@ class PiperV2Tests(unittest.TestCase):
                 plan.joints_rad[-1, channel] = 10
             else:
                 state = self.obs.state.copy()
-                state[7 + channel] = -.00431 if channel == 1 else .00433
-                measured = state[7:].astype(float)
+                state[channel] = -.00431 if channel == 1 else .00433
+                measured = state.astype(float)
                 plan.joints_rad[0, channel] = measured[channel]
                 self.obs = replace(self.obs, state=state)
                 controller.io = lambda: (measured, np.zeros(6))
@@ -269,7 +272,7 @@ class PiperV2Tests(unittest.TestCase):
         def publish_feedback(position):
             sec, nanosec = divmod(self.clock.now, 1_000_000_000)
             stamp = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=sec, nanosec=nanosec)))
-            for key in (*MODEL_CAMERAS, "fl", "fr"):
+            for key in (*MODEL_CAMERAS, "fr"):
                 inputs.record(key, stamp, lambda _: (position, velocity))
 
         publish_feedback(RIGHT)
@@ -488,7 +491,7 @@ class PiperV2Tests(unittest.TestCase):
         node.get_subscriptions_info_by_topic = lambda topic: []
         report = driver_contract(node)
         self.assertEqual(report["variant"], "driver_command_service")
-        self.assertFalse(report["can_publish_v2"])
+        self.assertFalse(report["can_publish_v3"])
         node.get_service_names_and_types = lambda: []
         replace_subscriber = SimpleNamespace(node_name="other_arm", node_namespace="/fr",
                                              topic_type="sensor_msgs/msg/JointState")
@@ -498,7 +501,7 @@ class PiperV2Tests(unittest.TestCase):
     def test_sensor_duplicates_do_not_refresh_and_interlock_cannot_rearm(self):
         inputs = Inputs(self.clock.read, max_age_ns=150, max_skew_ns=80, future_ns=20, clock=self.clock.read)
         msg = SimpleNamespace(header=SimpleNamespace(stamp=SimpleNamespace(sec=1, nanosec=0)))
-        for key in (*MODEL_CAMERAS, "fl", "fr"):
+        for key in (*MODEL_CAMERAS, "fr"):
             value = np.zeros(IMAGE_SHAPE, np.uint8) if key in MODEL_CAMERAS else (RIGHT, np.zeros(6))
             inputs.record(key, msg, lambda _: value)
         obs = inputs.snapshot("session", 1, TASK, ())
@@ -522,7 +525,7 @@ class PiperV2Tests(unittest.TestCase):
                         future_ns=20_000_000, clock=self.clock.read)
         pixels = np.zeros(IMAGE_SHAPE, np.uint8)
         commands = []
-        streams = (*MODEL_CAMERAS, "fl", "fr")
+        streams = (*MODEL_CAMERAS, "fr")
 
         def feedback(stamp, position=RIGHT, keys=streams):
             seconds, nanoseconds = divmod(stamp, 1_000_000_000)
@@ -559,7 +562,7 @@ class PiperV2Tests(unittest.TestCase):
         feedback(self.clock.now, result[-1])
         second = inputs.snapshot("session", 2, TASK, first.source_stamps_ns)
         self.assertGreater(min(second.source_stamps_ns), sent_ros)
-        np.testing.assert_allclose(second.state[7:], result[-1], atol=1e-7)
+        np.testing.assert_allclose(second.state, result[-1], atol=1e-7)
         second_plan = replace(first_plan, observation_id=2, plan_id=2)
         second_prefix = controller.run(second, second_plan)
         self.assertEqual(len(commands), 16)
@@ -582,7 +585,7 @@ class PiperV2Tests(unittest.TestCase):
         class Predictor:
             digest = "checkpoint"
             grip_mode = "width_m"
-            bar_config = {"state_center": np.tile(RIGHT, 2).tolist()}
+            bar_config = {"state_center": RIGHT.tolist()}
 
             def __call__(self, obs):
                 self.sample = obs
@@ -592,7 +595,27 @@ class PiperV2Tests(unittest.TestCase):
         self.assertGreaterEqual(warm_candidate(policy, TASK), 0.)
         self.assertEqual(policy.sample.session_id, "server-warmup")
         self.assertEqual(policy.sample.images.shape, (2, *IMAGE_SHAPE))
-        np.testing.assert_array_equal(policy.sample.state, np.tile(RIGHT, 2).astype(np.float32))
+        np.testing.assert_array_equal(policy.sample.state, RIGHT.astype(np.float32))
+
+    def test_rpc_rejects_legacy_state_and_requires_right_capture_stamp(self):
+        from .piper_rpc import decode_observation, encode_observation
+
+        encoded = encode_observation(self.obs)
+        self.assertEqual(encoded.right_joint_stamp_ns, self.obs.source_stamps_ns[-1])
+        np.testing.assert_array_equal(decode_observation(encoded).state, self.obs.state)
+        for obs in (replace(self.obs, state=np.zeros(14, np.float32)),
+                    replace(self.obs, source_stamps_ns=(101, 102, 103, 104))):
+            with self.subTest(), self.assertRaises(ValueError):
+                encode_observation(obs)
+        for field, value in (("schema_version", 2), ("right_joint_stamp_ns", 0)):
+            broken = type(encoded)()
+            broken.CopyFrom(encoded)
+            setattr(broken, field, value)
+            with self.subTest(field=field), self.assertRaises(ValueError):
+                decode_observation(broken)
+        encoded.state.extend([0.] * 7)
+        with self.assertRaises(ValueError):
+            decode_observation(encoded)
 
     def test_loopback_rpc_round_trip(self):
         try:
@@ -600,7 +623,7 @@ class PiperV2Tests(unittest.TestCase):
             from concurrent.futures import ThreadPoolExecutor
             from .piper_rpc import OPTIONS, PolicyClient, PolicyService, rpc
         except ModuleNotFoundError as exc:
-            self.skipTest(f"Generate V2 bindings and install RPC dependencies: {exc.name}")
+            self.skipTest(f"Generate V3 bindings and install RPC dependencies: {exc.name}")
 
         class Predict:
             digest = "checkpoint"
@@ -642,6 +665,7 @@ class PiperV2Tests(unittest.TestCase):
         stop = threading.Event()
 
         def subscribe(message_type, topic, callback, qos):
+            self.assertIn(topic, (*CAMERA_TOPICS, JOINT_TOPIC))
             callbacks[topic] = callback
 
         def spin(node):
@@ -654,8 +678,7 @@ class PiperV2Tests(unittest.TestCase):
                 joints = SimpleNamespace(header=header, name=ROS_JOINTS, position=RIGHT.tolist(), velocity=[0.] * 7)
                 for topic in CAMERA_TOPICS:
                     callbacks[topic](image)
-                for topic in JOINT_TOPICS:
-                    callbacks[topic](joints)
+                callbacks[JOINT_TOPIC](joints)
                 stop.wait(.015)
 
         node = SimpleNamespace(create_subscription=subscribe, destroy_node=lambda: None,
