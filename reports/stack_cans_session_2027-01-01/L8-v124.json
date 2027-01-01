@@ -1,0 +1,79 @@
+{
+  "mode": "dev_replay",
+  "checkpoint": "3c13ece410b78cb61ffa5c8f3af717ec45a619d85ed8473c62e00f8ea474bef8",
+  "windows": 24,
+  "assumed_frame_age_ms": 40.0,
+  "commands_published": 0,
+  "no_time_for_8": 22,
+  "max_abs_delta_vs_audit": 1.4901161193847656e-07,
+  "rpc_ms_p50_p95": [
+    285.775,
+    445.419
+  ],
+  "inference_ms_p50_p95": [
+    277.884,
+    434.734
+  ],
+  "age_ms_p50_p95": [
+    325.775,
+    485.419
+  ],
+  "raw": {
+    "all": {
+      "invalid_or_expired": 1,
+      "velocity": 22,
+      "acceleration": 1
+    },
+    "start": {
+      "invalid_or_expired": 1,
+      "velocity": 6,
+      "acceleration": 1
+    },
+    "close": {
+      "velocity": 8
+    },
+    "open": {
+      "velocity": 8
+    }
+  },
+  "retimed": {
+    "all": {
+      "invalid_or_expired": 1,
+      "duration": 20,
+      "start_bounds": 3
+    },
+    "start": {
+      "invalid_or_expired": 1,
+      "duration": 4,
+      "start_bounds": 3
+    },
+    "close": {
+      "duration": 8
+    },
+    "open": {
+      "duration": 8
+    }
+  },
+  "projected": {
+    "all": {
+      "invalid_or_expired": 3,
+      "duration": 16,
+      "start_bounds": 3,
+      "accepted": 2
+    },
+    "start": {
+      "invalid_or_expired": 1,
+      "duration": 3,
+      "start_bounds": 3,
+      "accepted": 1
+    },
+    "close": {
+      "invalid_or_expired": 2,
+      "duration": 5,
+      "accepted": 1
+    },
+    "open": {
+      "duration": 8
+    }
+  }
+}

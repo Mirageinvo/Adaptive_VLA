@@ -1,0 +1,77 @@
+{
+  "mode": "dev_replay",
+  "checkpoint": "3c13ece410b78cb61ffa5c8f3af717ec45a619d85ed8473c62e00f8ea474bef8",
+  "windows": 545,
+  "assumed_frame_age_ms": 40.0,
+  "commands_published": 0,
+  "no_time_for_8": 528,
+  "max_abs_delta_vs_audit": 1.4901161193847656e-07,
+  "rpc_ms_p50_p95": [
+    311.439,
+    451.827
+  ],
+  "inference_ms_p50_p95": [
+    306.165,
+    447.214
+  ],
+  "age_ms_p50_p95": [
+    351.439,
+    491.827
+  ],
+  "raw": {
+    "all": {
+      "velocity": 524,
+      "invalid_or_expired": 18,
+      "acceleration": 3
+    },
+    "start": {
+      "velocity": 7,
+      "acceleration": 1
+    },
+    "close": {
+      "velocity": 8
+    },
+    "open": {
+      "velocity": 8
+    }
+  },
+  "retimed": {
+    "all": {
+      "start_bounds": 78,
+      "duration": 309,
+      "start_velocity": 140,
+      "invalid_or_expired": 18
+    },
+    "start": {
+      "start_bounds": 4,
+      "duration": 4
+    },
+    "close": {
+      "duration": 8
+    },
+    "open": {
+      "duration": 8
+    }
+  },
+  "projected": {
+    "all": {
+      "start_bounds": 78,
+      "optimizer": 76,
+      "invalid_or_expired": 21,
+      "duration": 225,
+      "start_velocity": 140,
+      "accepted": 5
+    },
+    "start": {
+      "start_bounds": 4,
+      "duration": 3,
+      "invalid_or_expired": 1
+    },
+    "close": {
+      "duration": 8
+    },
+    "open": {
+      "duration": 8
+    }
+  }
+}

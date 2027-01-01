@@ -1,0 +1,9 @@
+index, uuid, utilization.gpu [%], memory.used [MiB]
+0, GPU-a801f675-c81b-609e-0103-e45c590ce937, 0 %, 23904 MiB
+1, GPU-6d1cf9c7-d23e-f3fa-2329-f81a5ce430e4, 100 %, 26525 MiB
+2, GPU-75a40478-04ee-f7cc-20e9-d7aa7548e640, 99 %, 39299 MiB
+3, GPU-d5bbe3bc-f62e-8bf1-45a6-451062dcbd10, 100 %, 65959 MiB
+4, GPU-e919f389-67ca-c1d3-5f6a-b69a64584a96, 85 %, 53297 MiB
+5, GPU-833b28d8-10a6-3e10-ad6c-53870dbd45fe, 100 %, 30209 MiB
+6, GPU-73b30fd1-350c-9607-012c-9a273ca90a69, 100 %, 55517 MiB
+7, GPU-aa2f94b2-729b-4d93-346f-64d6a38a26a1, 45 %, 73629 MiB

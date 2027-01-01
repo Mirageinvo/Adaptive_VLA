@@ -165,7 +165,7 @@ class Controller:
                  max_tick_lateness_ns, io, prepare_publish=None, commit=None, timing="raw",
                  clock=monotonic_ns, wait=None, continue_after_rejection=False):
         if (max_plan_age_ns <= 0 or not 0 < max_tick_lateness_ns < TICK_NS
-                or grip_mode not in ("width_m", "open_probability") or timing not in ("raw", "retimed")):
+                or grip_mode not in ("width_m", "open_probability") or timing not in ("raw", "retimed", "projected")):
             raise ValueError("Invalid local plan deadline or tick tolerance")
         self.limits, self.session_id, self.task = limits, session_id, task
         self.checkpoint_id, self.grip_mode = checkpoint_id, grip_mode
@@ -180,6 +180,8 @@ class Controller:
         self.wait = self.stopped.wait if wait is None else wait
         self.guard, self.busy = threading.Lock(), threading.Lock()
         self.last_observation = self.last_plan = -1
+        self.last_command = None
+        self.last_budget_ns = None
 
     def stop(self):
         with self.guard:
@@ -212,6 +214,7 @@ class Controller:
             self.busy.release()
 
     def _run(self, observation, plan):
+        self.last_budget_ns = None
         validate_observation(observation)
         self.check_deadline(observation)
         if ((observation.session_id, observation.task) != (self.session_id, self.task)
@@ -228,7 +231,16 @@ class Controller:
         if np.any(np.abs(measured - original) > self.limits.drift_tolerance):
             raise ValueError("Right arm moved since its planning observation")
         self.last_plan, self.last_observation = plan.plan_id, observation.observation_id
-        if self.timing == "retimed":
+        if self.timing == "projected":
+            from .piper_execution_optimizer import optimized_prefix
+            if self.last_command is not None:
+                self.check_tracking(measured, self.last_command)
+            check_plan_bounds(plan, grip, self.limits)
+            goals = (tree_gripper_goals(grip[:EXECUTE], measured[6], self.limits)
+                     if self.grip_mode == "open_probability" else grip[:EXECUTE])
+            desired = np.column_stack((plan.joints_rad[:EXECUTE], goals))
+            prefix = optimized_prefix(desired, measured, checked_velocity(velocity), self.limits, end_at_rest=True)
+        elif self.timing == "retimed":
             remaining = observation.received_ns + self.max_plan_age_ns - self.clock()
             self.last_retimed = retimed_targets(plan, grip, measured, velocity, self.limits, remaining // TICK_NS)
             prefix = self.last_retimed.targets
@@ -236,7 +248,8 @@ class Controller:
             prefix = plan_targets(plan, grip, measured, velocity, self.limits)
         self.check_deadline(observation)
         start = self.clock()
-        if start + len(prefix) * TICK_NS > observation.received_ns + self.max_plan_age_ns:
+        self.last_budget_ns = observation.received_ns + self.max_plan_age_ns - start - len(prefix) * TICK_NS
+        if self.last_budget_ns < 0:
             raise MotionRejected("duration", "There is no time to finish R8 inside the observation deadline")
         if self.prepare_publish is None:
             return prefix
@@ -246,7 +259,9 @@ class Controller:
             due = start + index * TICK_NS
             self.wait(max(0., (due - self.clock()) / 1e9))
             self.check_deadline(observation)
-            position, _ = self.io()
+            position, speed = self.io()
+            if self.timing == "projected" and np.any(np.abs(checked_velocity(speed)) > self.limits.max_velocity[:6]):
+                raise MotionRejected("feedback_velocity", "Velocity limit exceeded during execution")
             self.check_tracking(position, previous)
             send = self.prepare_publish(target)
 
@@ -261,4 +276,5 @@ class Controller:
             with self.guard:
                 self.commit(guarded_send)
             previous = target
+            self.last_command = target.copy()
         return prefix

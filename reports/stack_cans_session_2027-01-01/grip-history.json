@@ -1,0 +1,3789 @@
+{
+  "provenance": {
+    "parent": "c1239477fd2d9b01c53f30c8856d63fcd553dad07d24c2893398a2f7909a58dd",
+    "v1": "e0136a7a62e230c1883be2972b31fb0531baa1955ddd4abe3f7cbda150bda83c",
+    "bank": "59b16200462f6b34bce76f3c30b83da6af83b60fde049379f5583c36ebd74615",
+    "split": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+    "mask": "ad8aecfce767c5613ea9cd8192cd1fae1df9589656e9ed1ed6d85c167a9768d0",
+    "mask_source": "5e6f54be34a77c4519f90475354fd2725586e718c4f3cb4ee8560f77b2147ca7",
+    "limits": "43c15cf4535506bd9895f06c71f6d6171e4635448fc5492f669c72abd4e6a71f",
+    "reference": "203bdc44c575f48f8810f1759048ffd98adb9b70da3a02ebd9282b8360c447d0",
+    "script": "cb9d018088236aef4d6a15545be97c92194912b1cb96ff6ff6e233accc77db72"
+  },
+  "seed": 101,
+  "train_windows": 3259,
+  "dev_windows": 1137,
+  "train_masked": 1066,
+  "r8_windows": 565,
+  "fits": {
+    "history": {
+      "sha256": "3b57c81f631ce5002545f2a33a070109fa5d3c0fd0b12cdccb6dc4aeb860ce07",
+      "epoch": 1,
+      "history": [
+        {
+          "epoch": 0,
+          "dev": 0.5777708888053894
+        },
+        {
+          "epoch": 1,
+          "dev": 0.5737743377685547,
+          "train": 0.14211440619592572
+        },
+        {
+          "epoch": 2,
+          "dev": 0.5792801976203918,
+          "train": 0.13975883180312082
+        },
+        {
+          "epoch": 3,
+          "dev": 0.5990503430366516,
+          "train": 0.13755513537748187
+        },
+        {
+          "epoch": 4,
+          "dev": 0.5981295108795166,
+          "train": 0.13581286560671002
+        },
+        {
+          "epoch": 5,
+          "dev": 0.6138913035392761,
+          "train": 0.1356024220585823
+        },
+        {
+          "epoch": 6,
+          "dev": 0.5991877317428589,
+          "train": 0.13454492894165657
+        },
+        {
+          "epoch": 7,
+          "dev": 0.6049097776412964,
+          "train": 0.1347261313714233
+        },
+        {
+          "epoch": 8,
+          "dev": 0.6221325397491455,
+          "train": 0.13433224664014928
+        },
+        {
+          "epoch": 9,
+          "dev": 0.6218045353889465,
+          "train": 0.1332914534883172
+        },
+        {
+          "epoch": 10,
+          "dev": 0.6188969612121582,
+          "train": 0.13218575073223487
+        },
+        {
+          "epoch": 11,
+          "dev": 0.6294947862625122,
+          "train": 0.13229289782397888
+        },
+        {
+          "epoch": 12,
+          "dev": 0.616008460521698,
+          "train": 0.13264950394046074
+        },
+        {
+          "epoch": 13,
+          "dev": 0.6165239214897156,
+          "train": 0.1322715522027483
+        },
+        {
+          "epoch": 14,
+          "dev": 0.6344799399375916,
+          "train": 0.1320931362170799
+        },
+        {
+          "epoch": 15,
+          "dev": 0.6322546005249023,
+          "train": 0.13102454458381615
+        },
+        {
+          "epoch": 16,
+          "dev": 0.6327669620513916,
+          "train": 0.13075745792365542
+        },
+        {
+          "epoch": 17,
+          "dev": 0.6290802359580994,
+          "train": 0.130273389173489
+        },
+        {
+          "epoch": 18,
+          "dev": 0.6182997822761536,
+          "train": 0.13031743832078635
+        },
+        {
+          "epoch": 19,
+          "dev": 0.6352198719978333,
+          "train": 0.1301411938141374
+        },
+        {
+          "epoch": 20,
+          "dev": 0.6375027894973755,
+          "train": 0.12935876174300326
+        },
+        {
+          "epoch": 21,
+          "dev": 0.6303842067718506,
+          "train": 0.12925435317789807
+        },
+        {
+          "epoch": 22,
+          "dev": 0.6404367089271545,
+          "train": 0.12885858571412517
+        },
+        {
+          "epoch": 23,
+          "dev": 0.6328165531158447,
+          "train": 0.12979423678388782
+        },
+        {
+          "epoch": 24,
+          "dev": 0.6322753429412842,
+          "train": 0.128341832873868
+        },
+        {
+          "epoch": 25,
+          "dev": 0.6406813859939575,
+          "train": 0.1284637655697617
+        },
+        {
+          "epoch": 26,
+          "dev": 0.6362484693527222,
+          "train": 0.12807944679961486
+        },
+        {
+          "epoch": 27,
+          "dev": 0.6480895280838013,
+          "train": 0.12734697233228123
+        },
+        {
+          "epoch": 28,
+          "dev": 0.6418092846870422,
+          "train": 0.12756267292242424
+        },
+        {
+          "epoch": 29,
+          "dev": 0.6467140316963196,
+          "train": 0.1265720666623583
+        },
+        {
+          "epoch": 30,
+          "dev": 0.652899444103241,
+          "train": 0.1267539126908078
+        }
+      ]
+    },
+    "masked_history": {
+      "sha256": "60d428742fc757860ea5746c4cf766e754924e23825db472df571be0fe1d7c4a",
+      "epoch": 17,
+      "history": [
+        {
+          "epoch": 0,
+          "dev": 0.5777708888053894
+        },
+        {
+          "epoch": 1,
+          "dev": 0.5616150498390198,
+          "train": 0.22298653905882554
+        },
+        {
+          "epoch": 2,
+          "dev": 0.5371181964874268,
+          "train": 0.21022588876532575
+        },
+        {
+          "epoch": 3,
+          "dev": 0.5427215695381165,
+          "train": 0.2059413397721216
+        },
+        {
+          "epoch": 4,
+          "dev": 0.5218545794487,
+          "train": 0.20206153378182767
+        },
+        {
+          "epoch": 5,
+          "dev": 0.5294081568717957,
+          "train": 0.2009329304975622
+        },
+        {
+          "epoch": 6,
+          "dev": 0.5185416340827942,
+          "train": 0.19830717497012196
+        },
+        {
+          "epoch": 7,
+          "dev": 0.5066889524459839,
+          "train": 0.19570872713537776
+        },
+        {
+          "epoch": 8,
+          "dev": 0.5319580435752869,
+          "train": 0.19453458298070758
+        },
+        {
+          "epoch": 9,
+          "dev": 0.5205504894256592,
+          "train": 0.19194020403950823
+        },
+        {
+          "epoch": 10,
+          "dev": 0.513573169708252,
+          "train": 0.19041691691267723
+        },
+        {
+          "epoch": 11,
+          "dev": 0.522400438785553,
+          "train": 0.18928856475680483
+        },
+        {
+          "epoch": 12,
+          "dev": 0.5187227725982666,
+          "train": 0.18796591110089245
+        },
+        {
+          "epoch": 13,
+          "dev": 0.5127708911895752,
+          "train": 0.1874623173007778
+        },
+        {
+          "epoch": 14,
+          "dev": 0.5234663486480713,
+          "train": 0.1844062271947954
+        },
+        {
+          "epoch": 15,
+          "dev": 0.5046884417533875,
+          "train": 0.18199423189256705
+        },
+        {
+          "epoch": 16,
+          "dev": 0.5148382186889648,
+          "train": 0.18076581741664924
+        },
+        {
+          "epoch": 17,
+          "dev": 0.5037311911582947,
+          "train": 0.17988824858969332
+        },
+        {
+          "epoch": 18,
+          "dev": 0.510443925857544,
+          "train": 0.17829453360800648
+        },
+        {
+          "epoch": 19,
+          "dev": 0.5203121304512024,
+          "train": 0.1781473494335717
+        },
+        {
+          "epoch": 20,
+          "dev": 0.5198240280151367,
+          "train": 0.17671369761228561
+        },
+        {
+          "epoch": 21,
+          "dev": 0.5253979563713074,
+          "train": 0.17560856760132545
+        },
+        {
+          "epoch": 22,
+          "dev": 0.5285405516624451,
+          "train": 0.1741232812112453
+        },
+        {
+          "epoch": 23,
+          "dev": 0.5304255485534668,
+          "train": 0.1739700277354203
+        },
+        {
+          "epoch": 24,
+          "dev": 0.5387949347496033,
+          "train": 0.17204101778128567
+        },
+        {
+          "epoch": 25,
+          "dev": 0.5473163723945618,
+          "train": 0.1723645883155804
+        },
+        {
+          "epoch": 26,
+          "dev": 0.5423082709312439,
+          "train": 0.17020659820706235
+        },
+        {
+          "epoch": 27,
+          "dev": 0.5497915744781494,
+          "train": 0.16965873641710655
+        },
+        {
+          "epoch": 28,
+          "dev": 0.5457428097724915,
+          "train": 0.1704942249492103
+        },
+        {
+          "epoch": 29,
+          "dev": 0.5520635843276978,
+          "train": 0.16969572270617767
+        },
+        {
+          "epoch": 30,
+          "dev": 0.5409156084060669,
+          "train": 0.16966040899940565
+        }
+      ]
+    }
+  },
+  "reports": {
+    "v1": {
+      "history_spacing": 8,
+      "release_hits_1_to_7": [
+        2,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1
+      ],
+      "release_hit_pairs": 7,
+      "release_episodes_any": 3,
+      "width_hits_8": {
+        "open": 2,
+        "close": 7,
+        "both": 2
+      },
+      "false_hold_commands": 72,
+      "longest_false_hold": 40,
+      "premature_opens": 5,
+      "repeated_close_episodes": 2,
+      "repeated_closes": 2,
+      "stable": {
+        "tolerance_commands": 8,
+        "stable_commands": 3,
+        "nominal_hz": 30,
+        "grip_mode": "open_probability",
+        "width_threshold_mm": null,
+        "switch_detector": "stable_intent_v1",
+        "premature_release_scope": "reviewed_close_to_hold_end_v2",
+        "by_direction": {
+          "close": {
+            "reviewed": 8,
+            "matched": 2,
+            "missed_in_tolerance": 6,
+            "median_signed_commands": -4.5,
+            "mean_absolute_commands": 4.5,
+            "median_signed_ms": -150.0,
+            "mean_absolute_ms": 150.0
+          },
+          "open": {
+            "reviewed": 8,
+            "matched": 8,
+            "missed_in_tolerance": 0,
+            "median_signed_commands": 3.0,
+            "mean_absolute_commands": 2.5,
+            "median_signed_ms": 100.0,
+            "mean_absolute_ms": 83.33333333333333
+          }
+        },
+        "per_episode": {
+          "episode_66.hdf5": [
+            {
+              "action_index": 279,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 95.4,
+              "predicted_action_index": 274,
+              "offset_commands": -5
+            },
+            {
+              "action_index": 476,
+              "direction": "open",
+              "width_before_mm": 66.5,
+              "width_at_index_mm": 69.2,
+              "predicted_action_index": 480,
+              "offset_commands": 4
+            }
+          ],
+          "episode_60.hdf5": [
+            {
+              "action_index": 307,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 96.0,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 554,
+              "direction": "open",
+              "width_before_mm": 65.6,
+              "width_at_index_mm": 69.0,
+              "predicted_action_index": 560,
+              "offset_commands": 6
+            }
+          ],
+          "episode_10.hdf5": [
+            {
+              "action_index": 201,
+              "direction": "close",
+              "width_before_mm": 94.1,
+              "width_at_index_mm": 90.5,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 443,
+              "direction": "open",
+              "width_before_mm": 66.8,
+              "width_at_index_mm": 69.3,
+              "predicted_action_index": 443,
+              "offset_commands": 0
+            }
+          ],
+          "episode_70.hdf5": [
+            {
+              "action_index": 264,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 97.5,
+              "predicted_action_index": 260,
+              "offset_commands": -4
+            },
+            {
+              "action_index": 480,
+              "direction": "open",
+              "width_before_mm": 66.0,
+              "width_at_index_mm": 68.6,
+              "predicted_action_index": 480,
+              "offset_commands": 0
+            }
+          ],
+          "episode_3.hdf5": [
+            {
+              "action_index": 245,
+              "direction": "close",
+              "width_before_mm": 99.5,
+              "width_at_index_mm": 97.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 457,
+              "direction": "open",
+              "width_before_mm": 66.1,
+              "width_at_index_mm": 68.7,
+              "predicted_action_index": 459,
+              "offset_commands": 2
+            }
+          ],
+          "episode_75.hdf5": [
+            {
+              "action_index": 288,
+              "direction": "close",
+              "width_before_mm": 89.5,
+              "width_at_index_mm": 86.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 564,
+              "direction": "open",
+              "width_before_mm": 66.3,
+              "width_at_index_mm": 69.7,
+              "predicted_action_index": 568,
+              "offset_commands": 4
+            }
+          ],
+          "episode_52.hdf5": [
+            {
+              "action_index": 202,
+              "direction": "close",
+              "width_before_mm": 89.6,
+              "width_at_index_mm": 86.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 424,
+              "direction": "open",
+              "width_before_mm": 66.2,
+              "width_at_index_mm": 68.3,
+              "predicted_action_index": 424,
+              "offset_commands": 0
+            }
+          ],
+          "episode_8.hdf5": [
+            {
+              "action_index": 260,
+              "direction": "close",
+              "width_before_mm": 95.1,
+              "width_at_index_mm": 91.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 428,
+              "direction": "open",
+              "width_before_mm": 65.9,
+              "width_at_index_mm": 68.8,
+              "predicted_action_index": 432,
+              "offset_commands": 4
+            }
+          ]
+        },
+        "premature_release": {
+          "episodes": 1,
+          "reviewed_episodes": 8
+        },
+        "hold_consistency": {
+          "reviewed_commands": 1609,
+          "consistent_commands": 1537,
+          "rate": 0.9552517091361094,
+          "per_episode": {
+            "episode_66.hdf5": {
+              "commands": 184,
+              "consistent_commands": 184,
+              "premature_open_indices": []
+            },
+            "episode_60.hdf5": {
+              "commands": 233,
+              "consistent_commands": 233,
+              "premature_open_indices": []
+            },
+            "episode_10.hdf5": {
+              "commands": 224,
+              "consistent_commands": 152,
+              "premature_open_indices": [
+                317,
+                323,
+                331,
+                372,
+                400
+              ]
+            },
+            "episode_70.hdf5": {
+              "commands": 196,
+              "consistent_commands": 196,
+              "premature_open_indices": []
+            },
+            "episode_3.hdf5": {
+              "commands": 162,
+              "consistent_commands": 162,
+              "premature_open_indices": []
+            },
+            "episode_75.hdf5": {
+              "commands": 251,
+              "consistent_commands": 251,
+              "premature_open_indices": []
+            },
+            "episode_52.hdf5": {
+              "commands": 207,
+              "consistent_commands": 207,
+              "premature_open_indices": []
+            },
+            "episode_8.hdf5": {
+              "commands": 152,
+              "consistent_commands": 152,
+              "premature_open_indices": []
+            }
+          }
+        },
+        "phase_joint_errors": {}
+      },
+      "details": {
+        "episode_66.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.15169957280158997,
+            0.3461017906665802,
+            0.03904993087053299,
+            0.04583938419818878,
+            0.06693877279758453,
+            0.06597902625799179,
+            0.08174258470535278
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -5
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.1592714786529541,
+            0.9277576804161072,
+            0.9672307968139648
+          ]
+        },
+        "episode_60.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.020435357466340065,
+            0.000856917817145586,
+            0.0007785031921230257,
+            0.000978704309090972,
+            0.0009485548944212496,
+            0.0008822258678264916,
+            0.0013320334255695343
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -19
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.10563325136899948,
+            0.35707345604896545,
+            0.8637040257453918
+          ]
+        },
+        "episode_10.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.9628955125808716,
+            0.4866422116756439,
+            0.5404677987098694,
+            0.880381166934967,
+            0.9028372168540955,
+            0.8458126187324524,
+            0.7904863357543945
+          ],
+          "false_hold_runs": [
+            [
+              317,
+              320
+            ],
+            [
+              323,
+              328
+            ],
+            [
+              331,
+              344
+            ],
+            [
+              351,
+              352
+            ],
+            [
+              354,
+              360
+            ],
+            [
+              372,
+              376
+            ],
+            [
+              400,
+              440
+            ]
+          ],
+          "premature_open": [
+            317,
+            323,
+            331,
+            372,
+            400
+          ],
+          "close_offsets_within_40": [
+            -20,
+            -9
+          ],
+          "width_tick_8": {
+            "close": 7,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.9332437515258789,
+            0.9986372590065002,
+            0.998840868473053
+          ]
+        },
+        "episode_70.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.5634804368019104,
+            0.7435106039047241,
+            0.31295347213745117,
+            0.4735732674598694,
+            0.1089131087064743,
+            0.197646364569664,
+            0.24167898297309875
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -4
+          ],
+          "width_tick_8": {
+            "close": 1,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.9348284006118774,
+            0.9998266100883484,
+            0.999995231628418
+          ]
+        },
+        "episode_3.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.2926698625087738,
+            0.10297755151987076,
+            0.032968997955322266,
+            0.08133121579885483,
+            0.10113217681646347,
+            0.1008092537522316,
+            0.09873178601264954
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -25,
+            -17
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.8306118845939636,
+            0.9999098777770996,
+            0.9997701048851013
+          ]
+        },
+        "episode_75.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.37750044465065,
+            0.03737325221300125,
+            0.0303849745541811,
+            0.05879780650138855,
+            0.08719229698181152,
+            0.10277847200632095,
+            0.10373689979314804
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -13
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.9997580647468567,
+            0.9998910427093506,
+            0.9999598264694214
+          ]
+        },
+        "episode_52.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.7600321769714355,
+            0.5396605134010315,
+            0.08695501834154129,
+            0.16834697127342224,
+            0.24619285762310028,
+            0.23505300283432007,
+            0.32138490676879883
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -14
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.995692789554596,
+            0.9958692193031311,
+            0.9997336268424988
+          ]
+        },
+        "episode_8.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.025605829432606697,
+            0.004397289827466011,
+            0.008337055332958698,
+            0.017618447542190552,
+            0.01380637101829052,
+            0.01530974730849266,
+            0.021093839779496193
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.10823897272348404,
+            0.2383960634469986,
+            0.9202562570571899
+          ]
+        }
+      }
+    },
+    "history": {
+      "history_spacing": 8,
+      "release_hits_1_to_7": [
+        2,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1
+      ],
+      "release_hit_pairs": 7,
+      "release_episodes_any": 3,
+      "width_hits_8": {
+        "open": 2,
+        "close": 6,
+        "both": 2
+      },
+      "false_hold_commands": 71,
+      "longest_false_hold": 39,
+      "premature_opens": 5,
+      "repeated_close_episodes": 1,
+      "repeated_closes": 1,
+      "stable": {
+        "tolerance_commands": 8,
+        "stable_commands": 3,
+        "nominal_hz": 30,
+        "grip_mode": "open_probability",
+        "width_threshold_mm": null,
+        "switch_detector": "stable_intent_v1",
+        "premature_release_scope": "reviewed_close_to_hold_end_v2",
+        "by_direction": {
+          "close": {
+            "reviewed": 8,
+            "matched": 3,
+            "missed_in_tolerance": 5,
+            "median_signed_commands": -4.0,
+            "mean_absolute_commands": 5.333333333333333,
+            "median_signed_ms": -133.33333333333334,
+            "mean_absolute_ms": 177.77777777777777
+          },
+          "open": {
+            "reviewed": 8,
+            "matched": 7,
+            "missed_in_tolerance": 1,
+            "median_signed_commands": 4.0,
+            "mean_absolute_commands": 2.857142857142857,
+            "median_signed_ms": 133.33333333333334,
+            "mean_absolute_ms": 95.23809523809524
+          }
+        },
+        "per_episode": {
+          "episode_66.hdf5": [
+            {
+              "action_index": 279,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 95.4,
+              "predicted_action_index": 275,
+              "offset_commands": -4
+            },
+            {
+              "action_index": 476,
+              "direction": "open",
+              "width_before_mm": 66.5,
+              "width_at_index_mm": 69.2,
+              "predicted_action_index": 480,
+              "offset_commands": 4
+            }
+          ],
+          "episode_60.hdf5": [
+            {
+              "action_index": 307,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 96.0,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 554,
+              "direction": "open",
+              "width_before_mm": 65.6,
+              "width_at_index_mm": 69.0,
+              "predicted_action_index": 560,
+              "offset_commands": 6
+            }
+          ],
+          "episode_10.hdf5": [
+            {
+              "action_index": 201,
+              "direction": "close",
+              "width_before_mm": 94.1,
+              "width_at_index_mm": 90.5,
+              "predicted_action_index": 193,
+              "offset_commands": -8
+            },
+            {
+              "action_index": 443,
+              "direction": "open",
+              "width_before_mm": 66.8,
+              "width_at_index_mm": 69.3,
+              "predicted_action_index": null,
+              "offset_commands": null
+            }
+          ],
+          "episode_70.hdf5": [
+            {
+              "action_index": 264,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 97.5,
+              "predicted_action_index": 260,
+              "offset_commands": -4
+            },
+            {
+              "action_index": 480,
+              "direction": "open",
+              "width_before_mm": 66.0,
+              "width_at_index_mm": 68.6,
+              "predicted_action_index": 480,
+              "offset_commands": 0
+            }
+          ],
+          "episode_3.hdf5": [
+            {
+              "action_index": 245,
+              "direction": "close",
+              "width_before_mm": 99.5,
+              "width_at_index_mm": 97.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 457,
+              "direction": "open",
+              "width_before_mm": 66.1,
+              "width_at_index_mm": 68.7,
+              "predicted_action_index": 459,
+              "offset_commands": 2
+            }
+          ],
+          "episode_75.hdf5": [
+            {
+              "action_index": 288,
+              "direction": "close",
+              "width_before_mm": 89.5,
+              "width_at_index_mm": 86.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 564,
+              "direction": "open",
+              "width_before_mm": 66.3,
+              "width_at_index_mm": 69.7,
+              "predicted_action_index": 568,
+              "offset_commands": 4
+            }
+          ],
+          "episode_52.hdf5": [
+            {
+              "action_index": 202,
+              "direction": "close",
+              "width_before_mm": 89.6,
+              "width_at_index_mm": 86.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 424,
+              "direction": "open",
+              "width_before_mm": 66.2,
+              "width_at_index_mm": 68.3,
+              "predicted_action_index": 424,
+              "offset_commands": 0
+            }
+          ],
+          "episode_8.hdf5": [
+            {
+              "action_index": 260,
+              "direction": "close",
+              "width_before_mm": 95.1,
+              "width_at_index_mm": 91.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 428,
+              "direction": "open",
+              "width_before_mm": 65.9,
+              "width_at_index_mm": 68.8,
+              "predicted_action_index": 432,
+              "offset_commands": 4
+            }
+          ]
+        },
+        "premature_release": {
+          "episodes": 1,
+          "reviewed_episodes": 8
+        },
+        "hold_consistency": {
+          "reviewed_commands": 1609,
+          "consistent_commands": 1538,
+          "rate": 0.9558732131758857,
+          "per_episode": {
+            "episode_66.hdf5": {
+              "commands": 184,
+              "consistent_commands": 184,
+              "premature_open_indices": []
+            },
+            "episode_60.hdf5": {
+              "commands": 233,
+              "consistent_commands": 233,
+              "premature_open_indices": []
+            },
+            "episode_10.hdf5": {
+              "commands": 224,
+              "consistent_commands": 153,
+              "premature_open_indices": [
+                317,
+                323,
+                331,
+                372,
+                401
+              ]
+            },
+            "episode_70.hdf5": {
+              "commands": 196,
+              "consistent_commands": 196,
+              "premature_open_indices": []
+            },
+            "episode_3.hdf5": {
+              "commands": 162,
+              "consistent_commands": 162,
+              "premature_open_indices": []
+            },
+            "episode_75.hdf5": {
+              "commands": 251,
+              "consistent_commands": 251,
+              "premature_open_indices": []
+            },
+            "episode_52.hdf5": {
+              "commands": 207,
+              "consistent_commands": 207,
+              "premature_open_indices": []
+            },
+            "episode_8.hdf5": {
+              "commands": 152,
+              "consistent_commands": 152,
+              "premature_open_indices": []
+            }
+          }
+        },
+        "phase_joint_errors": {}
+      },
+      "details": {
+        "episode_66.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.15970104932785034,
+            0.39582589268684387,
+            0.04311022907495499,
+            0.05646535009145737,
+            0.08325697481632233,
+            0.07114875316619873,
+            0.07770777493715286
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -4
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.15765468776226044,
+            0.8579429984092712,
+            0.9449646472930908
+          ]
+        },
+        "episode_60.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.025478214025497437,
+            0.0008601253503002226,
+            0.0009647360420785844,
+            0.0014384709065780044,
+            0.00145523261744529,
+            0.0009882973972707987,
+            0.001249737455509603
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -19
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.13279521465301514,
+            0.3687171936035156,
+            0.8584858775138855
+          ]
+        },
+        "episode_10.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.9601614475250244,
+            0.5535067319869995,
+            0.5586276054382324,
+            0.885685384273529,
+            0.9077363610267639,
+            0.8620060086250305,
+            0.7906283140182495
+          ],
+          "false_hold_runs": [
+            [
+              317,
+              320
+            ],
+            [
+              323,
+              328
+            ],
+            [
+              331,
+              344
+            ],
+            [
+              351,
+              352
+            ],
+            [
+              354,
+              360
+            ],
+            [
+              372,
+              376
+            ],
+            [
+              401,
+              440
+            ]
+          ],
+          "premature_open": [
+            317,
+            323,
+            331,
+            372,
+            401
+          ],
+          "close_offsets_within_40": [
+            -8
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.8754387497901917,
+            0.995552122592926,
+            0.9966901540756226
+          ]
+        },
+        "episode_70.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.5371572375297546,
+            0.8313202857971191,
+            0.3216748535633087,
+            0.4804522693157196,
+            0.12095049768686295,
+            0.21109861135482788,
+            0.23116551339626312
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -4
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.8251273036003113,
+            0.9991242289543152,
+            0.9999687671661377
+          ]
+        },
+        "episode_3.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.2944260835647583,
+            0.13122104108333588,
+            0.03786909580230713,
+            0.10081657767295837,
+            0.12289809435606003,
+            0.1111958846449852,
+            0.09281902760267258
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -24,
+            -17
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.6843096017837524,
+            0.9995929598808289,
+            0.9990704655647278
+          ]
+        },
+        "episode_75.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.3898604214191437,
+            0.042060486972332,
+            0.03505176305770874,
+            0.0728362575173378,
+            0.10936035960912704,
+            0.11265596002340317,
+            0.09943830966949463
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -12
+          ],
+          "width_tick_8": {
+            "close": 5,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.9992372989654541,
+            0.9995323419570923,
+            0.9998059868812561
+          ]
+        },
+        "episode_52.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.7479854226112366,
+            0.6422075033187866,
+            0.09458733350038528,
+            0.18574386835098267,
+            0.26400965452194214,
+            0.25433656573295593,
+            0.3117406368255615
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -14
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.9853858947753906,
+            0.9871838688850403,
+            0.998794674873352
+          ]
+        },
+        "episode_8.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.02947297692298889,
+            0.004915874917060137,
+            0.009719888679683208,
+            0.022753609344363213,
+            0.01868535950779915,
+            0.017049087211489677,
+            0.019592462107539177
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.08888531476259232,
+            0.18310697376728058,
+            0.8573792576789856
+          ]
+        }
+      }
+    },
+    "history_spacing10": {
+      "history_spacing": 10,
+      "release_hits_1_to_7": [
+        2,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1
+      ],
+      "release_hit_pairs": 7,
+      "release_episodes_any": 3,
+      "width_hits_8": {
+        "open": 2,
+        "close": 6,
+        "both": 2
+      },
+      "false_hold_commands": 71,
+      "longest_false_hold": 39,
+      "premature_opens": 5,
+      "repeated_close_episodes": 1,
+      "repeated_closes": 1,
+      "stable": {
+        "tolerance_commands": 8,
+        "stable_commands": 3,
+        "nominal_hz": 30,
+        "grip_mode": "open_probability",
+        "width_threshold_mm": null,
+        "switch_detector": "stable_intent_v1",
+        "premature_release_scope": "reviewed_close_to_hold_end_v2",
+        "by_direction": {
+          "close": {
+            "reviewed": 8,
+            "matched": 3,
+            "missed_in_tolerance": 5,
+            "median_signed_commands": -4.0,
+            "mean_absolute_commands": 5.0,
+            "median_signed_ms": -133.33333333333334,
+            "mean_absolute_ms": 166.66666666666666
+          },
+          "open": {
+            "reviewed": 8,
+            "matched": 7,
+            "missed_in_tolerance": 1,
+            "median_signed_commands": 4.0,
+            "mean_absolute_commands": 2.857142857142857,
+            "median_signed_ms": 133.33333333333334,
+            "mean_absolute_ms": 95.23809523809524
+          }
+        },
+        "per_episode": {
+          "episode_66.hdf5": [
+            {
+              "action_index": 279,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 95.4,
+              "predicted_action_index": 275,
+              "offset_commands": -4
+            },
+            {
+              "action_index": 476,
+              "direction": "open",
+              "width_before_mm": 66.5,
+              "width_at_index_mm": 69.2,
+              "predicted_action_index": 480,
+              "offset_commands": 4
+            }
+          ],
+          "episode_60.hdf5": [
+            {
+              "action_index": 307,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 96.0,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 554,
+              "direction": "open",
+              "width_before_mm": 65.6,
+              "width_at_index_mm": 69.0,
+              "predicted_action_index": 560,
+              "offset_commands": 6
+            }
+          ],
+          "episode_10.hdf5": [
+            {
+              "action_index": 201,
+              "direction": "close",
+              "width_before_mm": 94.1,
+              "width_at_index_mm": 90.5,
+              "predicted_action_index": 193,
+              "offset_commands": -8
+            },
+            {
+              "action_index": 443,
+              "direction": "open",
+              "width_before_mm": 66.8,
+              "width_at_index_mm": 69.3,
+              "predicted_action_index": null,
+              "offset_commands": null
+            }
+          ],
+          "episode_70.hdf5": [
+            {
+              "action_index": 264,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 97.5,
+              "predicted_action_index": 261,
+              "offset_commands": -3
+            },
+            {
+              "action_index": 480,
+              "direction": "open",
+              "width_before_mm": 66.0,
+              "width_at_index_mm": 68.6,
+              "predicted_action_index": 480,
+              "offset_commands": 0
+            }
+          ],
+          "episode_3.hdf5": [
+            {
+              "action_index": 245,
+              "direction": "close",
+              "width_before_mm": 99.5,
+              "width_at_index_mm": 97.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 457,
+              "direction": "open",
+              "width_before_mm": 66.1,
+              "width_at_index_mm": 68.7,
+              "predicted_action_index": 459,
+              "offset_commands": 2
+            }
+          ],
+          "episode_75.hdf5": [
+            {
+              "action_index": 288,
+              "direction": "close",
+              "width_before_mm": 89.5,
+              "width_at_index_mm": 86.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 564,
+              "direction": "open",
+              "width_before_mm": 66.3,
+              "width_at_index_mm": 69.7,
+              "predicted_action_index": 568,
+              "offset_commands": 4
+            }
+          ],
+          "episode_52.hdf5": [
+            {
+              "action_index": 202,
+              "direction": "close",
+              "width_before_mm": 89.6,
+              "width_at_index_mm": 86.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 424,
+              "direction": "open",
+              "width_before_mm": 66.2,
+              "width_at_index_mm": 68.3,
+              "predicted_action_index": 424,
+              "offset_commands": 0
+            }
+          ],
+          "episode_8.hdf5": [
+            {
+              "action_index": 260,
+              "direction": "close",
+              "width_before_mm": 95.1,
+              "width_at_index_mm": 91.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 428,
+              "direction": "open",
+              "width_before_mm": 65.9,
+              "width_at_index_mm": 68.8,
+              "predicted_action_index": 432,
+              "offset_commands": 4
+            }
+          ]
+        },
+        "premature_release": {
+          "episodes": 1,
+          "reviewed_episodes": 8
+        },
+        "hold_consistency": {
+          "reviewed_commands": 1609,
+          "consistent_commands": 1538,
+          "rate": 0.9558732131758857,
+          "per_episode": {
+            "episode_66.hdf5": {
+              "commands": 184,
+              "consistent_commands": 184,
+              "premature_open_indices": []
+            },
+            "episode_60.hdf5": {
+              "commands": 233,
+              "consistent_commands": 233,
+              "premature_open_indices": []
+            },
+            "episode_10.hdf5": {
+              "commands": 224,
+              "consistent_commands": 153,
+              "premature_open_indices": [
+                317,
+                323,
+                331,
+                372,
+                401
+              ]
+            },
+            "episode_70.hdf5": {
+              "commands": 196,
+              "consistent_commands": 196,
+              "premature_open_indices": []
+            },
+            "episode_3.hdf5": {
+              "commands": 162,
+              "consistent_commands": 162,
+              "premature_open_indices": []
+            },
+            "episode_75.hdf5": {
+              "commands": 251,
+              "consistent_commands": 251,
+              "premature_open_indices": []
+            },
+            "episode_52.hdf5": {
+              "commands": 207,
+              "consistent_commands": 207,
+              "premature_open_indices": []
+            },
+            "episode_8.hdf5": {
+              "commands": 152,
+              "consistent_commands": 152,
+              "premature_open_indices": []
+            }
+          }
+        },
+        "phase_joint_errors": {}
+      },
+      "details": {
+        "episode_66.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.16006915271282196,
+            0.39934712648391724,
+            0.043252602219581604,
+            0.05677425488829613,
+            0.08367756754159927,
+            0.07145959138870239,
+            0.07746951282024384
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -4
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.15654607117176056,
+            0.8554901480674744,
+            0.9440926909446716
+          ]
+        },
+        "episode_60.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.02562144212424755,
+            0.0008657210855744779,
+            0.0009683209354989231,
+            0.0014477451331913471,
+            0.0014645479386672378,
+            0.0009914827533066273,
+            0.0012457163538783789
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -19
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.13261587917804718,
+            0.36730054020881653,
+            0.8575356006622314
+          ]
+        },
+        "episode_10.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.9601131081581116,
+            0.5572269558906555,
+            0.5594486594200134,
+            0.8860517144203186,
+            0.9079887866973877,
+            0.8627651929855347,
+            0.7902459502220154
+          ],
+          "false_hold_runs": [
+            [
+              317,
+              320
+            ],
+            [
+              323,
+              328
+            ],
+            [
+              331,
+              344
+            ],
+            [
+              351,
+              352
+            ],
+            [
+              354,
+              360
+            ],
+            [
+              372,
+              376
+            ],
+            [
+              401,
+              440
+            ]
+          ],
+          "premature_open": [
+            317,
+            323,
+            331,
+            372,
+            401
+          ],
+          "close_offsets_within_40": [
+            -8
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.8733924627304077,
+            0.995452880859375,
+            0.9966187477111816
+          ]
+        },
+        "episode_70.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.5368587374687195,
+            0.8336333632469177,
+            0.3223130404949188,
+            0.4813566505908966,
+            0.12138926237821579,
+            0.21207159757614136,
+            0.23051948845386505
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -3
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.8218033909797668,
+            0.9991031885147095,
+            0.9999680519104004
+          ]
+        },
+        "episode_3.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.29468175768852234,
+            0.13297927379608154,
+            0.03799901157617569,
+            0.10130669921636581,
+            0.12336121499538422,
+            0.11166856437921524,
+            0.09248531609773636
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -24,
+            -17
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.6801131963729858,
+            0.9995836615562439,
+            0.9990490078926086
+          ]
+        },
+        "episode_75.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.39053070545196533,
+            0.04253440722823143,
+            0.035178326070308685,
+            0.07323385030031204,
+            0.10989896208047867,
+            0.1131456047296524,
+            0.09914463758468628
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -12
+          ],
+          "width_tick_8": {
+            "close": 5,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.9992209672927856,
+            0.9995216131210327,
+            0.9998015761375427
+          ]
+        },
+        "episode_52.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.7479041218757629,
+            0.6459439396858215,
+            0.0948931872844696,
+            0.18647727370262146,
+            0.2647021412849426,
+            0.25548502802848816,
+            0.311030775308609
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -14
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.9850538372993469,
+            0.9869093298912048,
+            0.9987658262252808
+          ]
+        },
+        "episode_8.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.029564300552010536,
+            0.004970461595803499,
+            0.009753193706274033,
+            0.022877145558595657,
+            0.01877382956445217,
+            0.01712309941649437,
+            0.019512910395860672
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.08779038488864899,
+            0.18079130351543427,
+            0.8549695611000061
+          ]
+        }
+      }
+    },
+    "history_spacing12": {
+      "history_spacing": 12,
+      "release_hits_1_to_7": [
+        2,
+        1,
+        0,
+        1,
+        1,
+        1,
+        1
+      ],
+      "release_hit_pairs": 7,
+      "release_episodes_any": 3,
+      "width_hits_8": {
+        "open": 2,
+        "close": 6,
+        "both": 2
+      },
+      "false_hold_commands": 71,
+      "longest_false_hold": 39,
+      "premature_opens": 5,
+      "repeated_close_episodes": 1,
+      "repeated_closes": 1,
+      "stable": {
+        "tolerance_commands": 8,
+        "stable_commands": 3,
+        "nominal_hz": 30,
+        "grip_mode": "open_probability",
+        "width_threshold_mm": null,
+        "switch_detector": "stable_intent_v1",
+        "premature_release_scope": "reviewed_close_to_hold_end_v2",
+        "by_direction": {
+          "close": {
+            "reviewed": 8,
+            "matched": 3,
+            "missed_in_tolerance": 5,
+            "median_signed_commands": -4.0,
+            "mean_absolute_commands": 5.0,
+            "median_signed_ms": -133.33333333333334,
+            "mean_absolute_ms": 166.66666666666666
+          },
+          "open": {
+            "reviewed": 8,
+            "matched": 7,
+            "missed_in_tolerance": 1,
+            "median_signed_commands": 4.0,
+            "mean_absolute_commands": 2.857142857142857,
+            "median_signed_ms": 133.33333333333334,
+            "mean_absolute_ms": 95.23809523809524
+          }
+        },
+        "per_episode": {
+          "episode_66.hdf5": [
+            {
+              "action_index": 279,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 95.4,
+              "predicted_action_index": 275,
+              "offset_commands": -4
+            },
+            {
+              "action_index": 476,
+              "direction": "open",
+              "width_before_mm": 66.5,
+              "width_at_index_mm": 69.2,
+              "predicted_action_index": 480,
+              "offset_commands": 4
+            }
+          ],
+          "episode_60.hdf5": [
+            {
+              "action_index": 307,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 96.0,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 554,
+              "direction": "open",
+              "width_before_mm": 65.6,
+              "width_at_index_mm": 69.0,
+              "predicted_action_index": 560,
+              "offset_commands": 6
+            }
+          ],
+          "episode_10.hdf5": [
+            {
+              "action_index": 201,
+              "direction": "close",
+              "width_before_mm": 94.1,
+              "width_at_index_mm": 90.5,
+              "predicted_action_index": 193,
+              "offset_commands": -8
+            },
+            {
+              "action_index": 443,
+              "direction": "open",
+              "width_before_mm": 66.8,
+              "width_at_index_mm": 69.3,
+              "predicted_action_index": null,
+              "offset_commands": null
+            }
+          ],
+          "episode_70.hdf5": [
+            {
+              "action_index": 264,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 97.5,
+              "predicted_action_index": 261,
+              "offset_commands": -3
+            },
+            {
+              "action_index": 480,
+              "direction": "open",
+              "width_before_mm": 66.0,
+              "width_at_index_mm": 68.6,
+              "predicted_action_index": 480,
+              "offset_commands": 0
+            }
+          ],
+          "episode_3.hdf5": [
+            {
+              "action_index": 245,
+              "direction": "close",
+              "width_before_mm": 99.5,
+              "width_at_index_mm": 97.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 457,
+              "direction": "open",
+              "width_before_mm": 66.1,
+              "width_at_index_mm": 68.7,
+              "predicted_action_index": 459,
+              "offset_commands": 2
+            }
+          ],
+          "episode_75.hdf5": [
+            {
+              "action_index": 288,
+              "direction": "close",
+              "width_before_mm": 89.5,
+              "width_at_index_mm": 86.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 564,
+              "direction": "open",
+              "width_before_mm": 66.3,
+              "width_at_index_mm": 69.7,
+              "predicted_action_index": 568,
+              "offset_commands": 4
+            }
+          ],
+          "episode_52.hdf5": [
+            {
+              "action_index": 202,
+              "direction": "close",
+              "width_before_mm": 89.6,
+              "width_at_index_mm": 86.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 424,
+              "direction": "open",
+              "width_before_mm": 66.2,
+              "width_at_index_mm": 68.3,
+              "predicted_action_index": 424,
+              "offset_commands": 0
+            }
+          ],
+          "episode_8.hdf5": [
+            {
+              "action_index": 260,
+              "direction": "close",
+              "width_before_mm": 95.1,
+              "width_at_index_mm": 91.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 428,
+              "direction": "open",
+              "width_before_mm": 65.9,
+              "width_at_index_mm": 68.8,
+              "predicted_action_index": 432,
+              "offset_commands": 4
+            }
+          ]
+        },
+        "premature_release": {
+          "episodes": 1,
+          "reviewed_episodes": 8
+        },
+        "hold_consistency": {
+          "reviewed_commands": 1609,
+          "consistent_commands": 1538,
+          "rate": 0.9558732131758857,
+          "per_episode": {
+            "episode_66.hdf5": {
+              "commands": 184,
+              "consistent_commands": 184,
+              "premature_open_indices": []
+            },
+            "episode_60.hdf5": {
+              "commands": 233,
+              "consistent_commands": 233,
+              "premature_open_indices": []
+            },
+            "episode_10.hdf5": {
+              "commands": 224,
+              "consistent_commands": 153,
+              "premature_open_indices": [
+                317,
+                323,
+                331,
+                372,
+                401
+              ]
+            },
+            "episode_70.hdf5": {
+              "commands": 196,
+              "consistent_commands": 196,
+              "premature_open_indices": []
+            },
+            "episode_3.hdf5": {
+              "commands": 162,
+              "consistent_commands": 162,
+              "premature_open_indices": []
+            },
+            "episode_75.hdf5": {
+              "commands": 251,
+              "consistent_commands": 251,
+              "premature_open_indices": []
+            },
+            "episode_52.hdf5": {
+              "commands": 207,
+              "consistent_commands": 207,
+              "premature_open_indices": []
+            },
+            "episode_8.hdf5": {
+              "commands": 152,
+              "consistent_commands": 152,
+              "premature_open_indices": []
+            }
+          }
+        },
+        "phase_joint_errors": {}
+      },
+      "details": {
+        "episode_66.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.16046057641506195,
+            0.4029023349285126,
+            0.04340274631977081,
+            0.0570853166282177,
+            0.0840994194149971,
+            0.07177341729402542,
+            0.07723737508058548
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -4
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.15540656447410583,
+            0.8530488014221191,
+            0.9431898593902588
+          ]
+        },
+        "episode_60.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.02576259896159172,
+            0.0008714433060958982,
+            0.0009720803354866803,
+            0.0014572982909157872,
+            0.0014739239122718573,
+            0.0009949688101187348,
+            0.0012414284283295274
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -19
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.13242638111114502,
+            0.36592409014701843,
+            0.8566176295280457
+          ]
+        },
+        "episode_10.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.9600731134414673,
+            0.5610295534133911,
+            0.560276985168457,
+            0.8864477276802063,
+            0.9082615375518799,
+            0.8635492324829102,
+            0.789842963218689
+          ],
+          "false_hold_runs": [
+            [
+              317,
+              320
+            ],
+            [
+              323,
+              328
+            ],
+            [
+              331,
+              344
+            ],
+            [
+              351,
+              352
+            ],
+            [
+              354,
+              360
+            ],
+            [
+              372,
+              376
+            ],
+            [
+              401,
+              440
+            ]
+          ],
+          "premature_open": [
+            317,
+            323,
+            331,
+            372,
+            401
+          ],
+          "close_offsets_within_40": [
+            -8
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.8713375329971313,
+            0.9953508377075195,
+            0.9965459704399109
+          ]
+        },
+        "episode_70.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.5365828275680542,
+            0.835943341255188,
+            0.3229597210884094,
+            0.4823022484779358,
+            0.12181486189365387,
+            0.21301966905593872,
+            0.2298729419708252
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -3
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.8184031844139099,
+            0.999081015586853,
+            0.9999672174453735
+          ]
+        },
+        "episode_3.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.29496434330940247,
+            0.1346965730190277,
+            0.038118112832307816,
+            0.1017627865076065,
+            0.123804971575737,
+            0.11214148253202438,
+            0.09216319769620895
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -24,
+            -17
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.6759870052337646,
+            0.9995744824409485,
+            0.9990279674530029
+          ]
+        },
+        "episode_75.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.3912012279033661,
+            0.04301599785685539,
+            0.03530281409621239,
+            0.07363484054803848,
+            0.11044131219387054,
+            0.11368050426244736,
+            0.09885623306035995
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -12
+          ],
+          "width_tick_8": {
+            "close": 5,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.9992044568061829,
+            0.999510645866394,
+            0.9997969269752502
+          ]
+        },
+        "episode_52.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.7478725910186768,
+            0.6497732400894165,
+            0.09518466144800186,
+            0.1872662752866745,
+            0.26553216576576233,
+            0.25666242837905884,
+            0.3102918863296509
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -14
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.9847190380096436,
+            0.9866245985031128,
+            0.9987373948097229
+          ]
+        },
+        "episode_8.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.029661020264029503,
+            0.00502625759691,
+            0.009784508496522903,
+            0.02299930341541767,
+            0.01886150613427162,
+            0.01719450019299984,
+            0.019434340298175812
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.08673864603042603,
+            0.17860297858715057,
+            0.8526015877723694
+          ]
+        }
+      }
+    },
+    "masked_history": {
+      "history_spacing": 8,
+      "release_hits_1_to_7": [
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "release_hit_pairs": 8,
+      "release_episodes_any": 2,
+      "width_hits_8": {
+        "open": 4,
+        "close": 6,
+        "both": 3
+      },
+      "false_hold_commands": 113,
+      "longest_false_hold": 52,
+      "premature_opens": 5,
+      "repeated_close_episodes": 2,
+      "repeated_closes": 3,
+      "stable": {
+        "tolerance_commands": 8,
+        "stable_commands": 3,
+        "nominal_hz": 30,
+        "grip_mode": "open_probability",
+        "width_threshold_mm": null,
+        "switch_detector": "stable_intent_v1",
+        "premature_release_scope": "reviewed_close_to_hold_end_v2",
+        "by_direction": {
+          "close": {
+            "reviewed": 8,
+            "matched": 4,
+            "missed_in_tolerance": 4,
+            "median_signed_commands": -3.5,
+            "mean_absolute_commands": 5.0,
+            "median_signed_ms": -116.66666666666667,
+            "mean_absolute_ms": 166.66666666666666
+          },
+          "open": {
+            "reviewed": 8,
+            "matched": 7,
+            "missed_in_tolerance": 1,
+            "median_signed_commands": 4.0,
+            "mean_absolute_commands": 2.857142857142857,
+            "median_signed_ms": 133.33333333333334,
+            "mean_absolute_ms": 95.23809523809524
+          }
+        },
+        "per_episode": {
+          "episode_66.hdf5": [
+            {
+              "action_index": 279,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 95.4,
+              "predicted_action_index": 272,
+              "offset_commands": -7
+            },
+            {
+              "action_index": 476,
+              "direction": "open",
+              "width_before_mm": 66.5,
+              "width_at_index_mm": 69.2,
+              "predicted_action_index": 480,
+              "offset_commands": 4
+            }
+          ],
+          "episode_60.hdf5": [
+            {
+              "action_index": 307,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 96.0,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 554,
+              "direction": "open",
+              "width_before_mm": 65.6,
+              "width_at_index_mm": 69.0,
+              "predicted_action_index": 560,
+              "offset_commands": 6
+            }
+          ],
+          "episode_10.hdf5": [
+            {
+              "action_index": 201,
+              "direction": "close",
+              "width_before_mm": 94.1,
+              "width_at_index_mm": 90.5,
+              "predicted_action_index": 193,
+              "offset_commands": -8
+            },
+            {
+              "action_index": 443,
+              "direction": "open",
+              "width_before_mm": 66.8,
+              "width_at_index_mm": 69.3,
+              "predicted_action_index": null,
+              "offset_commands": null
+            }
+          ],
+          "episode_70.hdf5": [
+            {
+              "action_index": 264,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 97.5,
+              "predicted_action_index": 264,
+              "offset_commands": 0
+            },
+            {
+              "action_index": 480,
+              "direction": "open",
+              "width_before_mm": 66.0,
+              "width_at_index_mm": 68.6,
+              "predicted_action_index": 480,
+              "offset_commands": 0
+            }
+          ],
+          "episode_3.hdf5": [
+            {
+              "action_index": 245,
+              "direction": "close",
+              "width_before_mm": 99.5,
+              "width_at_index_mm": 97.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 457,
+              "direction": "open",
+              "width_before_mm": 66.1,
+              "width_at_index_mm": 68.7,
+              "predicted_action_index": 459,
+              "offset_commands": 2
+            }
+          ],
+          "episode_75.hdf5": [
+            {
+              "action_index": 288,
+              "direction": "close",
+              "width_before_mm": 89.5,
+              "width_at_index_mm": 86.4,
+              "predicted_action_index": 293,
+              "offset_commands": 5
+            },
+            {
+              "action_index": 564,
+              "direction": "open",
+              "width_before_mm": 66.3,
+              "width_at_index_mm": 69.7,
+              "predicted_action_index": 568,
+              "offset_commands": 4
+            }
+          ],
+          "episode_52.hdf5": [
+            {
+              "action_index": 202,
+              "direction": "close",
+              "width_before_mm": 89.6,
+              "width_at_index_mm": 86.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 424,
+              "direction": "open",
+              "width_before_mm": 66.2,
+              "width_at_index_mm": 68.3,
+              "predicted_action_index": 424,
+              "offset_commands": 0
+            }
+          ],
+          "episode_8.hdf5": [
+            {
+              "action_index": 260,
+              "direction": "close",
+              "width_before_mm": 95.1,
+              "width_at_index_mm": 91.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 428,
+              "direction": "open",
+              "width_before_mm": 65.9,
+              "width_at_index_mm": 68.8,
+              "predicted_action_index": 432,
+              "offset_commands": 4
+            }
+          ]
+        },
+        "premature_release": {
+          "episodes": 2,
+          "reviewed_episodes": 8
+        },
+        "hold_consistency": {
+          "reviewed_commands": 1609,
+          "consistent_commands": 1496,
+          "rate": 0.9297700435052828,
+          "per_episode": {
+            "episode_66.hdf5": {
+              "commands": 184,
+              "consistent_commands": 184,
+              "premature_open_indices": []
+            },
+            "episode_60.hdf5": {
+              "commands": 233,
+              "consistent_commands": 233,
+              "premature_open_indices": []
+            },
+            "episode_10.hdf5": {
+              "commands": 224,
+              "consistent_commands": 111,
+              "premature_open_indices": [
+                314,
+                365,
+                380
+              ]
+            },
+            "episode_70.hdf5": {
+              "commands": 196,
+              "consistent_commands": 196,
+              "premature_open_indices": []
+            },
+            "episode_3.hdf5": {
+              "commands": 162,
+              "consistent_commands": 162,
+              "premature_open_indices": []
+            },
+            "episode_75.hdf5": {
+              "commands": 251,
+              "consistent_commands": 251,
+              "premature_open_indices": [
+                288,
+                296
+              ]
+            },
+            "episode_52.hdf5": {
+              "commands": 207,
+              "consistent_commands": 207,
+              "premature_open_indices": []
+            },
+            "episode_8.hdf5": {
+              "commands": 152,
+              "consistent_commands": 152,
+              "premature_open_indices": []
+            }
+          }
+        },
+        "phase_joint_errors": {}
+      },
+      "details": {
+        "episode_66.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.28356534242630005,
+            0.5269144177436829,
+            0.10780376940965652,
+            0.12932321429252625,
+            0.15488679707050323,
+            0.14554384350776672,
+            0.141950786113739
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -7
+          ],
+          "width_tick_8": {
+            "close": 5,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.251124769449234,
+            0.902394711971283,
+            0.9692460298538208
+          ]
+        },
+        "episode_60.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.07147478312253952,
+            0.008149681612849236,
+            0.00890874769538641,
+            0.013026870787143707,
+            0.011561188846826553,
+            0.010215407237410545,
+            0.00843425840139389
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -19
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.20810455083847046,
+            0.43170809745788574,
+            0.8750315308570862
+          ]
+        },
+        "episode_10.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.9695854783058167,
+            0.7105064988136292,
+            0.708545446395874,
+            0.9106806516647339,
+            0.9288598895072937,
+            0.874591052532196,
+            0.8240857124328613
+          ],
+          "false_hold_runs": [
+            [
+              314,
+              344
+            ],
+            [
+              346,
+              360
+            ],
+            [
+              365,
+              376
+            ],
+            [
+              380,
+              384
+            ],
+            [
+              385,
+              387
+            ],
+            [
+              388,
+              440
+            ]
+          ],
+          "premature_open": [
+            314,
+            365,
+            380
+          ],
+          "close_offsets_within_40": [
+            -8
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": 5
+          },
+          "release_0_to_2": [
+            0.936703085899353,
+            0.9973036050796509,
+            0.998405396938324
+          ]
+        },
+        "episode_70.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.46690064668655396,
+            0.7184174060821533,
+            0.30513161420822144,
+            0.43068134784698486,
+            0.10760007053613663,
+            0.19536666572093964,
+            0.20791208744049072
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            0
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.7788609862327576,
+            0.9986661672592163,
+            0.9999500513076782
+          ]
+        },
+        "episode_3.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.38747480511665344,
+            0.19940078258514404,
+            0.07239582389593124,
+            0.12746720016002655,
+            0.12562349438667297,
+            0.11499765515327454,
+            0.0962316244840622
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -24,
+            -17
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": 5
+          },
+          "release_0_to_2": [
+            0.7804543972015381,
+            0.9996930360794067,
+            0.9993582367897034
+          ]
+        },
+        "episode_75.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.3780650198459625,
+            0.0994468554854393,
+            0.08278016000986099,
+            0.11805588006973267,
+            0.14536917209625244,
+            0.14958903193473816,
+            0.11884259432554245
+          ],
+          "false_hold_runs": [],
+          "premature_open": [
+            288,
+            296
+          ],
+          "close_offsets_within_40": [
+            -8,
+            5,
+            13
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.9987303614616394,
+            0.9989357590675354,
+            0.9995354413986206
+          ]
+        },
+        "episode_52.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.6552326083183289,
+            0.5191898345947266,
+            0.1328108161687851,
+            0.18575158715248108,
+            0.2176632583141327,
+            0.2079700380563736,
+            0.25474411249160767
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -10
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.9767572283744812,
+            0.9816411733627319,
+            0.9977601766586304
+          ]
+        },
+        "episode_8.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.11624003201723099,
+            0.036032047122716904,
+            0.04577090963721275,
+            0.0651078075170517,
+            0.046064022928476334,
+            0.0398724228143692,
+            0.042731333523988724
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.24662667512893677,
+            0.44311007857322693,
+            0.9609082341194153
+          ]
+        }
+      }
+    },
+    "masked_history_spacing10": {
+      "history_spacing": 10,
+      "release_hits_1_to_7": [
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "release_hit_pairs": 8,
+      "release_episodes_any": 2,
+      "width_hits_8": {
+        "open": 4,
+        "close": 6,
+        "both": 3
+      },
+      "false_hold_commands": 114,
+      "longest_false_hold": 52,
+      "premature_opens": 4,
+      "repeated_close_episodes": 2,
+      "repeated_closes": 2,
+      "stable": {
+        "tolerance_commands": 8,
+        "stable_commands": 3,
+        "nominal_hz": 30,
+        "grip_mode": "open_probability",
+        "width_threshold_mm": null,
+        "switch_detector": "stable_intent_v1",
+        "premature_release_scope": "reviewed_close_to_hold_end_v2",
+        "by_direction": {
+          "close": {
+            "reviewed": 8,
+            "matched": 4,
+            "missed_in_tolerance": 4,
+            "median_signed_commands": -7.0,
+            "mean_absolute_commands": 5.5,
+            "median_signed_ms": -233.33333333333334,
+            "mean_absolute_ms": 183.33333333333334
+          },
+          "open": {
+            "reviewed": 8,
+            "matched": 7,
+            "missed_in_tolerance": 1,
+            "median_signed_commands": 4.0,
+            "mean_absolute_commands": 2.857142857142857,
+            "median_signed_ms": 133.33333333333334,
+            "mean_absolute_ms": 95.23809523809524
+          }
+        },
+        "per_episode": {
+          "episode_66.hdf5": [
+            {
+              "action_index": 279,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 95.4,
+              "predicted_action_index": 272,
+              "offset_commands": -7
+            },
+            {
+              "action_index": 476,
+              "direction": "open",
+              "width_before_mm": 66.5,
+              "width_at_index_mm": 69.2,
+              "predicted_action_index": 480,
+              "offset_commands": 4
+            }
+          ],
+          "episode_60.hdf5": [
+            {
+              "action_index": 307,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 96.0,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 554,
+              "direction": "open",
+              "width_before_mm": 65.6,
+              "width_at_index_mm": 69.0,
+              "predicted_action_index": 560,
+              "offset_commands": 6
+            }
+          ],
+          "episode_10.hdf5": [
+            {
+              "action_index": 201,
+              "direction": "close",
+              "width_before_mm": 94.1,
+              "width_at_index_mm": 90.5,
+              "predicted_action_index": 194,
+              "offset_commands": -7
+            },
+            {
+              "action_index": 443,
+              "direction": "open",
+              "width_before_mm": 66.8,
+              "width_at_index_mm": 69.3,
+              "predicted_action_index": null,
+              "offset_commands": null
+            }
+          ],
+          "episode_70.hdf5": [
+            {
+              "action_index": 264,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 97.5,
+              "predicted_action_index": 264,
+              "offset_commands": 0
+            },
+            {
+              "action_index": 480,
+              "direction": "open",
+              "width_before_mm": 66.0,
+              "width_at_index_mm": 68.6,
+              "predicted_action_index": 480,
+              "offset_commands": 0
+            }
+          ],
+          "episode_3.hdf5": [
+            {
+              "action_index": 245,
+              "direction": "close",
+              "width_before_mm": 99.5,
+              "width_at_index_mm": 97.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 457,
+              "direction": "open",
+              "width_before_mm": 66.1,
+              "width_at_index_mm": 68.7,
+              "predicted_action_index": 459,
+              "offset_commands": 2
+            }
+          ],
+          "episode_75.hdf5": [
+            {
+              "action_index": 288,
+              "direction": "close",
+              "width_before_mm": 89.5,
+              "width_at_index_mm": 86.4,
+              "predicted_action_index": 280,
+              "offset_commands": -8
+            },
+            {
+              "action_index": 564,
+              "direction": "open",
+              "width_before_mm": 66.3,
+              "width_at_index_mm": 69.7,
+              "predicted_action_index": 568,
+              "offset_commands": 4
+            }
+          ],
+          "episode_52.hdf5": [
+            {
+              "action_index": 202,
+              "direction": "close",
+              "width_before_mm": 89.6,
+              "width_at_index_mm": 86.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 424,
+              "direction": "open",
+              "width_before_mm": 66.2,
+              "width_at_index_mm": 68.3,
+              "predicted_action_index": 424,
+              "offset_commands": 0
+            }
+          ],
+          "episode_8.hdf5": [
+            {
+              "action_index": 260,
+              "direction": "close",
+              "width_before_mm": 95.1,
+              "width_at_index_mm": 91.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 428,
+              "direction": "open",
+              "width_before_mm": 65.9,
+              "width_at_index_mm": 68.8,
+              "predicted_action_index": 432,
+              "offset_commands": 4
+            }
+          ]
+        },
+        "premature_release": {
+          "episodes": 2,
+          "reviewed_episodes": 8
+        },
+        "hold_consistency": {
+          "reviewed_commands": 1609,
+          "consistent_commands": 1495,
+          "rate": 0.9291485394655066,
+          "per_episode": {
+            "episode_66.hdf5": {
+              "commands": 184,
+              "consistent_commands": 184,
+              "premature_open_indices": []
+            },
+            "episode_60.hdf5": {
+              "commands": 233,
+              "consistent_commands": 233,
+              "premature_open_indices": []
+            },
+            "episode_10.hdf5": {
+              "commands": 224,
+              "consistent_commands": 110,
+              "premature_open_indices": [
+                314,
+                364,
+                380
+              ]
+            },
+            "episode_70.hdf5": {
+              "commands": 196,
+              "consistent_commands": 196,
+              "premature_open_indices": []
+            },
+            "episode_3.hdf5": {
+              "commands": 162,
+              "consistent_commands": 162,
+              "premature_open_indices": []
+            },
+            "episode_75.hdf5": {
+              "commands": 251,
+              "consistent_commands": 251,
+              "premature_open_indices": [
+                288
+              ]
+            },
+            "episode_52.hdf5": {
+              "commands": 207,
+              "consistent_commands": 207,
+              "premature_open_indices": []
+            },
+            "episode_8.hdf5": {
+              "commands": 152,
+              "consistent_commands": 152,
+              "premature_open_indices": []
+            }
+          }
+        },
+        "phase_joint_errors": {}
+      },
+      "details": {
+        "episode_66.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.2968190312385559,
+            0.5408172607421875,
+            0.11241669952869415,
+            0.13195738196372986,
+            0.1560189574956894,
+            0.144801065325737,
+            0.14031247794628143
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -7
+          ],
+          "width_tick_8": {
+            "close": 5,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.26278436183929443,
+            0.904933512210846,
+            0.970404326915741
+          ]
+        },
+        "episode_60.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.07706573605537415,
+            0.008926507085561752,
+            0.009509631432592869,
+            0.013484358787536621,
+            0.011760861612856388,
+            0.01027005072683096,
+            0.00845362525433302
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -19
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.2200017273426056,
+            0.44777241349220276,
+            0.8823400735855103
+          ]
+        },
+        "episode_10.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.9705016016960144,
+            0.7214078903198242,
+            0.7153307199478149,
+            0.9110184907913208,
+            0.9287269115447998,
+            0.8728687167167664,
+            0.820717990398407
+          ],
+          "false_hold_runs": [
+            [
+              314,
+              344
+            ],
+            [
+              346,
+              360
+            ],
+            [
+              364,
+              376
+            ],
+            [
+              380,
+              384
+            ],
+            [
+              385,
+              387
+            ],
+            [
+              388,
+              440
+            ]
+          ],
+          "premature_open": [
+            314,
+            364,
+            380
+          ],
+          "close_offsets_within_40": [
+            -7
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": 4
+          },
+          "release_0_to_2": [
+            0.9385396242141724,
+            0.9973456263542175,
+            0.9984356760978699
+          ]
+        },
+        "episode_70.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.4741365611553192,
+            0.7227643132209778,
+            0.308111310005188,
+            0.4284428358078003,
+            0.10661642998456955,
+            0.19115345180034637,
+            0.20164768397808075
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            0
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.7805876135826111,
+            0.9986685514450073,
+            0.9999498128890991
+          ]
+        },
+        "episode_3.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.4019394516944885,
+            0.21030974388122559,
+            0.07613494247198105,
+            0.13033780455589294,
+            0.12654094398021698,
+            0.11419828981161118,
+            0.0948038399219513
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -24,
+            -17
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": 5
+          },
+          "release_0_to_2": [
+            0.7871479392051697,
+            0.9996999502182007,
+            0.9993749260902405
+          ]
+        },
+        "episode_75.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.38818442821502686,
+            0.10475152730941772,
+            0.08521509170532227,
+            0.11826938390731812,
+            0.14378848671913147,
+            0.146325945854187,
+            0.11482743173837662
+          ],
+          "false_hold_runs": [],
+          "premature_open": [
+            288
+          ],
+          "close_offsets_within_40": [
+            -8,
+            14
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.9987334609031677,
+            0.9989387392997742,
+            0.9995361566543579
+          ]
+        },
+        "episode_52.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.6632233262062073,
+            0.5280606746673584,
+            0.13518115878105164,
+            0.18528033792972565,
+            0.2149839848279953,
+            0.2031935453414917,
+            0.2472570538520813
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -10
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.9770845770835876,
+            0.9819018244743347,
+            0.9977855682373047
+          ]
+        },
+        "episode_8.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.12526343762874603,
+            0.03931103274226189,
+            0.04859799146652222,
+            0.06737883388996124,
+            0.04708379879593849,
+            0.04011527821421623,
+            0.04264885559678078
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.26045918464660645,
+            0.4605342447757721,
+            0.9630777835845947
+          ]
+        }
+      }
+    },
+    "masked_history_spacing12": {
+      "history_spacing": 12,
+      "release_hits_1_to_7": [
+        1,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "release_hit_pairs": 8,
+      "release_episodes_any": 2,
+      "width_hits_8": {
+        "open": 4,
+        "close": 6,
+        "both": 3
+      },
+      "false_hold_commands": 115,
+      "longest_false_hold": 52,
+      "premature_opens": 4,
+      "repeated_close_episodes": 3,
+      "repeated_closes": 3,
+      "stable": {
+        "tolerance_commands": 8,
+        "stable_commands": 3,
+        "nominal_hz": 30,
+        "grip_mode": "open_probability",
+        "width_threshold_mm": null,
+        "switch_detector": "stable_intent_v1",
+        "premature_release_scope": "reviewed_close_to_hold_end_v2",
+        "by_direction": {
+          "close": {
+            "reviewed": 8,
+            "matched": 4,
+            "missed_in_tolerance": 4,
+            "median_signed_commands": -3.0,
+            "mean_absolute_commands": 4.0,
+            "median_signed_ms": -100.0,
+            "mean_absolute_ms": 133.33333333333334
+          },
+          "open": {
+            "reviewed": 8,
+            "matched": 7,
+            "missed_in_tolerance": 1,
+            "median_signed_commands": 4.0,
+            "mean_absolute_commands": 2.857142857142857,
+            "median_signed_ms": 133.33333333333334,
+            "mean_absolute_ms": 95.23809523809524
+          }
+        },
+        "per_episode": {
+          "episode_66.hdf5": [
+            {
+              "action_index": 279,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 95.4,
+              "predicted_action_index": 273,
+              "offset_commands": -6
+            },
+            {
+              "action_index": 476,
+              "direction": "open",
+              "width_before_mm": 66.5,
+              "width_at_index_mm": 69.2,
+              "predicted_action_index": 480,
+              "offset_commands": 4
+            }
+          ],
+          "episode_60.hdf5": [
+            {
+              "action_index": 307,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 96.0,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 554,
+              "direction": "open",
+              "width_before_mm": 65.6,
+              "width_at_index_mm": 69.0,
+              "predicted_action_index": 560,
+              "offset_commands": 6
+            }
+          ],
+          "episode_10.hdf5": [
+            {
+              "action_index": 201,
+              "direction": "close",
+              "width_before_mm": 94.1,
+              "width_at_index_mm": 90.5,
+              "predicted_action_index": 203,
+              "offset_commands": 2
+            },
+            {
+              "action_index": 443,
+              "direction": "open",
+              "width_before_mm": 66.8,
+              "width_at_index_mm": 69.3,
+              "predicted_action_index": null,
+              "offset_commands": null
+            }
+          ],
+          "episode_70.hdf5": [
+            {
+              "action_index": 264,
+              "direction": "close",
+              "width_before_mm": 99.6,
+              "width_at_index_mm": 97.5,
+              "predicted_action_index": 264,
+              "offset_commands": 0
+            },
+            {
+              "action_index": 480,
+              "direction": "open",
+              "width_before_mm": 66.0,
+              "width_at_index_mm": 68.6,
+              "predicted_action_index": 480,
+              "offset_commands": 0
+            }
+          ],
+          "episode_3.hdf5": [
+            {
+              "action_index": 245,
+              "direction": "close",
+              "width_before_mm": 99.5,
+              "width_at_index_mm": 97.4,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 457,
+              "direction": "open",
+              "width_before_mm": 66.1,
+              "width_at_index_mm": 68.7,
+              "predicted_action_index": 459,
+              "offset_commands": 2
+            }
+          ],
+          "episode_75.hdf5": [
+            {
+              "action_index": 288,
+              "direction": "close",
+              "width_before_mm": 89.5,
+              "width_at_index_mm": 86.4,
+              "predicted_action_index": 280,
+              "offset_commands": -8
+            },
+            {
+              "action_index": 564,
+              "direction": "open",
+              "width_before_mm": 66.3,
+              "width_at_index_mm": 69.7,
+              "predicted_action_index": 568,
+              "offset_commands": 4
+            }
+          ],
+          "episode_52.hdf5": [
+            {
+              "action_index": 202,
+              "direction": "close",
+              "width_before_mm": 89.6,
+              "width_at_index_mm": 86.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 424,
+              "direction": "open",
+              "width_before_mm": 66.2,
+              "width_at_index_mm": 68.3,
+              "predicted_action_index": 424,
+              "offset_commands": 0
+            }
+          ],
+          "episode_8.hdf5": [
+            {
+              "action_index": 260,
+              "direction": "close",
+              "width_before_mm": 95.1,
+              "width_at_index_mm": 91.8,
+              "predicted_action_index": null,
+              "offset_commands": null
+            },
+            {
+              "action_index": 428,
+              "direction": "open",
+              "width_before_mm": 65.9,
+              "width_at_index_mm": 68.8,
+              "predicted_action_index": 432,
+              "offset_commands": 4
+            }
+          ]
+        },
+        "premature_release": {
+          "episodes": 2,
+          "reviewed_episodes": 8
+        },
+        "hold_consistency": {
+          "reviewed_commands": 1609,
+          "consistent_commands": 1494,
+          "rate": 0.9285270354257302,
+          "per_episode": {
+            "episode_66.hdf5": {
+              "commands": 184,
+              "consistent_commands": 184,
+              "premature_open_indices": []
+            },
+            "episode_60.hdf5": {
+              "commands": 233,
+              "consistent_commands": 233,
+              "premature_open_indices": []
+            },
+            "episode_10.hdf5": {
+              "commands": 224,
+              "consistent_commands": 109,
+              "premature_open_indices": [
+                314,
+                364,
+                380
+              ]
+            },
+            "episode_70.hdf5": {
+              "commands": 196,
+              "consistent_commands": 196,
+              "premature_open_indices": []
+            },
+            "episode_3.hdf5": {
+              "commands": 162,
+              "consistent_commands": 162,
+              "premature_open_indices": []
+            },
+            "episode_75.hdf5": {
+              "commands": 251,
+              "consistent_commands": 251,
+              "premature_open_indices": [
+                288
+              ]
+            },
+            "episode_52.hdf5": {
+              "commands": 207,
+              "consistent_commands": 207,
+              "premature_open_indices": []
+            },
+            "episode_8.hdf5": {
+              "commands": 152,
+              "consistent_commands": 152,
+              "premature_open_indices": []
+            }
+          }
+        },
+        "phase_joint_errors": {}
+      },
+      "details": {
+        "episode_66.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.31086114048957825,
+            0.5544454455375671,
+            0.11706528812646866,
+            0.1343149095773697,
+            0.15681055188179016,
+            0.14407753944396973,
+            0.13906188309192657
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -6
+          ],
+          "width_tick_8": {
+            "close": 5,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.275630384683609,
+            0.9073643684387207,
+            0.9715444445610046
+          ]
+        },
+        "episode_60.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.08288563042879105,
+            0.009748883545398712,
+            0.010154036805033684,
+            0.013960554264485836,
+            0.011957013979554176,
+            0.01033136434853077,
+            0.008467309176921844
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -19
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.23287755250930786,
+            0.46483027935028076,
+            0.8893980979919434
+          ]
+        },
+        "episode_10.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.9714668989181519,
+            0.7322536110877991,
+            0.7218180894851685,
+            0.9113592505455017,
+            0.9285733103752136,
+            0.8708847761154175,
+            0.8168589472770691
+          ],
+          "false_hold_runs": [
+            [
+              314,
+              344
+            ],
+            [
+              345,
+              360
+            ],
+            [
+              364,
+              376
+            ],
+            [
+              380,
+              384
+            ],
+            [
+              385,
+              387
+            ],
+            [
+              388,
+              440
+            ]
+          ],
+          "premature_open": [
+            314,
+            364,
+            380
+          ],
+          "close_offsets_within_40": [
+            -7,
+            2
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": 4
+          },
+          "release_0_to_2": [
+            0.9403640627861023,
+            0.9973924160003662,
+            0.9984675049781799
+          ]
+        },
+        "episode_70.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.4807632863521576,
+            0.7268171310424805,
+            0.310247540473938,
+            0.4249492883682251,
+            0.10528898984193802,
+            0.186698317527771,
+            0.1948544681072235
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            0
+          ],
+          "width_tick_8": {
+            "close": 2,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.7824113965034485,
+            0.9986743927001953,
+            0.9999498128890991
+          ]
+        },
+        "episode_3.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.41596099734306335,
+            0.22066058218479156,
+            0.07920143753290176,
+            0.13184082508087158,
+            0.12648002803325653,
+            0.11323432624340057,
+            0.09343002736568451
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -24,
+            -16
+          ],
+          "width_tick_8": {
+            "close": 4,
+            "open": 5
+          },
+          "release_0_to_2": [
+            0.7927855849266052,
+            0.9997064471244812,
+            0.9993882179260254
+          ]
+        },
+        "episode_75.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.3985850512981415,
+            0.11000966280698776,
+            0.08748622983694077,
+            0.11835712939500809,
+            0.14221394062042236,
+            0.14311672747135162,
+            0.11096009612083435
+          ],
+          "false_hold_runs": [],
+          "premature_open": [
+            288
+          ],
+          "close_offsets_within_40": [
+            -8,
+            14
+          ],
+          "width_tick_8": {
+            "close": null,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.9987394213676453,
+            0.9989429116249084,
+            0.999536395072937
+          ]
+        },
+        "episode_52.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.6714670658111572,
+            0.5376378893852234,
+            0.1373828947544098,
+            0.18473169207572937,
+            0.21213358640670776,
+            0.19818513095378876,
+            0.23904664814472198
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [
+            -9
+          ],
+          "width_tick_8": {
+            "close": 3,
+            "open": 0
+          },
+          "release_0_to_2": [
+            0.9775311350822449,
+            0.9822173714637756,
+            0.9978159666061401
+          ]
+        },
+        "episode_8.hdf5": {
+          "p_at_release_lead_1_to_7": [
+            0.1348089575767517,
+            0.042679473757743835,
+            0.05130201205611229,
+            0.06934946030378342,
+            0.04785328358411789,
+            0.04022650048136711,
+            0.04243696853518486
+          ],
+          "false_hold_runs": [],
+          "premature_open": [],
+          "close_offsets_within_40": [],
+          "width_tick_8": {
+            "close": 3,
+            "open": null
+          },
+          "release_0_to_2": [
+            0.27458620071411133,
+            0.4781913161277771,
+            0.9651583433151245
+          ]
+        }
+      }
+    }
+  }
+}

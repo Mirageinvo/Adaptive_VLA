@@ -81,6 +81,80 @@ class PiperV2Tests(unittest.TestCase):
         retimed = retimed_targets(plan, plan.open_probability, RIGHT, np.zeros(6), self.limits, 30)
         np.testing.assert_array_equal(retimed.targets[np.asarray(retimed.waypoint_ticks) - 1], tree)
 
+    def test_projected_prefix_brakes_before_waiting_for_rpc(self):
+        from .piper_control import prefix_dynamics
+
+        position = RIGHT.copy()
+        commands = []
+
+        def publish(target):
+            commands.append(target.copy())
+            position[:] = target
+
+        controller = self.controller(publish=publish, io=lambda: (position, np.zeros(6)), mode="open_probability")
+        controller.timing = "projected"
+        plan = plan_for(self.obs, "open_probability")
+        plan.joints_rad[:, 0] += .06
+        prefix = controller.run(self.obs, plan)
+        self.assertEqual(len(commands), 8)
+        np.testing.assert_array_equal(commands, prefix)
+        stop = np.vstack((prefix, prefix[-1]))
+        verify_prefix(stop, RIGHT, np.zeros(6), self.limits)
+        speeds, _ = prefix_dynamics(stop, RIGHT, np.zeros(6))
+        self.assertLessEqual(abs(speeds[-2, 0]), .5 * self.limits.max_joint_acceleration[0] / 30 + 1e-10)
+        self.assertLess(prefix[-1, 0], plan.joints_rad[7, 0])
+
+        position[0] += 2 * self.limits.tracking_tolerance[0]
+        new = replace(self.obs, state=np.r_[np.zeros(7), position].astype(np.float32),
+                      received_ns=self.clock.now, observation_id=2)
+        with self.assertRaisesRegex(ValueError, "stopped following"):
+            controller.run(new, replace(plan, observation_id=2, plan_id=2))
+        self.assertEqual(len(commands), 8)
+
+    def test_projected_prefix_never_dispatches_if_feedback_is_too_fast_or_budget_expires(self):
+        dispatched = []
+        for failure in ("duration", "feedback_velocity"):
+            with self.subTest(failure=failure):
+                clock = Clock()
+                obs = observation(clock)
+                plan = plan_for(obs)
+                controller = Controller(limits=self.limits, session_id="session", checkpoint_id="checkpoint",
+                                        grip_mode="width_m", task=TASK,
+                                        max_plan_age_ns=500_000_000, max_tick_lateness_ns=15_000_000,
+                                        io=lambda: (RIGHT, np.zeros(6) if clock.now == obs.received_ns
+                                                    else np.ones(6)), timing="projected",
+                                        prepare_publish=lambda row: lambda: dispatched.append(row),
+                                        clock=clock.read, wait=clock.wait)
+                if failure == "duration":
+                    clock.now += 234_000_000
+                    controller.io = lambda: (RIGHT, np.zeros(6))
+                with self.assertRaises(MotionRejected) as error:
+                    controller.run(obs, plan)
+                self.assertEqual(error.exception.reason, failure)
+                self.assertEqual(dispatched, [])
+
+    def test_stack_candidate_contract_pins_artifact_depth_and_projection(self):
+        from .piper_robot import check_policy_info
+        from .stack_policy import ARTIFACTS, STAGE, descriptor
+        from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, SCHEMA_VERSION
+
+        name = "L16-v4"
+        checkpoint = ARTIFACTS[name]
+        fields = dict(stage=STAGE, task=TASK, policy="tree", depth=16, grip_mode="open_probability",
+                      schema_version=SCHEMA_VERSION, horizon=HORIZON, execute=EXECUTE, frequency_hz=FREQUENCY_HZ,
+                      checkpoint_id=checkpoint, cameras=MODEL_CAMERAS,
+                      provenance_json=json.dumps(dict(descriptor(name), candidate_sha256=checkpoint)))
+        args = dict(stage="joint", task=TASK, policy="tree", depth=16, candidate=name,
+                    timing="projected", execute=True, checkpoint=checkpoint)
+        check_policy_info(SimpleNamespace(**fields), SimpleNamespace(**args))
+        for changes in (dict(timing="raw"), dict(depth=8), dict(candidate=None), dict(checkpoint="wrong")):
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                check_policy_info(SimpleNamespace(**fields), SimpleNamespace(**(args | changes)))
+        with self.assertRaises(ValueError):
+            forged = fields | dict(provenance_json=json.dumps(dict(descriptor(name), candidate_sha256=checkpoint,
+                                                                    observe_only=True)))
+            check_policy_info(SimpleNamespace(**forged), SimpleNamespace(**args))
+
     def test_rejects_bad_tail_width_and_out_of_range_start_targets(self):
         for channel in (1, 2, 3, 6):
             controller = self.controller(publish=lambda _: self.fail("Unexpected publication"))
@@ -520,6 +594,8 @@ class PiperV2Tests(unittest.TestCase):
             "sensor_msgs.msg": SimpleNamespace(Image=object(), JointState=object()),
         }
         with TemporaryDirectory() as directory:
+            from .stack_trials import Trial
+
             path = Path(directory) / "token"
             path.write_text(token)
             args = SimpleNamespace(port=port, token_file=path, rpc_timeout_s=2, task=TASK, policy="bar",
@@ -531,8 +607,9 @@ class PiperV2Tests(unittest.TestCase):
                 args.timing = timing
                 with self.subTest(timing=timing):
                     with patch.dict("sys.modules", modules), redirect_stdout(StringIO()) as output:
-                        with self.assertRaises(grpc.RpcError):
-                            run_session(args, self.limits)
+                        with self.assertRaises(grpc.RpcError), \
+                                Trial(Path(directory), "BAR", "observe", {}) as trial:
+                            run_session(args, self.limits, trial)
                     events = [json.loads(line) for line in output.getvalue().splitlines()]
                     rejected = [e for e in events if e["event"] == "dry_run_rejected"]
                     validated = [e for e in events if e["event"] == "dry_run_validated"]
@@ -541,3 +618,7 @@ class PiperV2Tests(unittest.TestCase):
                     self.assertEqual([e["plan_id"] for e in validated], [2])
                     self.assertEqual(validated[0]["timing"], timing)
                     self.assertEqual([e["commands_published"] for e in rejected + validated], [0, 0])
+                    events = [json.loads(line) for line in (trial.path / "events.jsonl").read_text().splitlines()]
+                    self.assertTrue(any(e["kind"] == "prediction" and e["fields"]["plan_joints"] for e in events))
+                    self.assertEqual({e["camera"] for e in events if e["kind"] == "frame"}, set(MODEL_CAMERAS))
+                    self.assertFalse(any(e["kind"] == "published" for e in events))

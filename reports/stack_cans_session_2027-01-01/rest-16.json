@@ -1,0 +1,33 @@
+{
+  "head": "f4e512d9124eb7c59f8f79ce8b110fb2ff0f77f00140ee38405a98c3911b7f2c",
+  "depth": 16,
+  "age_ms": 200.0,
+  "count": 545,
+  "diagnostic": {
+    "raw": {
+      "velocity": 545,
+      "start_velocity": 8,
+      "close_velocity": 8,
+      "open_velocity": 8
+    },
+    "retimed": {
+      "start_bounds": 80,
+      "start_start_bounds": 4,
+      "duration": 321,
+      "start_velocity": 144,
+      "close_duration": 8,
+      "open_duration": 8,
+      "start_duration": 4
+    },
+    "projected": {
+      "start_bounds": 80,
+      "start_start_bounds": 4,
+      "optimizer": 80,
+      "accepted": 241,
+      "start_velocity": 144,
+      "close_accepted": 8,
+      "open_accepted": 8,
+      "start_accepted": 4
+    }
+  }
+}

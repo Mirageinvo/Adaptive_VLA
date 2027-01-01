@@ -1,0 +1,72 @@
+{
+    "mode": "dev_replay",
+    "checkpoint": "227af83041268ba831fffa2bb605f75da8fa107fa8eb52dced103bba425c2ef5",
+    "windows": 545,
+    "assumed_frame_age_ms": 40.0,
+    "commands_published": 0,
+    "no_time_for_8": 7,
+    "max_abs_delta_vs_audit": 1.7881393432617188e-07,
+    "rpc_ms_p50_p95": [
+        100.877,
+        164.518
+    ],
+    "inference_ms_p50_p95": [
+        96.653,
+        156.89
+    ],
+    "age_ms_p50_p95": [
+        140.877,
+        204.518
+    ],
+    "raw": {
+        "all": {
+            "velocity": 545
+        },
+        "start": {
+            "velocity": 8
+        },
+        "close": {
+            "velocity": 8
+        },
+        "open": {
+            "velocity": 8
+        }
+    },
+    "retimed": {
+        "all": {
+            "start_bounds": 80,
+            "duration": 321,
+            "start_velocity": 144
+        },
+        "start": {
+            "start_bounds": 4,
+            "duration": 4
+        },
+        "close": {
+            "duration": 8
+        },
+        "open": {
+            "duration": 8
+        }
+    },
+    "projected": {
+        "all": {
+            "start_bounds": 80,
+            "optimizer": 80,
+            "accepted": 234,
+            "duration": 7,
+            "start_velocity": 144
+        },
+        "start": {
+            "start_bounds": 4,
+            "duration": 1,
+            "accepted": 3
+        },
+        "close": {
+            "accepted": 8
+        },
+        "open": {
+            "accepted": 8
+        }
+    }
+}

@@ -150,11 +150,18 @@ def main():
     parser.add_argument("--codec-run", type=Path)
     parser.add_argument("--tree-run", type=Path)
     parser.add_argument("--observe-grip-head", type=Path)
+    parser.add_argument("--candidate", choices=("L8-v1", "L16-v4"))
+    parser.add_argument("--artifact", type=Path)
+    parser.add_argument("--artifact-sha256")
     parser.add_argument("--grip-sha256")
     parser.add_argument("--stage", choices=("final_only", "joint"))
     parser.add_argument("--depth", type=int, choices=(8, 16, 24))
     parser.add_argument("--device", default="cuda:0")
     args = parser.parse_args()
+    if args.candidate or args.artifact or args.artifact_sha256:
+        if (not all((args.candidate, args.artifact, args.artifact_sha256)) or args.observe_grip_head
+                or args.grip_sha256 or args.task != "stack_cans" or args.policy != "tree" or args.stage != "joint"):
+            parser.error("A pinned candidate requires a distinct Stack Cans joint Tree artifact")
     if args.observe_grip_head is not None or args.grip_sha256 is not None:
         if (not args.observe_grip_head or not args.grip_sha256 or
                 (args.task, args.policy, args.stage, args.depth) != ("stack_cans", "tree", "joint", 8)):
@@ -172,6 +179,10 @@ def main():
     if split["task"] != args.task:
         parser.error("The frozen split belongs to a different task")
     predictor = ReplayPolicy(args, split)
+    if args.candidate:
+        from .stack_policy import install_candidate, STAGE
+        install_candidate(predictor, args.candidate, args.artifact, args.artifact_sha256)
+        args.stage = STAGE
     if args.observe_grip_head:
         from .grip_refit import install_observer
         install_observer(predictor, args.observe_grip_head, args.grip_sha256)

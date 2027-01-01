@@ -2,6 +2,7 @@
 
 from argparse import ArgumentParser
 import json
+import os
 from pathlib import Path
 import signal
 import sys
@@ -12,7 +13,7 @@ from uuid import uuid4
 import numpy as np
 
 from .observe import Observation
-from .piper_control import Controller, Limits
+from .piper_control import Controller, Limits, checked_velocity
 from .piper_trajectory import MotionRejected
 from .protocol import EXECUTE, FREQUENCY_HZ, HORIZON, IMAGE_SHAPE, MODEL_CAMERAS, SCHEMA_VERSION, TASKS
 
@@ -84,6 +85,7 @@ class Inputs:
                 if self.armed and previous is not None and now - previous[1] > self.max_age_ns:
                     self.tripped = True
                 self.samples[key] = (stamp, now, value)
+                return stamp, value
             except ValueError:
                 self.samples.pop(key, None)
                 self.tripped |= self.armed
@@ -150,21 +152,31 @@ class Inputs:
             _, _, values = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
             return values[-1]
 
-    def commit(self, send):
+    def commit(self, send, *, speed_limit=None):
         # Interlock/status callbacks acquire this same lock. Keep ROS message
         # preparation and graph discovery outside the commit critical section.
         with self.lock:
             self._check_interlock()
             _, _, values = self._fresh((*MODEL_CAMERAS, "fl", "fr"))
-            send(values[-1][0])
+            position, velocity = values[-1]
+            if speed_limit is not None and np.any(np.abs(checked_velocity(velocity)) > speed_limit):
+                raise MotionRejected("feedback_velocity", "Joint speed exceeded its limit before dispatch")
+            send(position)
 
 
-def install_inputs(node, inputs, image_type, joint_type, qos):
+def install_inputs(node, inputs, image_type, joint_type, qos, trial=None):
     def receive(key, message, decode):
         try:
-            inputs.record(key, message, decode)
+            sample = inputs.record(key, message, decode)
         except ValueError as exc:
             node.get_logger().warning(f"Rejected {key} feedback: {exc}")
+            return
+        if sample is not None and trial is not None and key in MODEL_CAMERAS:
+            stamp, image = sample
+            try:
+                trial.frame(key, image, stamp)
+            except Exception as exc:
+                trial.fail("system", str(exc))
 
     for camera, topic in zip(MODEL_CAMERAS, CAMERA_TOPICS, strict=True):
         node.create_subscription(image_type, topic,
@@ -234,8 +246,21 @@ def command_output(node, execute, message_type, limits):
 
 
 def check_policy_info(info, args):
+    from .stack_policy import descriptor, STAGE, ARTIFACTS
     expected_grip = "open_probability" if args.policy == "tree" else "width_m"
     stage = args.stage or ""
+    name = getattr(args, "candidate", None)
+    if name:
+        provenance = json.loads(info.provenance_json)
+        spec = descriptor(name)
+        if (info.stage != STAGE or args.task != "stack_cans" or args.policy != "tree" or args.checkpoint != ARTIFACTS[name]
+                or stage != "joint" or args.depth != spec["depth"] or args.timing != spec["timing"]
+                or provenance.get("observe_only") or provenance.get("candidate_sha256") != args.checkpoint
+                or any(provenance.get(k) != v for k, v in spec.items())):
+            raise ValueError("Stack Cans candidate contract mismatch")
+        stage = STAGE
+    elif info.stage == STAGE:
+        raise ValueError("Use the dedicated Stack Cans launcher")
     if info.stage == "joint_observe":
         provenance = json.loads(info.provenance_json)
         if (args.execute or (args.task, args.policy, stage, args.depth) != ("stack_cans", "tree", "joint", 8)
@@ -249,7 +274,7 @@ def check_policy_info(info, args):
         raise ValueError("Server does not match the operator's pinned V2 policy")
 
 
-def run_session(args, limits):
+def run_session(args, limits, trial=None):
     import rclpy
     from rclpy.qos import qos_profile_sensor_data
     from rclpy.signals import SignalHandlerOptions
@@ -259,6 +284,17 @@ def run_session(args, limits):
 
     client = PolicyClient(args.port, read_token(args.token_file))
     halted = threading.Event()
+    finish_requested = threading.Event()
+
+    def record(event, **fields):
+        if trial is not None:
+            trial.event(event, **fields)
+            if not args.execute and event in ("waiting", "dry_run_rejected", "dry_run_validated"):
+                console = {k: v for k, v in fields.items() if k != "targets"}
+                print(json.dumps(dict(event=event, **console), allow_nan=False), flush=True)
+        else:
+            print(json.dumps(dict(event=event, **fields), allow_nan=False), flush=True)
+
     try:
         info = client.info(timeout=args.rpc_timeout_s)
         check_policy_info(info, args)
@@ -268,11 +304,13 @@ def run_session(args, limits):
         controller = None
         deadline = monotonic_ns() + int(args.session_timeout_s * 1e9)
         handlers = {sig: signal.signal(sig, lambda *_: halted.set()) for sig in (signal.SIGTERM, signal.SIGINT)}
+        if trial is not None and args.execute:
+            handlers[signal.SIGUSR1] = signal.signal(signal.SIGUSR1, lambda *_: finish_requested.set())
         try:
             inputs = Inputs(lambda: node.get_clock().now().nanoseconds,
                             max_age_ns=args.sensor_age_ms * 1_000_000, max_skew_ns=args.skew_ms * 1_000_000,
                             future_ns=20_000_000)
-            install_inputs(node, inputs, Image, JointState, qos_profile_sensor_data)
+            install_inputs(node, inputs, Image, JointState, qos_profile_sensor_data, trial)
             if args.execute:
                 from piper_msgs.msg import PiperStatusMsg
                 from std_msgs.msg import Bool
@@ -283,23 +321,50 @@ def run_session(args, limits):
             spin.start()
 
             def check_alive():
-                if halted.is_set() or not rclpy.ok() or not spin.is_alive() or monotonic_ns() >= deadline:
-                    raise ValueError("Local cancellation, session timeout or ROS shutdown")
+                if trial is not None:
+                    trial.check()
+                if halted.is_set():
+                    raise KeyboardInterrupt("Operator cancelled the session")
+                if monotonic_ns() >= deadline:
+                    raise TimeoutError("Session timeout")
+                if not rclpy.ok() or not spin.is_alive():
+                    raise ValueError("ROS feedback stopped")
 
             def io():
                 check_alive()
-                return inputs.current(execute=args.execute)
+                position, velocity = inputs.current(execute=args.execute)
+                if trial is not None:
+                    trial.event("feedback", position=position.tolist(),
+                                velocity=None if velocity is None else velocity.tolist())
+                return position, velocity
 
             def commit(send):
                 def checked_send(latest_position):
                     check_alive()
                     send(latest_position)
-                inputs.commit(checked_send)
+                inputs.commit(checked_send, speed_limit=limits.max_velocity[:6] if args.timing == "projected" else None)
+
+            def recorded_output(publish):
+                if trial is None or publish is None:
+                    return publish
+
+                def prepare(target):
+                    send = publish(target)
+
+                    def send_and_log():
+                        send()
+                        trial.event("published", target=target.tolist(), stamp_ns=monotonic_ns())
+
+                    return send_and_log
+
+                return prepare
 
             session, previous = uuid4().hex, ()
             last_reason = "Waiting for sensors"
+            record("session", session=session, pid=os.getpid(), policy=json.loads(info.provenance_json),
+                   setup=trial.setup if trial is not None else None)
             for observation_id in range(args.cycles):
-                while True:
+                while not finish_requested.is_set():
                     check_alive()
                     try:
                         obs = inputs.snapshot(session, observation_id, args.task, previous)
@@ -310,11 +375,13 @@ def run_session(args, limits):
                         if controller is not None and not isinstance(exc, AwaitingFrame):
                             raise
                         if str(exc) != last_reason:
-                            print(json.dumps(dict(event="waiting", reason=str(exc))), flush=True)
+                            record("waiting", reason=str(exc))
                             last_reason = str(exc)
                         halted.wait(.02)
+                if finish_requested.is_set():
+                    break
                 if controller is None:
-                    prepare_publish = command_output(node, args.execute, JointState, limits)
+                    prepare_publish = recorded_output(command_output(node, args.execute, JointState, limits))
                     controller = Controller(limits=limits, session_id=session, checkpoint_id=info.checkpoint_id,
                                             grip_mode=info.grip_mode, task=args.task,
                                             max_plan_age_ns=args.plan_age_ms * 1_000_000,
@@ -327,33 +394,60 @@ def run_session(args, limits):
                 if remaining <= 0:
                     raise ValueError("Observation expired before RPC")
                 plan, inference_ms = client.predict(obs, timeout=min(args.rpc_timeout_s, remaining / 1e9))
+                if finish_requested.is_set():
+                    break
                 age_ms = (monotonic_ns() - obs.received_ns) / 1e6
                 grip = plan.open_probability if plan.grip_mode == "open_probability" else plan.grip_width_m
-                print(json.dumps(dict(event="prediction", session=session, observation=observation_id,
+                record("prediction", session=session, observation=observation_id,
                                       checkpoint=plan.checkpoint_id, depth=info.depth, grip_mode=plan.grip_mode,
                                       inference_ms=inference_ms, rpc_ms=(monotonic_ns() - started) / 1e6,
                                       observation_age_ms=age_ms, stamps_ns=previous,
                                       current_right=obs.state[7:].tolist(),
+                                      state=obs.state.tolist(),
+                                      plan_joints=plan.joints_rad.tolist(), plan_grip=grip.tolist(),
                                       first_grip=float(grip[0]) if grip is not None and len(grip) else None,
                                       observe_open_h20=grip.tolist() if not args.execute and
                                       plan.grip_mode == "open_probability" and grip is not None else None,
-                                      first_joint_delta_rad=(plan.joints_rad[0] - obs.state[7:13]).tolist()),
-                                 allow_nan=False), flush=True)
+                                      first_joint_delta_rad=(plan.joints_rad[0] - obs.state[7:13]).tolist())
                 try:
                     checked = controller.run(obs, plan)
                 except MotionRejected as exc:
                     if args.execute:
+                        if trial is not None:
+                            trial.fail("safety", exc.reason)
                         raise
-                    print(json.dumps(dict(event="dry_run_rejected", session=session, observation=observation_id,
+                    record("dry_run_rejected", session=session, observation=observation_id,
                                           plan_id=plan.plan_id, reason=exc.reason, detail=str(exc),
-                                          timing=args.timing, commands_published=0)), flush=True)
+                                          timing=args.timing, commands_published=0,
+                                          observation_age_ms=age_ms)
                     continue
                 schedule = controller.last_retimed
-                print(json.dumps(dict(event="prefix_complete" if args.execute else "dry_run_validated",
+                record("prefix_complete" if args.execute else "dry_run_validated",
                                       plan_id=plan.plan_id, targets=checked.tolist(),
                                       timing=args.timing, duration_s=len(checked) / FREQUENCY_HZ,
+                                      budget_margin_ms=controller.last_budget_ns / 1e6,
+                                      observation_age_ms=age_ms,
                                       waypoint_ticks=schedule.waypoint_ticks if schedule else list(range(1, EXECUTE + 1)),
-                                      commands_published=len(checked) if args.execute else 0)), flush=True)
+                                      commands_published=len(checked) if args.execute else 0)
+            if args.execute and trial is not None:
+                if controller is None or controller.last_command is None:
+                    raise ValueError("No command dispatched before finish")
+                controller.stop()
+                ended = monotonic_ns()
+                while True:
+                    check_alive()
+                    try:
+                        obs = inputs.snapshot(session, args.cycles, args.task, previous)
+                    except AwaitingFrame:
+                        halted.wait(.01)
+                        continue
+                    previous = obs.source_stamps_ns
+                    position, _ = io()
+                    controller.check_tracking(position, controller.last_command)
+                    seconds = (monotonic_ns() - ended) / 1e9
+                    if seconds >= 3:
+                        record("settled", seconds=seconds)
+                        break
         finally:
             if controller is not None:
                 controller.stop()
@@ -397,7 +491,12 @@ def main():
     parser.add_argument("--skew-ms", type=int, default=80)
     parser.add_argument("--plan-age-ms", type=int, default=500)
     parser.add_argument("--tick-lateness-ms", type=int, default=15)
-    parser.add_argument("--timing", choices=("raw", "retimed"), default="raw")
+    parser.add_argument("--timing", choices=("raw", "retimed", "projected"), default="raw")
+    from .stack_policy import SOURCES
+    parser.add_argument("--candidate", choices=SOURCES)
+    parser.add_argument("--trial-dir", type=Path)
+    parser.add_argument("--trial-mode", choices=("pilot", "scored"))
+    parser.add_argument("--setup", type=int)
     args = parser.parse_args()
     args.execute = args.mode == "execute"
     if (not 1 <= args.port <= 65535 or min(args.cycles, args.sensor_age_ms, args.skew_ms, args.plan_age_ms) <= 0
@@ -412,9 +511,46 @@ def main():
     profile = json.loads(args.limits.read_text())
     if args.execute and profile.get("calibration_reviewed") is not True:
         parser.error("Execution requires the locally reviewed calibration and command limits")
+    if args.candidate and (args.timing != "projected" or args.plan_age_ms > 500 or args.trial_dir is None):
+        parser.error("A Stack Cans candidate requires projected R8, a budget no greater than 500 ms and a trial directory")
+    if args.execute and args.timing == "projected" and not args.candidate:
+        parser.error("Projected execution requires a pinned Stack Cans candidate")
+    if args.candidate and args.execute and args.trial_mode is None:
+        parser.error("Choose pilot or scored for a Stack Cans attempt")
+    if args.trial_mode and (not args.execute or not args.candidate):
+        parser.error("Pilot and scored are execution modes of the Stack Cans launcher")
+    if (args.trial_mode == "scored") != (args.setup is not None) or (args.setup is not None and args.setup <= 0):
+        parser.error("Scored trials require the physical setup number shown by status")
     try:
-        run_session(args, Limits.from_mapping(profile))
-    except Exception as exc:
+        limits = Limits.from_mapping(profile)
+        if args.candidate:
+            from hashlib import sha256
+            from .stack_trials import Trial
+
+            local = Limits.from_mapping(json.loads(Path(__file__).with_name("piper_dry_run_limits.json").read_text()))
+            if (np.any(limits.max_velocity > local.max_velocity)
+                    or np.any(limits.max_joint_acceleration > local.max_joint_acceleration)
+                    or limits.speed_percent > local.speed_percent or limits.grip_force > local.grip_force
+                    or any(np.any(getattr(limits, field) > getattr(local, field))
+                           for field in ("measurement_tolerance", "drift_tolerance", "tracking_tolerance"))
+                    or args.tick_lateness_ms > 15 or args.sensor_age_ms > 150 or args.skew_ms > 80):
+                raise ValueError("Stack Cans profile exceeds the tested control envelope")
+            modules = ["piper_robot.py", "piper_control.py", "piper_execution_optimizer.py",
+                       "stack_trials.py", "stack_policy.py"]
+            protocol = dict(checkpoint=args.checkpoint, limits_sha256=sha256(args.limits.read_bytes()).hexdigest(),
+                            code={name: sha256(Path(__file__).with_name(name).read_bytes()).hexdigest()
+                                  for name in modules},
+                            cycles=args.cycles, timeout_s=args.session_timeout_s, timing=args.timing,
+                            sensor_age_ms=args.sensor_age_ms, skew_ms=args.skew_ms, plan_age_ms=args.plan_age_ms,
+                            tick_lateness_ms=args.tick_lateness_ms, interlock_topic=args.interlock_topic)
+            with Trial(args.trial_dir, args.candidate, args.trial_mode or "observe", dict(protocol=protocol),
+                       expected_setup=args.setup) as trial:
+                print(json.dumps(dict(event="trial", path=str(trial.path), pid=os.getpid(), setup=trial.setup)),
+                      flush=True)
+                run_session(args, limits, trial)
+        else:
+            run_session(args, limits)
+    except (Exception, KeyboardInterrupt) as exc:
         parser.exit(1, json.dumps(dict(event="stopped", reason=str(exc))) + "\n")
 
 
