@@ -235,10 +235,17 @@ def command_output(node, execute, message_type, limits):
 
 def check_policy_info(info, args):
     expected_grip = "open_probability" if args.policy == "tree" else "width_m"
+    stage = args.stage or ""
+    if info.stage == "joint_observe":
+        provenance = json.loads(info.provenance_json)
+        if (args.execute or (args.task, args.policy, stage, args.depth) != ("stack_cans", "tree", "joint", 8)
+                or provenance.get("observe_only") is not True or provenance.get("grip_head_sha256") != args.checkpoint):
+            raise ValueError("This grip head is restricted to Stack Cans joint L8 observe")
+        stage = "joint_observe"
     if ((info.schema_version, info.horizon, info.execute, info.frequency_hz, tuple(info.cameras))
             != (SCHEMA_VERSION, HORIZON, EXECUTE, FREQUENCY_HZ, MODEL_CAMERAS)
             or (info.task, info.policy, info.checkpoint_id, info.stage, info.depth, info.grip_mode)
-            != (args.task, args.policy, args.checkpoint, args.stage or "", args.depth or 0, expected_grip)):
+            != (args.task, args.policy, args.checkpoint, stage, args.depth or 0, expected_grip)):
         raise ValueError("Server does not match the operator's pinned V2 policy")
 
 
@@ -328,6 +335,8 @@ def run_session(args, limits):
                                       observation_age_ms=age_ms, stamps_ns=previous,
                                       current_right=obs.state[7:].tolist(),
                                       first_grip=float(grip[0]) if grip is not None and len(grip) else None,
+                                      observe_open_h20=grip.tolist() if not args.execute and
+                                      plan.grip_mode == "open_probability" and grip is not None else None,
                                       first_joint_delta_rad=(plan.joints_rad[0] - obs.state[7:13]).tolist()),
                                  allow_nan=False), flush=True)
                 try:

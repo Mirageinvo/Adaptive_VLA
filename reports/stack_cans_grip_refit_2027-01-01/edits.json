@@ -1,0 +1,702 @@
+[
+  {
+    "file": "episode_53.hdf5",
+    "sha256": "7a609d45f2183359993adb238ad00d13d7d9987eeae6a4aea19173811cfb3d88",
+    "start": 360,
+    "stop": 368,
+    "label": -1
+  },
+  {
+    "file": "episode_53.hdf5",
+    "sha256": "7a609d45f2183359993adb238ad00d13d7d9987eeae6a4aea19173811cfb3d88",
+    "start": 570,
+    "stop": 577,
+    "label": 1
+  },
+  {
+    "file": "episode_20.hdf5",
+    "sha256": "7fe18ffee5a130639533e48de9b1add7635d6295e52f5dde15d3b920d8d02c2e",
+    "start": 336,
+    "stop": 344,
+    "label": -1
+  },
+  {
+    "file": "episode_20.hdf5",
+    "sha256": "7fe18ffee5a130639533e48de9b1add7635d6295e52f5dde15d3b920d8d02c2e",
+    "start": 559,
+    "stop": 567,
+    "label": 1
+  },
+  {
+    "file": "episode_36.hdf5",
+    "sha256": "cc3cbd8a778b6b2ba711fc3e4314f39e3db8c23965e817de37943a30d1b8cf28",
+    "start": 234,
+    "stop": 242,
+    "label": -1
+  },
+  {
+    "file": "episode_36.hdf5",
+    "sha256": "cc3cbd8a778b6b2ba711fc3e4314f39e3db8c23965e817de37943a30d1b8cf28",
+    "start": 404,
+    "stop": 410,
+    "label": 1
+  },
+  {
+    "file": "episode_77.hdf5",
+    "sha256": "4aa0b0f0bc408974c2589dd7f90897122828dc347d1c8c7a3046b6a49c2ce443",
+    "start": 315,
+    "stop": 323,
+    "label": -1
+  },
+  {
+    "file": "episode_77.hdf5",
+    "sha256": "4aa0b0f0bc408974c2589dd7f90897122828dc347d1c8c7a3046b6a49c2ce443",
+    "start": 608,
+    "stop": 616,
+    "label": 1
+  },
+  {
+    "file": "episode_38.hdf5",
+    "sha256": "b57a2f34b8d03278424a792cadd9ca89c43884f71fa617b5458c706a2b4be518",
+    "start": 259,
+    "stop": 267,
+    "label": -1
+  },
+  {
+    "file": "episode_38.hdf5",
+    "sha256": "b57a2f34b8d03278424a792cadd9ca89c43884f71fa617b5458c706a2b4be518",
+    "start": 518,
+    "stop": 526,
+    "label": 1
+  },
+  {
+    "file": "episode_68.hdf5",
+    "sha256": "1ae634d49469dff2a5763d4218ab5602015193790c4c95d7d371a2968fcb8090",
+    "start": 291,
+    "stop": 299,
+    "label": -1
+  },
+  {
+    "file": "episode_68.hdf5",
+    "sha256": "1ae634d49469dff2a5763d4218ab5602015193790c4c95d7d371a2968fcb8090",
+    "start": 498,
+    "stop": 506,
+    "label": 1
+  },
+  {
+    "file": "episode_56.hdf5",
+    "sha256": "d8aa69496d0511cea4d279b64f18762d895de93d4f84c478fa28d8b7d35b726c",
+    "start": 264,
+    "stop": 272,
+    "label": -1
+  },
+  {
+    "file": "episode_56.hdf5",
+    "sha256": "d8aa69496d0511cea4d279b64f18762d895de93d4f84c478fa28d8b7d35b726c",
+    "start": 434,
+    "stop": 442,
+    "label": 1
+  },
+  {
+    "file": "episode_57.hdf5",
+    "sha256": "a345e8ab448a839687fe419b6061afcd87975d23116383303b35f196c3823b8e",
+    "start": 270,
+    "stop": 278,
+    "label": -1
+  },
+  {
+    "file": "episode_57.hdf5",
+    "sha256": "a345e8ab448a839687fe419b6061afcd87975d23116383303b35f196c3823b8e",
+    "start": 495,
+    "stop": 503,
+    "label": 1
+  },
+  {
+    "file": "episode_42.hdf5",
+    "sha256": "720efdd066ca2bf2772d16b14f2d1ff4ca97e4f68fc5f3ffa754b5eeff2d0ed2",
+    "start": 273,
+    "stop": 281,
+    "label": -1
+  },
+  {
+    "file": "episode_42.hdf5",
+    "sha256": "720efdd066ca2bf2772d16b14f2d1ff4ca97e4f68fc5f3ffa754b5eeff2d0ed2",
+    "start": 505,
+    "stop": 506,
+    "label": 1
+  },
+  {
+    "file": "episode_1.hdf5",
+    "sha256": "41720d43d8e34d19538ff6b800499b317e064f5682822002f2c5058632ffc62c",
+    "start": 317,
+    "stop": 325,
+    "label": -1
+  },
+  {
+    "file": "episode_1.hdf5",
+    "sha256": "41720d43d8e34d19538ff6b800499b317e064f5682822002f2c5058632ffc62c",
+    "start": 560,
+    "stop": 566,
+    "label": 1
+  },
+  {
+    "file": "episode_62.hdf5",
+    "sha256": "53db0c33c33822eeda638c4f31d12b6c6a2e97b306bcbb45a6e280b174f6b6fc",
+    "start": 274,
+    "stop": 282,
+    "label": -1
+  },
+  {
+    "file": "episode_62.hdf5",
+    "sha256": "53db0c33c33822eeda638c4f31d12b6c6a2e97b306bcbb45a6e280b174f6b6fc",
+    "start": 449,
+    "stop": 457,
+    "label": 1
+  },
+  {
+    "file": "episode_13.hdf5",
+    "sha256": "2d7112025ff37ca67a626533754e6dc465b759dd6f43ac24d0f6d1a0f1928069",
+    "start": 228,
+    "stop": 236,
+    "label": -1
+  },
+  {
+    "file": "episode_13.hdf5",
+    "sha256": "2d7112025ff37ca67a626533754e6dc465b759dd6f43ac24d0f6d1a0f1928069",
+    "start": 413,
+    "stop": 420,
+    "label": 1
+  },
+  {
+    "file": "episode_34.hdf5",
+    "sha256": "fac146396688e034077a8f97a617c987ba35e9d19e5f54dd92cbb8ae4c73532e",
+    "start": 237,
+    "stop": 245,
+    "label": -1
+  },
+  {
+    "file": "episode_34.hdf5",
+    "sha256": "fac146396688e034077a8f97a617c987ba35e9d19e5f54dd92cbb8ae4c73532e",
+    "start": 509,
+    "stop": 517,
+    "label": 1
+  },
+  {
+    "file": "episode_79.hdf5",
+    "sha256": "5624a8f7c74ef14488112415df070b3e5ac482260db6bb17ef01d7ba43842576",
+    "start": 284,
+    "stop": 292,
+    "label": -1
+  },
+  {
+    "file": "episode_79.hdf5",
+    "sha256": "5624a8f7c74ef14488112415df070b3e5ac482260db6bb17ef01d7ba43842576",
+    "start": 530,
+    "stop": 538,
+    "label": 1
+  },
+  {
+    "file": "episode_33.hdf5",
+    "sha256": "6155002a61ed341490756cbce2fd436e29c7a6f1bdd140d351a32a8def67df81",
+    "start": 278,
+    "stop": 286,
+    "label": -1
+  },
+  {
+    "file": "episode_33.hdf5",
+    "sha256": "6155002a61ed341490756cbce2fd436e29c7a6f1bdd140d351a32a8def67df81",
+    "start": 511,
+    "stop": 519,
+    "label": 1
+  },
+  {
+    "file": "episode_47.hdf5",
+    "sha256": "a0a8f096a5d702d0839627d2f33784dbc662bf0f066029eed910e2622debdb07",
+    "start": 263,
+    "stop": 271,
+    "label": -1
+  },
+  {
+    "file": "episode_47.hdf5",
+    "sha256": "a0a8f096a5d702d0839627d2f33784dbc662bf0f066029eed910e2622debdb07",
+    "start": 445,
+    "stop": 452,
+    "label": 1
+  },
+  {
+    "file": "episode_2.hdf5",
+    "sha256": "3034936e05af8917cdcb22a7c73fc29c7b23ac7e6f1e61173f74016cb1eab808",
+    "start": 278,
+    "stop": 286,
+    "label": -1
+  },
+  {
+    "file": "episode_2.hdf5",
+    "sha256": "3034936e05af8917cdcb22a7c73fc29c7b23ac7e6f1e61173f74016cb1eab808",
+    "start": 498,
+    "stop": 505,
+    "label": 1
+  },
+  {
+    "file": "episode_12.hdf5",
+    "sha256": "688b0d6c784e5cccfcd02ad37533af5bb6a86551e26e3158b4cfe1e9ef00bde3",
+    "start": 188,
+    "stop": 196,
+    "label": -1
+  },
+  {
+    "file": "episode_12.hdf5",
+    "sha256": "688b0d6c784e5cccfcd02ad37533af5bb6a86551e26e3158b4cfe1e9ef00bde3",
+    "start": 357,
+    "stop": 365,
+    "label": 1
+  },
+  {
+    "file": "episode_41.hdf5",
+    "sha256": "b0c8852dcb9b47840afbb395f14b53895a40d3eca347cb977a510973eed3293a",
+    "start": 278,
+    "stop": 286,
+    "label": -1
+  },
+  {
+    "file": "episode_41.hdf5",
+    "sha256": "b0c8852dcb9b47840afbb395f14b53895a40d3eca347cb977a510973eed3293a",
+    "start": 462,
+    "stop": 468,
+    "label": 1
+  },
+  {
+    "file": "episode_30.hdf5",
+    "sha256": "d5c427c4b6d54b062969b4473154d15698a26c8c9fd3de6f94164b32c785d134",
+    "start": 185,
+    "stop": 193,
+    "label": -1
+  },
+  {
+    "file": "episode_30.hdf5",
+    "sha256": "d5c427c4b6d54b062969b4473154d15698a26c8c9fd3de6f94164b32c785d134",
+    "start": 377,
+    "stop": 382,
+    "label": 1
+  },
+  {
+    "file": "episode_28.hdf5",
+    "sha256": "8b084e302b73e13270f6c091226d96099644539e15799d367b575726498da807",
+    "start": 300,
+    "stop": 308,
+    "label": -1
+  },
+  {
+    "file": "episode_28.hdf5",
+    "sha256": "8b084e302b73e13270f6c091226d96099644539e15799d367b575726498da807",
+    "start": 563,
+    "stop": 571,
+    "label": 1
+  },
+  {
+    "file": "episode_21.hdf5",
+    "sha256": "8fe354628af4000ccf3f7bd6fd86af74d16543cda010ee9759815e1b048c7b1f",
+    "start": 214,
+    "stop": 222,
+    "label": -1
+  },
+  {
+    "file": "episode_21.hdf5",
+    "sha256": "8fe354628af4000ccf3f7bd6fd86af74d16543cda010ee9759815e1b048c7b1f",
+    "start": 422,
+    "stop": 429,
+    "label": 1
+  },
+  {
+    "file": "episode_14.hdf5",
+    "sha256": "b1f890ec9ba0ae8b3e43e0cd843312c6a4b6329423a06fc15488f6d6f6039ae0",
+    "start": 162,
+    "stop": 170,
+    "label": -1
+  },
+  {
+    "file": "episode_14.hdf5",
+    "sha256": "b1f890ec9ba0ae8b3e43e0cd843312c6a4b6329423a06fc15488f6d6f6039ae0",
+    "start": 327,
+    "stop": 335,
+    "label": 1
+  },
+  {
+    "file": "episode_49.hdf5",
+    "sha256": "343abe23544f2569fbc045b150a0fb5fe3a5e579d4681c05ffd15d3e39bf6896",
+    "start": 239,
+    "stop": 246,
+    "label": -1
+  },
+  {
+    "file": "episode_49.hdf5",
+    "sha256": "343abe23544f2569fbc045b150a0fb5fe3a5e579d4681c05ffd15d3e39bf6896",
+    "start": 431,
+    "stop": 439,
+    "label": 1
+  },
+  {
+    "file": "episode_0.hdf5",
+    "sha256": "011daa2b2cb4d8465625d94c2156f3f823404ed79d2f28ffc682462706fc4ba3",
+    "start": 330,
+    "stop": 336,
+    "label": -1
+  },
+  {
+    "file": "episode_0.hdf5",
+    "sha256": "011daa2b2cb4d8465625d94c2156f3f823404ed79d2f28ffc682462706fc4ba3",
+    "start": 621,
+    "stop": 629,
+    "label": 1
+  },
+  {
+    "file": "episode_44.hdf5",
+    "sha256": "2de0f30d4eaade862ba9eed951b20c0516116f16bc6a1ab3ade7ac3ee58b5e92",
+    "start": 279,
+    "stop": 287,
+    "label": -1
+  },
+  {
+    "file": "episode_44.hdf5",
+    "sha256": "2de0f30d4eaade862ba9eed951b20c0516116f16bc6a1ab3ade7ac3ee58b5e92",
+    "start": 576,
+    "stop": 584,
+    "label": 1
+  },
+  {
+    "file": "episode_31.hdf5",
+    "sha256": "e1dd2101f8867edb5a929792b8447645411b84864be930f2ee5114826435c328",
+    "start": 215,
+    "stop": 223,
+    "label": -1
+  },
+  {
+    "file": "episode_31.hdf5",
+    "sha256": "e1dd2101f8867edb5a929792b8447645411b84864be930f2ee5114826435c328",
+    "start": 387,
+    "stop": 395,
+    "label": 1
+  },
+  {
+    "file": "episode_26.hdf5",
+    "sha256": "09924b8f6b6ce355c2c3b4a0ee1d4167ed0dcabb0acabbd207edbf7529683d67",
+    "start": 323,
+    "stop": 331,
+    "label": -1
+  },
+  {
+    "file": "episode_26.hdf5",
+    "sha256": "09924b8f6b6ce355c2c3b4a0ee1d4167ed0dcabb0acabbd207edbf7529683d67",
+    "start": 521,
+    "stop": 529,
+    "label": 1
+  },
+  {
+    "file": "episode_46.hdf5",
+    "sha256": "cb08fb2f19f248c1b22a5a32a041e89fa3688c6e00ae638103654f7204360dc8",
+    "start": 294,
+    "stop": 302,
+    "label": -1
+  },
+  {
+    "file": "episode_46.hdf5",
+    "sha256": "cb08fb2f19f248c1b22a5a32a041e89fa3688c6e00ae638103654f7204360dc8",
+    "start": 530,
+    "stop": 538,
+    "label": 1
+  },
+  {
+    "file": "episode_5.hdf5",
+    "sha256": "e02f16d60f2b67a44f5eb2f3045645a7da7cf9dc0950f2c7e4d1055067f63f6f",
+    "start": 217,
+    "stop": 225,
+    "label": -1
+  },
+  {
+    "file": "episode_5.hdf5",
+    "sha256": "e02f16d60f2b67a44f5eb2f3045645a7da7cf9dc0950f2c7e4d1055067f63f6f",
+    "start": 408,
+    "stop": 412,
+    "label": 1
+  },
+  {
+    "file": "episode_35.hdf5",
+    "sha256": "507403be1b16b840bb18caaa43bfe0b9d465dc3f05681b77a3eced616a1dd11f",
+    "start": 216,
+    "stop": 224,
+    "label": -1
+  },
+  {
+    "file": "episode_35.hdf5",
+    "sha256": "507403be1b16b840bb18caaa43bfe0b9d465dc3f05681b77a3eced616a1dd11f",
+    "start": 414,
+    "stop": 420,
+    "label": 1
+  },
+  {
+    "file": "episode_73.hdf5",
+    "sha256": "77121ccbd25cfaae6a9c12b4057969b4aca3e734be1d5d7dcb9a798608ed7d99",
+    "start": 315,
+    "stop": 323,
+    "label": -1
+  },
+  {
+    "file": "episode_73.hdf5",
+    "sha256": "77121ccbd25cfaae6a9c12b4057969b4aca3e734be1d5d7dcb9a798608ed7d99",
+    "start": 544,
+    "stop": 552,
+    "label": 1
+  },
+  {
+    "file": "episode_58.hdf5",
+    "sha256": "02458351a853b788cde7de6f49c579bbdf8af544c26631b32189dea5152f9f64",
+    "start": 230,
+    "stop": 238,
+    "label": -1
+  },
+  {
+    "file": "episode_58.hdf5",
+    "sha256": "02458351a853b788cde7de6f49c579bbdf8af544c26631b32189dea5152f9f64",
+    "start": 373,
+    "stop": 381,
+    "label": 1
+  },
+  {
+    "file": "episode_27.hdf5",
+    "sha256": "98ff5bc3b96272690a85423e28cc7f57d5cf89dcccc4c0570da2f9b9980bace2",
+    "start": 257,
+    "stop": 264,
+    "label": -1
+  },
+  {
+    "file": "episode_27.hdf5",
+    "sha256": "98ff5bc3b96272690a85423e28cc7f57d5cf89dcccc4c0570da2f9b9980bace2",
+    "start": 499,
+    "stop": 503,
+    "label": 1
+  },
+  {
+    "file": "episode_71.hdf5",
+    "sha256": "5a4dedd2f22f6b8ea2c184dbf6550537f688fd524e3a02f828796d695a232b20",
+    "start": 261,
+    "stop": 269,
+    "label": -1
+  },
+  {
+    "file": "episode_71.hdf5",
+    "sha256": "5a4dedd2f22f6b8ea2c184dbf6550537f688fd524e3a02f828796d695a232b20",
+    "start": 438,
+    "stop": 446,
+    "label": 1
+  },
+  {
+    "file": "episode_63.hdf5",
+    "sha256": "865873d5ec8e50f7dd8ed6b6bc6a538a8f6b03ecb4e5423d39bf3ec754f3cf85",
+    "start": 320,
+    "stop": 328,
+    "label": -1
+  },
+  {
+    "file": "episode_63.hdf5",
+    "sha256": "865873d5ec8e50f7dd8ed6b6bc6a538a8f6b03ecb4e5423d39bf3ec754f3cf85",
+    "start": 501,
+    "stop": 509,
+    "label": 1
+  },
+  {
+    "file": "episode_72.hdf5",
+    "sha256": "2d7b10dd48b88d5ee64ce9d90df0751a318e5d2448b3427f9bd8ba3c43674e95",
+    "start": 269,
+    "stop": 277,
+    "label": -1
+  },
+  {
+    "file": "episode_72.hdf5",
+    "sha256": "2d7b10dd48b88d5ee64ce9d90df0751a318e5d2448b3427f9bd8ba3c43674e95",
+    "start": 422,
+    "stop": 430,
+    "label": 1
+  },
+  {
+    "file": "episode_76.hdf5",
+    "sha256": "11d5ebda2c4b4192586e72750fd02cf3cdf81c08c3636ee5c853b3856f3886c8",
+    "start": 287,
+    "stop": 295,
+    "label": -1
+  },
+  {
+    "file": "episode_76.hdf5",
+    "sha256": "11d5ebda2c4b4192586e72750fd02cf3cdf81c08c3636ee5c853b3856f3886c8",
+    "start": 465,
+    "stop": 473,
+    "label": 1
+  },
+  {
+    "file": "episode_32.hdf5",
+    "sha256": "bc340e56c3877adbb73e1d2774e9bcea723aca3fcd54785cea3f9cba58cfda9b",
+    "start": 271,
+    "stop": 279,
+    "label": -1
+  },
+  {
+    "file": "episode_32.hdf5",
+    "sha256": "bc340e56c3877adbb73e1d2774e9bcea723aca3fcd54785cea3f9cba58cfda9b",
+    "start": 516,
+    "stop": 524,
+    "label": 1
+  },
+  {
+    "file": "episode_48.hdf5",
+    "sha256": "3382c16b5941e644f0463cd9c2be493ce68f3e059f2ec6ca930878a836d14d69",
+    "start": 267,
+    "stop": 275,
+    "label": -1
+  },
+  {
+    "file": "episode_48.hdf5",
+    "sha256": "3382c16b5941e644f0463cd9c2be493ce68f3e059f2ec6ca930878a836d14d69",
+    "start": 505,
+    "stop": 513,
+    "label": 1
+  },
+  {
+    "file": "episode_61.hdf5",
+    "sha256": "8fa0a2404d843715e6b191166af5641d5b86e8c1b4802205ea65b404ef68af45",
+    "start": 338,
+    "stop": 346,
+    "label": -1
+  },
+  {
+    "file": "episode_61.hdf5",
+    "sha256": "8fa0a2404d843715e6b191166af5641d5b86e8c1b4802205ea65b404ef68af45",
+    "start": 507,
+    "stop": 515,
+    "label": 1
+  },
+  {
+    "file": "episode_54.hdf5",
+    "sha256": "068b398a1854d2e899a3b4bf0ba4854092d2ba493b43a458581472a9fbcf485a",
+    "start": 291,
+    "stop": 299,
+    "label": -1
+  },
+  {
+    "file": "episode_54.hdf5",
+    "sha256": "068b398a1854d2e899a3b4bf0ba4854092d2ba493b43a458581472a9fbcf485a",
+    "start": 500,
+    "stop": 505,
+    "label": 1
+  },
+  {
+    "file": "episode_40.hdf5",
+    "sha256": "1dbaa330287f65cc49b12937a9c672e74fcd2c3a6e7e2a5a8cb1d0c2450494ce",
+    "start": 252,
+    "stop": 260,
+    "label": -1
+  },
+  {
+    "file": "episode_40.hdf5",
+    "sha256": "1dbaa330287f65cc49b12937a9c672e74fcd2c3a6e7e2a5a8cb1d0c2450494ce",
+    "start": 411,
+    "stop": 418,
+    "label": 1
+  },
+  {
+    "file": "episode_39.hdf5",
+    "sha256": "20c15db21161c52402dc72d5a20aefb4a28224db23b3790a6204256ee26a0101",
+    "start": 331,
+    "stop": 339,
+    "label": -1
+  },
+  {
+    "file": "episode_39.hdf5",
+    "sha256": "20c15db21161c52402dc72d5a20aefb4a28224db23b3790a6204256ee26a0101",
+    "start": 572,
+    "stop": 579,
+    "label": 1
+  },
+  {
+    "file": "episode_65.hdf5",
+    "sha256": "d67d7aeee3ff6d01df51bd9c79a74e29ec6c078decacd9e58c53a97e4e9ef9df",
+    "start": 286,
+    "stop": 294,
+    "label": -1
+  },
+  {
+    "file": "episode_65.hdf5",
+    "sha256": "d67d7aeee3ff6d01df51bd9c79a74e29ec6c078decacd9e58c53a97e4e9ef9df",
+    "start": 559,
+    "stop": 565,
+    "label": 1
+  },
+  {
+    "file": "episode_22.hdf5",
+    "sha256": "10f12f11107189ba7fe15c8fd3f26fefe770ffc268140904a5b96a804712c8d3",
+    "start": 266,
+    "stop": 274,
+    "label": -1
+  },
+  {
+    "file": "episode_22.hdf5",
+    "sha256": "10f12f11107189ba7fe15c8fd3f26fefe770ffc268140904a5b96a804712c8d3",
+    "start": 438,
+    "stop": 444,
+    "label": 1
+  },
+  {
+    "file": "episode_43.hdf5",
+    "sha256": "173a6047333e793bd72696519170408384430840c75ae6af190a5df8510367ee",
+    "start": 302,
+    "stop": 310,
+    "label": -1
+  },
+  {
+    "file": "episode_43.hdf5",
+    "sha256": "173a6047333e793bd72696519170408384430840c75ae6af190a5df8510367ee",
+    "start": 499,
+    "stop": 503,
+    "label": 1
+  },
+  {
+    "file": "episode_6.hdf5",
+    "sha256": "b6103d3fd56577b56ce970531a161479f4bd69a9f91a5bc7dac7e761f8b7775b",
+    "start": 349,
+    "stop": 356,
+    "label": -1
+  },
+  {
+    "file": "episode_6.hdf5",
+    "sha256": "b6103d3fd56577b56ce970531a161479f4bd69a9f91a5bc7dac7e761f8b7775b",
+    "start": 657,
+    "stop": 659,
+    "label": 1
+  },
+  {
+    "file": "episode_67.hdf5",
+    "sha256": "57ee24642cf0721e64728c391797a3d56c04fc4b19f0420c4cdb666ed1c02df3",
+    "start": 318,
+    "stop": 326,
+    "label": -1
+  },
+  {
+    "file": "episode_67.hdf5",
+    "sha256": "57ee24642cf0721e64728c391797a3d56c04fc4b19f0420c4cdb666ed1c02df3",
+    "start": 557,
+    "stop": 565,
+    "label": 1
+  },
+  {
+    "file": "episode_69.hdf5",
+    "sha256": "b413c7fb4056dbf4818331d3707e1d8bcad45c4edbc0da3b4f40d31c7bce9be9",
+    "start": 323,
+    "stop": 331,
+    "label": -1
+  },
+  {
+    "file": "episode_69.hdf5",
+    "sha256": "b413c7fb4056dbf4818331d3707e1d8bcad45c4edbc0da3b4f40d31c7bce9be9",
+    "start": 505,
+    "stop": 513,
+    "label": 1
+  }
+]

@@ -181,3 +181,29 @@ python -m experiments.real_robot.piper_joint_summary "$RUN" --out "$RUN/joint_su
 ```
 
 В разделе `paired` приведена разность MAE между L8 и каждым другим вариантом с бутстрэпом по демонстрациям. В разделе `execution` для каждого события сохранены восемь исходных вероятностей, рассчитанная кривая ширины и статус плана. Пересечения порога до начала устойчивого удержания и в течение переноса объекта подсчитываются отдельно. Результаты Stack Cans приведены в [отчёте по joint Tree](../../reports/piper_joint_stack_cans_2027-01-01/README.md).
+
+## Stack Cans joint L8 с отдельной головой захвата · только observe
+
+[Отчёт и ограничения эксперимента](../../reports/stack_cans_grip_refit_2027-01-01/README.md). Операторский скрипт `observe_stack_l8.sh` поддерживает только `server` и `observe`. У сервера отдельный идентификатор стадии `joint_observe`. Клиент проверяет SHA-256 головы и блокирует её в режиме исполнения. Сервер проверяет также исходное joint-дерево, BAR и split. Подготовьте токен и привязки gRPC из раздела «Подготовка». Сервер запускается в окружении модели с доступом к файлам, клиент — в окружении ROS 2. Живой запуск в этот аудит не входил.
+
+Пути ниже относятся к копии проекта в контейнере aicenter3. При переносе укажите соответствующие локальные пути на машине модели. На роботе веса не требуются. Сервер слушает loopback. На разных машинах перед запуском клиента нужен согласованный туннель к порту 50072 и одинаковый отдельный токен V2.
+
+```bash
+project=reports/cobot_square_18k_2026-12-29/stack_cans
+export SPLIT="$project/inputs/split.json" BAR_RUN="$project/bar_stack_101"
+export BASE=data/robomimic/can_ph_v15/a100_vlm
+export TREE_RUN=reports/cobot_tree_preparation_2026-12-29/stack_cans/tree_full
+export GRIP_HEAD=reports/cobot_grip_refit_2027-01-01/fit/best.pt
+bash experiments/real_robot/observe_stack_l8.sh server
+```
+
+В среде ROS 2 при работающих камерах и обратной связи запустите только сбор наблюдений. Для интерактивной проверки доступно 50 циклов с лимитом 90 секунд на сессию и штатным дедлайном 500 мс на план.
+
+```bash
+set -o pipefail
+umask 077
+log=$(mktemp "${TMPDIR:-/tmp}/stack_l8_observe.XXXXXXXX")
+bash experiments/real_robot/observe_stack_l8.sh observe | tee "$log"
+```
+
+В журнале проверьте `observe_open_h20`, `current_right`, возраст наблюдения, время RPC и причины отклонения. Записи `dry_run_validated` и `dry_run_rejected` должны содержать `commands_published=0`. Для этого скрипта активен обычный контроль R8. Оптимизация траекторий из исследовательского отчёта выполнялась отдельно офлайн.

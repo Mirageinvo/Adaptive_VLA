@@ -1,0 +1,9 @@
+{
+  "checkpoint": "e0136a7a62e230c1883be2972b31fb0531baa1955ddd4abe3f7cbda150bda83c",
+  "stage": "joint_observe",
+  "grpc": "loopback",
+  "recorded_samples": 16,
+  "max_probability_delta": 1.4901161193847656e-07,
+  "joints_exact": true,
+  "commands_published": 0
+}

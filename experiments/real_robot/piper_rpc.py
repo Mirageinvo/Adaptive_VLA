@@ -84,6 +84,8 @@ class PolicyService(rpc.PolicyServicer):
     def __init__(self, predictor, *, task, policy, stage, depth, token):
         self.predictor, self.token = predictor, token
         self.lock = threading.Lock()
+        if predictor.manifest.get("observe_only"):
+            stage = "joint_observe"
         self.info = pb.Info(schema_version=SCHEMA_VERSION, task=task, policy=policy,
                             checkpoint_id=predictor.digest, stage=stage or "", depth=depth or 0,
                             grip_mode=predictor.grip_mode, horizon=HORIZON, execute=EXECUTE,
@@ -147,10 +149,16 @@ def main():
     parser.add_argument("--bar-run", type=Path)
     parser.add_argument("--codec-run", type=Path)
     parser.add_argument("--tree-run", type=Path)
+    parser.add_argument("--observe-grip-head", type=Path)
+    parser.add_argument("--grip-sha256")
     parser.add_argument("--stage", choices=("final_only", "joint"))
     parser.add_argument("--depth", type=int, choices=(8, 16, 24))
     parser.add_argument("--device", default="cuda:0")
     args = parser.parse_args()
+    if args.observe_grip_head is not None or args.grip_sha256 is not None:
+        if (not args.observe_grip_head or not args.grip_sha256 or
+                (args.task, args.policy, args.stage, args.depth) != ("stack_cans", "tree", "joint", 8)):
+            parser.error("Supply an observe-only grip head and pinned SHA-256 for Stack Cans joint Tree L8")
     if not 1 <= args.port <= 65535 or (args.policy != "hold" and args.split is None):
         parser.error("Supply a valid port and the frozen split for a trained policy")
     if args.policy == "tree" and (not args.stage or not args.depth or (args.stage == "final_only" and args.depth != 24)):
@@ -164,6 +172,9 @@ def main():
     if split["task"] != args.task:
         parser.error("The frozen split belongs to a different task")
     predictor = ReplayPolicy(args, split)
+    if args.observe_grip_head:
+        from .grip_refit import install_observer
+        install_observer(predictor, args.observe_grip_head, args.grip_sha256)
     server = grpc.server(ThreadPoolExecutor(max_workers=2), options=OPTIONS, maximum_concurrent_rpcs=2)
     rpc.add_PolicyServicer_to_server(PolicyService(predictor, task=args.task, policy=args.policy,
                                                   stage=args.stage, depth=args.depth, token=token), server)
