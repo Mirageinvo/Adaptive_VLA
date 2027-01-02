@@ -1,0 +1,6505 @@
+{
+  "head": "32ad8d0abd9ff3acfacd1608e24c739c112a06fa0448705d1b2a3dae56f999ef",
+  "split": "1e0be60b731e34262f631cd4d24bc95d2b022c7c36d53294f002991e89cbbe67",
+  "profile": "43c15cf4535506bd9895f06c71f6d6171e4635448fc5492f669c72abd4e6a71f",
+  "commands_published": 0,
+  "modes": {
+    "8": {
+      "episode_60.hdf5": {
+        "teacher_tick": 288,
+        "total_ticks": 3816,
+        "cycles": 76,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 6,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 9,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 15,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 18,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 19,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 20,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 20,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 80,
+            "rgb_frame": 22,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 88,
+            "rgb_frame": 23,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 96,
+            "rgb_frame": 23,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 104,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 112,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 120,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 128,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 136,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 144,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 152,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 160,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 168,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 176,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 184,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 192,
+            "rgb_frame": 30,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 200,
+            "rgb_frame": 31,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 208,
+            "rgb_frame": 31,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 216,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 224,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 232,
+            "rgb_frame": 33,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 240,
+            "rgb_frame": 34,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 248,
+            "rgb_frame": 34,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 256,
+            "rgb_frame": 35,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 264,
+            "rgb_frame": 36,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 272,
+            "rgb_frame": 37,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 280,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 44,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 45,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 46,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 47,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 48,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 49,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 50,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 51,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 52,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 53,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 54,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 55,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 56,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 57,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 58,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 59,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 60,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 61,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 62,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 63,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 64,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 65,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 66,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 67,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 68,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 69,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 70,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 71,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 72,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 73,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 74,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 75,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      },
+      "episode_3.hdf5": {
+        "teacher_tick": 32,
+        "total_ticks": 3920,
+        "cycles": 44,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 7,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 14,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      },
+      "episode_75.hdf5": {
+        "teacher_tick": 192,
+        "total_ticks": 3840,
+        "cycles": 64,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 7,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 14,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 80,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 88,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 96,
+            "rgb_frame": 30,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 104,
+            "rgb_frame": 31,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 112,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 120,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 128,
+            "rgb_frame": 34,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 136,
+            "rgb_frame": 35,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 144,
+            "rgb_frame": 37,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 152,
+            "rgb_frame": 39,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 160,
+            "rgb_frame": 44,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 168,
+            "rgb_frame": 50,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 176,
+            "rgb_frame": 56,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 184,
+            "rgb_frame": 59,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 44,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 45,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 46,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 47,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 48,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 49,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 50,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 51,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 52,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 53,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 54,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 55,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 56,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 57,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 58,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 59,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 60,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 61,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 62,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 63,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      },
+      "episode_52.hdf5": {
+        "teacher_tick": 80,
+        "total_ticks": 3680,
+        "cycles": 50,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 6,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 12,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 19,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 44,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 45,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 46,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 47,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 48,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 49,
+            "teacher_tick": 80,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      }
+    },
+    "16": {
+      "episode_60.hdf5": {
+        "teacher_tick": 432,
+        "total_ticks": 3816,
+        "cycles": 98,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 6,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 9,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 15,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 18,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 19,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 20,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 20,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 80,
+            "rgb_frame": 22,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 88,
+            "rgb_frame": 23,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 96,
+            "rgb_frame": 23,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 104,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 112,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 120,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 128,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 136,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 144,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 152,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 160,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 168,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 176,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 184,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 192,
+            "rgb_frame": 30,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 192,
+            "rgb_frame": 30,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 200,
+            "rgb_frame": 31,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 200,
+            "rgb_frame": 31,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 208,
+            "rgb_frame": 31,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 216,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 224,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 232,
+            "rgb_frame": 33,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 240,
+            "rgb_frame": 34,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 248,
+            "rgb_frame": 34,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 256,
+            "rgb_frame": 35,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 264,
+            "rgb_frame": 36,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 272,
+            "rgb_frame": 37,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 280,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 288,
+            "rgb_frame": 38,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 296,
+            "rgb_frame": 39,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 304,
+            "rgb_frame": 40,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 312,
+            "rgb_frame": 41,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 320,
+            "rgb_frame": 43,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 328,
+            "rgb_frame": 43,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 44,
+            "teacher_tick": 328,
+            "rgb_frame": 43,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 45,
+            "teacher_tick": 336,
+            "rgb_frame": 44,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 46,
+            "teacher_tick": 344,
+            "rgb_frame": 45,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 47,
+            "teacher_tick": 352,
+            "rgb_frame": 46,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 48,
+            "teacher_tick": 360,
+            "rgb_frame": 46,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 49,
+            "teacher_tick": 368,
+            "rgb_frame": 47,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 50,
+            "teacher_tick": 376,
+            "rgb_frame": 48,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 51,
+            "teacher_tick": 384,
+            "rgb_frame": 48,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 52,
+            "teacher_tick": 392,
+            "rgb_frame": 49,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 53,
+            "teacher_tick": 400,
+            "rgb_frame": 49,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 54,
+            "teacher_tick": 408,
+            "rgb_frame": 50,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 55,
+            "teacher_tick": 416,
+            "rgb_frame": 50,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 56,
+            "teacher_tick": 424,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 57,
+            "teacher_tick": 424,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 58,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 59,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 60,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 61,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 62,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 63,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 64,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 65,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 66,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 67,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 68,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 69,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 70,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 71,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 72,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 73,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 74,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 75,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 76,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 77,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 78,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 79,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 80,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 81,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 82,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 83,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 84,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 85,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 86,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 87,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 88,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 89,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 90,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 91,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 92,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 93,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 94,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 95,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 96,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 97,
+            "teacher_tick": 432,
+            "rgb_frame": 51,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      },
+      "episode_3.hdf5": {
+        "teacher_tick": 32,
+        "total_ticks": 3920,
+        "cycles": 44,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 7,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 14,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      },
+      "episode_75.hdf5": {
+        "teacher_tick": 456,
+        "total_ticks": 3840,
+        "cycles": 97,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 7,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 14,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 80,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 88,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 96,
+            "rgb_frame": 30,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 104,
+            "rgb_frame": 31,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 112,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 120,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 128,
+            "rgb_frame": 34,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 136,
+            "rgb_frame": 35,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 144,
+            "rgb_frame": 37,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 152,
+            "rgb_frame": 39,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 160,
+            "rgb_frame": 44,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 168,
+            "rgb_frame": 50,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 176,
+            "rgb_frame": 56,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 184,
+            "rgb_frame": 59,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 200,
+            "rgb_frame": 64,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 208,
+            "rgb_frame": 67,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 216,
+            "rgb_frame": 69,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 224,
+            "rgb_frame": 69,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 232,
+            "rgb_frame": 70,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 240,
+            "rgb_frame": 71,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 248,
+            "rgb_frame": 71,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 256,
+            "rgb_frame": 72,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 264,
+            "rgb_frame": 72,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 272,
+            "rgb_frame": 72,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 280,
+            "rgb_frame": 73,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 288,
+            "rgb_frame": 73,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 296,
+            "rgb_frame": 74,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 304,
+            "rgb_frame": 74,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 312,
+            "rgb_frame": 74,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 320,
+            "rgb_frame": 75,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 328,
+            "rgb_frame": 75,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 336,
+            "rgb_frame": 75,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 344,
+            "rgb_frame": 75,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 44,
+            "teacher_tick": 352,
+            "rgb_frame": 76,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 45,
+            "teacher_tick": 360,
+            "rgb_frame": 76,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 46,
+            "teacher_tick": 368,
+            "rgb_frame": 76,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 47,
+            "teacher_tick": 376,
+            "rgb_frame": 77,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 48,
+            "teacher_tick": 384,
+            "rgb_frame": 77,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 49,
+            "teacher_tick": 392,
+            "rgb_frame": 77,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 50,
+            "teacher_tick": 400,
+            "rgb_frame": 77,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 51,
+            "teacher_tick": 408,
+            "rgb_frame": 78,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 52,
+            "teacher_tick": 416,
+            "rgb_frame": 78,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 53,
+            "teacher_tick": 424,
+            "rgb_frame": 78,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 54,
+            "teacher_tick": 432,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 55,
+            "teacher_tick": 440,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 56,
+            "teacher_tick": 448,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 57,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 58,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 59,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 60,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 61,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 62,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 63,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 64,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 65,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 66,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 67,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 68,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 69,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 70,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 71,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 72,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 73,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 74,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 75,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 76,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 77,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 78,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 79,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 80,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 81,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 82,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 83,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 84,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 85,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 86,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 87,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 88,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 89,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 90,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 91,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 92,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 93,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 94,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 95,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 96,
+            "teacher_tick": 456,
+            "rgb_frame": 79,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      },
+      "episode_52.hdf5": {
+        "teacher_tick": 72,
+        "total_ticks": 3680,
+        "cycles": 49,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 6,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 12,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 19,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 44,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 45,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 46,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 47,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 48,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      }
+    },
+    "24": {
+      "episode_60.hdf5": {
+        "teacher_tick": 168,
+        "total_ticks": 3816,
+        "cycles": 23,
+        "result": "Observation expired on the robot clock",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 6,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 9,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 15,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 18,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 19,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 20,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 20,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 80,
+            "rgb_frame": 22,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 88,
+            "rgb_frame": 23,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 96,
+            "rgb_frame": 23,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 104,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 112,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 120,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 128,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 136,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 144,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 152,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 160,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 160,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 160,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          }
+        ]
+      },
+      "episode_3.hdf5": {
+        "teacher_tick": 32,
+        "total_ticks": 3920,
+        "cycles": 44,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 7,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 14,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 32,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      },
+      "episode_75.hdf5": {
+        "teacher_tick": 192,
+        "total_ticks": 3840,
+        "cycles": 64,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 7,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 14,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 21,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 24,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 80,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 88,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 96,
+            "rgb_frame": 30,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 104,
+            "rgb_frame": 31,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 112,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 120,
+            "rgb_frame": 32,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 128,
+            "rgb_frame": 34,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 136,
+            "rgb_frame": 35,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 144,
+            "rgb_frame": 37,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 152,
+            "rgb_frame": 39,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 160,
+            "rgb_frame": 44,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 168,
+            "rgb_frame": 50,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 176,
+            "rgb_frame": 56,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 184,
+            "rgb_frame": 59,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 44,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 45,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 46,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 47,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 48,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 49,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 50,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 51,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 52,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 53,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 54,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 55,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 56,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 57,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 58,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 59,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 60,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 61,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 62,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 63,
+            "teacher_tick": 192,
+            "rgb_frame": 61,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      },
+      "episode_52.hdf5": {
+        "teacher_tick": 72,
+        "total_ticks": 3680,
+        "cycles": 49,
+        "result": "frame_progress_stalled",
+        "events": {
+          "first_open": false,
+          "close": false,
+          "release": false
+        },
+        "trace": [
+          {
+            "cycle": 0,
+            "teacher_tick": 0,
+            "rgb_frame": 0,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 1,
+            "teacher_tick": 8,
+            "rgb_frame": 6,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 2,
+            "teacher_tick": 16,
+            "rgb_frame": 12,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 3,
+            "teacher_tick": 24,
+            "rgb_frame": 19,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 4,
+            "teacher_tick": 32,
+            "rgb_frame": 25,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 5,
+            "teacher_tick": 40,
+            "rgb_frame": 26,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 6,
+            "teacher_tick": 48,
+            "rgb_frame": 27,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 7,
+            "teacher_tick": 56,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 8,
+            "teacher_tick": 64,
+            "rgb_frame": 28,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": true
+          },
+          {
+            "cycle": 9,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 10,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 11,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 12,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 13,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 14,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 15,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 16,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 17,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 18,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 19,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 20,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 21,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 22,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 23,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 24,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 25,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 26,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 27,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 28,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 29,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 30,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 31,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 32,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 33,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 34,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 35,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 36,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 37,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 38,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 39,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 40,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 41,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 42,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 43,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 44,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 45,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 46,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 47,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          },
+          {
+            "cycle": 48,
+            "teacher_tick": 72,
+            "rgb_frame": 29,
+            "width_mm": 0.0,
+            "width_min_mm": 0.0,
+            "width_max_mm": 0.0,
+            "reached_next": false
+          }
+        ]
+      }
+    }
+  },
+  "loopback_smoke": {
+    "8": {
+      "direct_equals_wire": true,
+      "stage": "joint_observe",
+      "execute_rejected": true
+    },
+    "16": {
+      "direct_equals_wire": true,
+      "stage": "joint_observe",
+      "execute_rejected": true
+    },
+    "24": {
+      "direct_equals_wire": true,
+      "stage": "joint_observe",
+      "execute_rejected": true
+    }
+  }
+}

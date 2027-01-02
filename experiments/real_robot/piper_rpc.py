@@ -167,6 +167,8 @@ def main():
     parser.add_argument("--candidate", choices=SOURCES)
     parser.add_argument("--artifact", type=Path)
     parser.add_argument("--artifact-sha256")
+    parser.add_argument("--delta-observe", type=Path)
+    parser.add_argument("--delta-sha256")
     parser.add_argument("--stage", choices=("final_only", "joint"))
     parser.add_argument("--depth", type=int, choices=(8, 16, 24))
     parser.add_argument("--device", default="cuda:0")
@@ -175,6 +177,10 @@ def main():
         if (not all((args.candidate, args.artifact, args.artifact_sha256))
                 or args.policy != "tree" or args.stage != "joint"):
             parser.error("A pinned 7D candidate requires a joint Tree artifact")
+    if args.delta_observe or args.delta_sha256:
+        if (not all((args.delta_observe, args.delta_sha256)) or args.candidate
+                or args.policy != "tree" or args.stage != "joint" or args.task != "stack_cans"):
+            parser.error("Delta observe requires a separate pinned Stack Cans joint Tree artifact")
     if not 1 <= args.port <= 65535 or (args.policy != "hold" and args.split is None):
         parser.error("Supply a valid port and the frozen split for a trained policy")
     if args.policy == "tree" and (not args.stage or not args.depth or (args.stage == "final_only" and args.depth != 24)):
@@ -192,8 +198,11 @@ def main():
         from .stack_policy import install_candidate, STAGE
         install_candidate(predictor, args.candidate, args.artifact, args.artifact_sha256)
         args.stage = STAGE
+    if args.delta_observe:
+        from .stack_delta_policy import DeltaObserver
+        predictor = DeltaObserver(predictor, args.depth, args.delta_observe, args.delta_sha256)
     with ThreadPoolExecutor(max_workers=2) as workers:
-        if args.candidate:
+        if args.candidate or args.delta_observe:
             elapsed_ms = workers.submit(warm_candidate, predictor, args.task).result()
             print(json.dumps(dict(event="candidate_warmed", warmup_ms=elapsed_ms,
                                   checkpoint=predictor.digest)), flush=True)
