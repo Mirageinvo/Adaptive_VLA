@@ -1,0 +1,208 @@
+<?xml version='1.0' encoding='utf-8'?>
+<robot name="stack_cans_reference_fr_visualization">
+  <link name="fr_base_link">
+    <inertial>
+      <origin xyz="-0.00979275 1.82906e-06 0.04101" />
+      <mass value="0.162549" />
+      <inertia ixx="0.000226597" ixy="-7.33972e-08" ixz="2.1325e-06" iyy="0.000269445" iyz="8.15169e-09" izz="0.000222318" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/base_link.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/base_link.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_link1">
+    <inertial>
+      <origin xyz="0.00131676 0.000310289 -0.00922875" />
+      <mass value="0.097868" />
+      <inertia ixx="7.76685e-05" ixy="1.09085e-07" ixz="-1.97481e-06" iyy="9.24968e-05" iyz="9.91285e-07" izz="8.24589e-05" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/link1.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/link1.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_link2">
+    <inertial>
+      <origin xyz="0.148794 -0.00242027 0.00175155" />
+      <mass value="0.290889" />
+      <inertia ixx="0.00014896" ixy="-7.3775e-05" ixz="-9.68688e-07" iyy="0.00172801" iyz="-1.09692e-06" izz="0.00177546" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/link2.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/link2.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_link3">
+    <inertial>
+      <origin xyz="-0.0996835 0.0349477 0.000508026" />
+      <mass value="0.290848" />
+      <inertia ixx="0.000107879" ixy="2.9267e-05" ixz="6.82592e-07" iyy="0.000214752" iyz="-7.78469e-07" izz="0.000241923" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/link3.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/link3.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_link4">
+    <inertial>
+      <origin xyz="0.000276465 -0.00102804 -0.00472831" />
+      <mass value="0.127087" />
+      <inertia ixx="3.82012e-05" ixy="-4.92358e-08" ixz="4.89589e-08" iyy="4.87049e-05" iyz="6.70803e-08" izz="4.10592e-05" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/link4.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/link4.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_link5">
+    <inertial>
+      <origin xyz="8.82262e-05 0.0566829 -0.0019612" />
+      <mass value="0.144711" />
+      <inertia ixx="4.39644e-05" ixy="-3.5926e-08" ixz="-1.89748e-08" iyy="5.63174e-05" iyz="-2.15407e-07" izz="4.88714e-05" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/link5.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/link5.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_link6">
+    <inertial>
+      <origin xyz="0.0010312 0.0121761 0.0315481" />
+      <mass value="0.195187" />
+      <inertia ixx="6.4379e-05" ixy="-1.23662e-06" ixz="1.97665e-07" iyy="0.000126146" iyz="2.41157e-06" izz="0.000154087" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/slave/link6.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/slave/link6.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_link7">
+    <inertial>
+      <origin xyz="-0.000277778 -0.0467673 -0.00921029" />
+      <mass value="0.0264823" />
+      <inertia ixx="9.99787e-06" ixy="-1.57548e-07" ixz="-2.71343e-08" iyy="6.17952e-06" iyz="-1.5894e-06" izz="1.42103e-05" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/slave/link7.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/slave/link7.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_link8">
+    <inertial>
+      <origin xyz="0.000277817 0.0467674 -0.0092103" />
+      <mass value="0.0264822" />
+      <inertia ixx="9.99779e-06" ixy="-1.57542e-07" ixz="2.71367e-08" iyy="6.17952e-06" iyz="1.58939e-06" izz="1.42102e-05" />
+    </inertial>
+    <visual>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/arm/slave/link8.dae" />
+      </geometry>
+    </visual>
+    <collision>
+      <geometry>
+        <mesh filename="package://agimagic_description/meshes/collision/arm/slave/link8.STL" />
+      </geometry>
+    </collision>
+  </link>
+  <link name="fr_tcp" />
+  <link name="fr_gripper_link" />
+  <joint name="fr_joint1" type="fixed">
+    <origin xyz="0 0 0.123" rpy="0 0 -1.02070712404" />
+    <parent link="fr_base_link" />
+    <child link="fr_link1" />
+  </joint>
+  <joint name="fr_joint2" type="fixed">
+    <origin xyz="0 0 0" rpy="-1.57080944932 -1.28726722324 1.57080538038" />
+    <parent link="fr_link1" />
+    <child link="fr_link2" />
+  </joint>
+  <joint name="fr_joint3" type="fixed">
+    <origin xyz="0.28358 0.028726 0" rpy="0 0 -1.05821045906" />
+    <parent link="fr_link2" />
+    <child link="fr_link3" />
+  </joint>
+  <joint name="fr_joint4" type="fixed">
+    <origin xyz="-0.24221 0.068514 0" rpy="-1.57080001068 0.076148718595 1.38259971975" />
+    <parent link="fr_link3" />
+    <child link="fr_link4" />
+  </joint>
+  <joint name="fr_joint5" type="fixed">
+    <origin xyz="0 0 0" rpy="1.57080037418 -0.433382719752 -1.69967141184e-06" />
+    <parent link="fr_link4" />
+    <child link="fr_link5" />
+  </joint>
+  <joint name="fr_joint6" type="fixed">
+    <origin xyz="0 0.091 0.0014165" rpy="1.57079632654 -1.51694924477 3.14158898064" />
+    <parent link="fr_link5" />
+    <child link="fr_link6" />
+  </joint>
+  <joint name="fr_tcp_joint" type="fixed">
+    <origin xyz="0 0 0.13503" rpy="0 0 0" />
+    <parent link="fr_link6" />
+    <child link="fr_tcp" />
+  </joint>
+  <joint name="fr_gripper" type="fixed">
+    <origin xyz="0 0 0.0957000032067" rpy="0 0 0" />
+    <parent link="fr_link6" />
+    <child link="fr_gripper_link" />
+  </joint>
+  <joint name="fr_joint7" type="fixed">
+    <origin xyz="-0.0478500016027 -1.7576287008e-07 0.135030175763" rpy="1.5708 2.22044604925e-16 1.5708" />
+    <parent link="fr_link6" />
+    <child link="fr_link7" />
+  </joint>
+  <joint name="fr_joint8" type="fixed">
+    <origin xyz="0.0478500016027 1.7576287008e-07 0.135030175763" rpy="-1.5708 0 1.5708" />
+    <parent link="fr_link6" />
+    <child link="fr_link8" />
+  </joint>
+</robot>
